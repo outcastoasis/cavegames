@@ -1,5 +1,6 @@
 // src/pages/AbendDetail.jsx
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -8,17 +9,58 @@ import {
   Trophy,
   PlusCircle,
   CalendarDays,
+  Clock,
   Users as UsersIcon,
   Image as ImageIcon,
   XCircle,
   Trash2,
+  Pencil,
   MapPinHouse,
   Gamepad2,
   Info,
+  RefreshCw,
 } from "lucide-react";
 import "../styles/pages/AbendDetail.css";
 import GameAddModal from "../components/forms/GameAddModal";
 import defaultAvatar from "../assets/images/avatar.jpg";
+import { AbendDetailSkeleton } from "../components/ui/Skeleton";
+import {
+  formatSwissDate,
+  formatSwissTime,
+  getSwissDateKey,
+  swissDateTimeInputToIso,
+  toSwissDateTimeInputValue,
+} from "../utils/swissDateTime";
+
+function GameImage({ imageUrl, name, onPreview }) {
+  const hasImage = Boolean(imageUrl);
+  const Component = hasImage ? "button" : "span";
+
+  return (
+    <Component
+      className={`abenddetail-game-image ${
+        hasImage ? "abenddetail-game-image--clickable" : ""
+      }`}
+      type={hasImage ? "button" : undefined}
+      aria-label={hasImage ? `${name} Bild vergrössern` : undefined}
+      aria-hidden={!hasImage}
+      onClick={hasImage ? onPreview : undefined}
+    >
+      <Gamepad2 size={22} />
+      {hasImage && (
+        <img
+          src={imageUrl}
+          alt={name ? `${name} Bild` : ""}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+          }}
+        />
+      )}
+    </Component>
+  );
+}
 
 export default function AbendDetail() {
   const { id } = useParams();
@@ -28,11 +70,19 @@ export default function AbendDetail() {
   const [abend, setAbend] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showGameModal, setShowGameModal] = useState(false);
+  const [previewGame, setPreviewGame] = useState(null);
   const [busy, setBusy] = useState(false);
   const [editScores, setEditScores] = useState(null);
+  const [originalScores, setOriginalScores] = useState(null);
+  const [savingGameId, setSavingGameId] = useState(null);
+  const [recalculatingStats, setRecalculatingStats] = useState(false);
   const [eligibleUsers, setEligibleUsers] = useState([]);
   const [scoreInputs, setScoreInputs] = useState({});
   const [focusedField, setFocusedField] = useState(null);
+  const [showDateEditModal, setShowDateEditModal] = useState(false);
+  const [dateEditValue, setDateEditValue] = useState("");
+  const [dateEditError, setDateEditError] = useState("");
+  const [savingDateEdit, setSavingDateEdit] = useState(false);
   const scoreInputRefs = useRef({});
 
   useEffect(() => {
@@ -87,6 +137,43 @@ export default function AbendDetail() {
     }
   };
 
+  const openDateEditModal = () => {
+    setDateEditValue(toSwissDateTimeInputValue(abend.date));
+    setDateEditError("");
+    setShowDateEditModal(true);
+  };
+
+  const handleSaveDateEdit = async (event) => {
+    event.preventDefault();
+    if (!dateEditValue) {
+      setDateEditError("Bitte Datum und Uhrzeit auswählen.");
+      return;
+    }
+
+    const nextDate = swissDateTimeInputToIso(dateEditValue);
+    if (!nextDate) {
+      setDateEditError("Bitte einen gültigen Termin auswählen.");
+      return;
+    }
+
+    setSavingDateEdit(true);
+    setDateEditError("");
+    try {
+      await API.patch(`/evenings/${id}/status`, {
+        status: "fixiert",
+        date: nextDate,
+      });
+      setShowDateEditModal(false);
+      await fetchAbend();
+    } catch (err) {
+      setDateEditError(
+        err.response?.data?.error || "Termin konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setSavingDateEdit(false);
+    }
+  };
+
   const handleDeleteGame = async (gameEntryId) => {
     if (!confirm("Spiel wirklich löschen?")) return;
     try {
@@ -97,8 +184,51 @@ export default function AbendDetail() {
     }
   };
 
-  const handleEditScores = (gameId) => {
-    setEditScores(gameId === editScores ? null : gameId);
+  const buildScoreInputs = (game) =>
+    Object.fromEntries(
+      game.scores.map((score) => [`${game._id}-${score.userId}`, score.points]),
+    );
+
+  const handleEditScores = (gameId, focusUserId = null) => {
+    if (editScores && editScores !== gameId) {
+      alert(
+        "Bitte speichere oder brich die aktuelle Punktebearbeitung zuerst ab.",
+      );
+      return;
+    }
+
+    const game = abend.games.find((g) => g._id === gameId);
+    if (!game || savingGameId) return;
+
+    setEditScores(gameId);
+    setOriginalScores({
+      gameId,
+      scores: game.scores.map((score) => ({ ...score })),
+    });
+    setScoreInputs(buildScoreInputs(game));
+    setFocusedField(focusUserId ? `${gameId}-${focusUserId}` : null);
+  };
+
+  const handleCancelScores = () => {
+    if (!originalScores) {
+      setEditScores(null);
+      setScoreInputs({});
+      setFocusedField(null);
+      return;
+    }
+
+    setAbend((prev) => ({
+      ...prev,
+      games: prev.games.map((game) =>
+        game._id === originalScores.gameId
+          ? { ...game, scores: originalScores.scores }
+          : game,
+      ),
+    }));
+    setEditScores(null);
+    setOriginalScores(null);
+    setScoreInputs({});
+    setFocusedField(null);
   };
 
   const handleScoreChange = (gameId, userId, value) => {
@@ -119,6 +249,17 @@ export default function AbendDetail() {
 
   const handleSaveScores = async (gameId) => {
     const game = abend.games.find((g) => g._id === gameId);
+    if (!game || savingGameId) return;
+
+    const hasInvalidScore = game.scores.some(
+      (score) => !Number.isFinite(Number(score.points)) || score.points < 0,
+    );
+    if (hasInvalidScore) {
+      alert("Bitte gib nur gÃ¼ltige Punkte ab 0 ein.");
+      return;
+    }
+
+    setSavingGameId(gameId);
     try {
       await API.patch(`/evenings/${id}/games/${gameId}`, {
         scores: game.scores.map((s) => ({
@@ -127,20 +268,70 @@ export default function AbendDetail() {
         })),
       });
       setEditScores(null);
+      setOriginalScores(null);
+      setScoreInputs({});
+      setFocusedField(null);
       await fetchAbend();
-      await API.patch(`/evenings/${id}/recalculate`);
     } catch (err) {
       alert("Fehler beim Speichern der Punkte: " + err.message);
+    } finally {
+      setSavingGameId(null);
     }
   };
 
   const handleFinishEvening = async () => {
-    if (!confirm("Abend wirklich abschliessen? Punkte werden fixiert.")) return;
+    const gamesCount = abend.games?.length || 0;
+    const participantsCount = abend.participantRefs?.length || 0;
+    const totalPoints = abend.games?.reduce(
+      (sum, game) =>
+        sum +
+        game.scores.reduce(
+          (scoreSum, score) => scoreSum + (Number(score.points) || 0),
+          0,
+        ),
+      0,
+    );
+    const hasGamesWithoutScores = abend.games?.some((game) =>
+      game.scores.every((score) => Number(score.points) === 0),
+    );
+    const reviewText = [
+      "Abend wirklich abschliessen?",
+      "",
+      `${gamesCount} Spiele`,
+      `${participantsCount} Teilnehmer`,
+      `${totalPoints} Gesamtpunkte`,
+      hasGamesWithoutScores
+        ? "Hinweis: Mindestens ein Spiel hat nur 0 Punkte."
+        : null,
+      "",
+      "Die Punkte werden fixiert.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    if (!confirm(reviewText)) return;
     try {
       await API.patch(`/evenings/${id}/status`, { status: "abgeschlossen" });
       await fetchAbend();
     } catch (err) {
       alert("Fehler beim Abschliessen: " + err.message);
+    }
+  };
+
+  const handleRecalculateStats = async () => {
+    if (!confirm("Statistik für diesen Abend neu berechnen?")) return;
+
+    setRecalculatingStats(true);
+    try {
+      await API.patch(`/evenings/${id}/recalculate`);
+      await fetchAbend();
+    } catch (err) {
+      alert(
+        "Fehler beim Neuberechnen: " +
+          (err.response?.data?.error || err.message),
+      );
+    } finally {
+      setRecalculatingStats(false);
     }
   };
 
@@ -172,8 +363,7 @@ export default function AbendDetail() {
     }
   };
 
-  if (loading)
-    return <p className="abenddetail-loading">Lade Abenddetails...</p>;
+  if (loading) return <AbendDetailSkeleton />;
   if (!abend) return <p className="abenddetail-error">Abend nicht gefunden.</p>;
 
   const isAdmin = user?.role === "admin";
@@ -184,6 +374,7 @@ export default function AbendDetail() {
   const isTeilnehmer = abend.participantRefs?.some((p) => p._id === user._id);
   const backTarget = abend.status === "gesperrt" ? "/historie" : "/abende";
   const isGesperrt = abend.status === "gesperrt";
+  const canEditDate = isPrivileged && isFixiert;
   const canEditScores =
     !isGesperrt &&
     ((isAdmin && (isFixiert || isAbgeschlossen)) ||
@@ -191,7 +382,7 @@ export default function AbendDetail() {
 
   const isToday =
     abend.date &&
-    new Date(abend.date).toDateString() === new Date().toDateString();
+    getSwissDateKey(abend.date) === getSwissDateKey(new Date());
 
   const canAddGame =
     !isGesperrt && ((isAdmin && isFixiert) || (isSpielleiter && isFixiert));
@@ -200,12 +391,20 @@ export default function AbendDetail() {
     !isGesperrt &&
     ((isAdmin && (isFixiert || isAbgeschlossen)) ||
       (isSpielleiter && isFixiert));
+  const canRecalculateStats = isPrivileged && (isAbgeschlossen || isGesperrt);
 
   const formattedDate = abend.date
-    ? new Date(abend.date).toLocaleDateString("de-CH", {
+    ? formatSwissDate(abend.date, {
         weekday: "long",
         day: "2-digit",
         month: "long",
+        year: "numeric",
+      })
+    : null;
+  const formattedTime = abend.date
+    ? formatSwissTime(abend.date, {
+        hour: "2-digit",
+        minute: "2-digit",
       })
     : null;
 
@@ -246,32 +445,53 @@ export default function AbendDetail() {
       </button>
 
       <div className="abenddetail-card card">
-        <div className="abenddetail-info-cards">
-          <div className="abenddetail-info-card">
-            <CalendarDays size={18} />
-            <span>{formattedDate || "Termin wird abgestimmt"}</span>
+        <section className="abenddetail-event-summary">
+          <div className="abenddetail-event-summary-main">
+            <div className="abenddetail-event-date">
+              <CalendarDays size={20} />
+              <span>{formattedDate || "Termin wird abgestimmt"}</span>
+            </div>
+            <div className="abenddetail-event-summary-actions">
+              <span
+                className={`abenddetail-status-badge abenddetail-status-badge--${abend.status}`}
+              >
+                {abend.status}
+              </span>
+              {canEditDate && (
+                <button
+                  type="button"
+                  className="abenddetail-edit-date-button"
+                  onClick={openDateEditModal}
+                  aria-label="Termin bearbeiten"
+                  title="Termin bearbeiten"
+                >
+                  <Pencil size={17} />
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="abenddetail-info-card">
-            <UsersIcon size={18} />
-            <span>Spielleiter: {abend.spielleiterRef?.displayName}</span>
+          <div className="abenddetail-event-meta">
+            <div className="abenddetail-event-meta-item abenddetail-event-meta-item--time">
+              {formattedTime && (
+                <>
+                  <Clock size={16} />
+                  <span>{formattedTime} Uhr</span>
+                </>
+              )}
+            </div>
+            <div className="abenddetail-event-meta-item abenddetail-event-meta-item--host-place">
+              <span className="abenddetail-event-meta-group">
+                <UsersIcon size={16} />
+                <span>Spielleiter: {abend.spielleiterRef?.displayName}</span>
+              </span>
+              <span className="abenddetail-event-meta-group">
+                <MapPinHouse size={16} />
+                <span>bei {abend.spielleiterRef?.displayName}</span>
+              </span>
+            </div>
           </div>
-
-          <div className="abenddetail-info-card">
-            <MapPinHouse size={18} />
-            <span>bei {abend.spielleiterRef?.displayName}</span>
-          </div>
-
-          <div className="abenddetail-info-card">
-            <Info size={18} />
-
-            <span
-              className={`abenddetail-status-badge abenddetail-status-badge--${abend.status}`}
-            >
-              {abend.status}
-            </span>
-          </div>
-        </div>
+        </section>
 
         {/* Teilnahme-Toggle */}
         {isFixiert && !isToday && (
@@ -292,7 +512,7 @@ export default function AbendDetail() {
                 />
                 <span className="abenddetail-toggle-slider" />
                 <span className="abenddetail-toggle-text">
-                  {isTeilnehmer ? "Ich nehme teil" : "Ich bin nicht dabei"}
+                  {isTeilnehmer ? "Dabei" : "Nicht dabei"}
                 </span>
               </label>
             </div>
@@ -491,26 +711,62 @@ export default function AbendDetail() {
                   className="abenddetail-game-card abenddetail-subcard"
                 >
                   <div className="abenddetail-game-header">
-                    <h3 className="abenddetail-game-title">
-                      {game.gameId?.name || "Unbekanntes Spiel"}
-                    </h3>
+                    <div className="abenddetail-game-title-row">
+                      <GameImage
+                        imageUrl={game.gameId?.imageUrl}
+                        name={game.gameId?.name}
+                        onPreview={() =>
+                          setPreviewGame({
+                            name: game.gameId?.name,
+                            imageUrl: game.gameId?.imageUrl,
+                          })
+                        }
+                      />
+                      <h3 className="abenddetail-game-title">
+                        {game.gameId?.name || "Unbekanntes Spiel"}
+                      </h3>
+                    </div>
 
-                    {canDeleteGame && (
+                    {(canEditScores || canDeleteGame) && (
                       <div className="abenddetail-game-actions">
-                        <button
-                          className="abenddetail-button-round-delete"
-                          onClick={() => handleDeleteGame(game._id)}
-                          title="Spiel löschen"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        {canEditScores && editScores !== game._id && (
+                          <button
+                            className="abenddetail-button-round-edit"
+                            onClick={() => handleEditScores(game._id)}
+                            title="Punkte bearbeiten"
+                            disabled={
+                              Boolean(savingGameId) ||
+                              (editScores && editScores !== game._id)
+                            }
+                          >
+                            <Pencil size={18} />
+                          </button>
+                        )}
+
+                        {canDeleteGame && (
+                          <button
+                            className="abenddetail-button-round-delete"
+                            onClick={() => handleDeleteGame(game._id)}
+                            title="Spiel löschen"
+                            disabled={savingGameId === game._id}
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
 
                   <ul className="abenddetail-score-list">
                     {game.scores.map((s) => (
-                      <li key={s.userId} className="abenddetail-score-item">
+                      <li
+                        key={s.userId}
+                        className={`abenddetail-score-item ${
+                          editScores === game._id && canEditScores
+                            ? "abenddetail-score-item--editing"
+                            : ""
+                        }`}
+                      >
                         <span className="abenddetail-score-name">
                           {s.userName}
                         </span>
@@ -518,6 +774,8 @@ export default function AbendDetail() {
                         {editScores === game._id && canEditScores ? (
                           <input
                             type="number"
+                            min="0"
+                            step="1"
                             className="input abenddetail-score-input"
                             value={getScoreInputValue(
                               game._id,
@@ -555,11 +813,12 @@ export default function AbendDetail() {
                             }
                             onClick={() => {
                               if (canEditScores) {
-                                setEditScores(game._id);
-                                setFocusedField(`${game._id}-${s.userId}`);
+                                handleEditScores(game._id, s.userId);
                               }
                             }}
-                            title={isPrivileged ? "Klicken zum Bearbeiten" : ""}
+                            title={
+                              canEditScores ? "Klicken zum Bearbeiten" : ""
+                            }
                           >
                             {s.points} Punkte
                           </span>
@@ -571,10 +830,20 @@ export default function AbendDetail() {
                   {editScores === game._id && canEditScores && (
                     <div className="abenddetail-game-footer">
                       <button
+                        className="button neutral"
+                        onClick={handleCancelScores}
+                        disabled={savingGameId === game._id}
+                      >
+                        Abbrechen
+                      </button>
+                      <button
                         className="button primary"
                         onClick={() => handleSaveScores(game._id)}
+                        disabled={savingGameId === game._id}
                       >
-                        Speichern
+                        {savingGameId === game._id
+                          ? "Speichere..."
+                          : "Speichern"}
                       </button>
                     </div>
                   )}
@@ -619,6 +888,19 @@ export default function AbendDetail() {
               <span>Abend abschliessen</span>
             </button>
           )}
+
+          {canRecalculateStats && (
+            <button
+              className="button neutral"
+              onClick={handleRecalculateStats}
+              disabled={recalculatingStats}
+            >
+              <RefreshCw size={18} />
+              <span>
+                {recalculatingStats ? "Berechne..." : "Statistik neu berechnen"}
+              </span>
+            </button>
+          )}
         </footer>
       </div>
 
@@ -629,6 +911,80 @@ export default function AbendDetail() {
           onSuccess={fetchAbend}
         />
       )}
+
+      {showDateEditModal &&
+        createPortal(
+          <div className="abenddetail-modal-overlay">
+            <div className="abenddetail-date-modal" role="dialog" aria-modal="true">
+              <h2>Termin bearbeiten</h2>
+              <form
+                className="abenddetail-date-modal-form"
+                onSubmit={handleSaveDateEdit}
+              >
+                <label>
+                  Datum und Uhrzeit
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    value={dateEditValue}
+                    onChange={(event) => setDateEditValue(event.target.value)}
+                    disabled={savingDateEdit}
+                  />
+                </label>
+                {dateEditError && (
+                  <p className="abenddetail-date-modal-error">
+                    {dateEditError}
+                  </p>
+                )}
+                <div className="abenddetail-date-modal-actions">
+                  <button
+                    type="button"
+                    className="button neutral"
+                    onClick={() => setShowDateEditModal(false)}
+                    disabled={savingDateEdit}
+                  >
+                    Abbrechen
+                  </button>
+                  <button
+                    type="submit"
+                    className="button primary"
+                    disabled={savingDateEdit}
+                  >
+                    {savingDateEdit ? "Speichern..." : "Speichern"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {previewGame &&
+        createPortal(
+          <div
+            className="abenddetail-game-preview-overlay"
+            onClick={() => setPreviewGame(null)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" || event.key === "Enter") {
+                setPreviewGame(null);
+              }
+            }}
+          >
+            <div
+              className="abenddetail-game-preview"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <img
+                src={previewGame.imageUrl}
+                alt={previewGame.name ? `${previewGame.name} Bild` : ""}
+              />
+              <strong>{previewGame.name}</strong>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

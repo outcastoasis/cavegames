@@ -1,7 +1,29 @@
-- [ ] Abbrechen Button bei Punkte bearbeiten
-- [ ] Löschen von Spiele eines Abends soll auch Statistik aktualisieren
-- [ ] Durchschnittsplatzierung hat noch kommawert
+- [x] Abbrechen Button bei Punkte bearbeiten
+- [x] Löschen von Spiele eines Abends soll auch Statistik aktualisieren
+- [x] Durchschnittsplatzierung hat noch kommawert
 - [x] Historie Seite noch unübersichtlich. Einträge besser und schöner darstellen
 - [x] Alle Jahre Graphen noch nicht eingebaut
 - [x] User Statistiken aktuell noch "forbidden" aufgrund der /years Route
 - [x] Toast bei Jahr abschliessen
+- [x] Neues Spiel direkt in AbendDetail mit Kategorie, Bild-URL und Beschreibung erfassen
+- [x] Admin: Abend bearbeiten ueber Jahresdetail
+- [x] Admin: Abend manuell fixieren und Terminfixierung zuruecksetzen
+- [x] Admin: Statistik neu berechnen Button im Abend anzeigen
+- [x] Admin: Umfragenverwaltung mit Anzeigen, Löschen, Finalisieren und ggf. neu öffnen
+- [x] Testmodus: Testdaten zuruecksetzen/löschen
+- [x] Testmodus: Testspieler neu erzeugen
+- [x] Testmodus: klarer Hinweis im Layout
+- [ ] Jahresverwaltung: Jahr wieder öffnen
+- [ ] Jahresverwaltung: Abschluss-Vorschau mit fehlenden/offenen Abenden
+- [ ] Jahresverwaltung: Vor Abschluss offene Abende, fehlende Scores und fehlende Teilnehmer pruefen
+- [ ] Jahresverwaltung: Statistik-Rebuild pro Jahr als Admin-Aktion
+- [x] Benutzerverwaltung: Passwort zuruecksetzen
+- [x] Benutzerverwaltung: Profilbild entfernen
+- [x] Benutzerverwaltung: Selbst-Deaktivierung verhindern
+- [x] Benutzerverwaltung: Sortieren/Filtern nach aktiv, Rolle und Testuser
+- [ ] Benutzerverwaltung: Rollen feiner machen (admin, spieler, spielleiter)
+- [x] Abendverwaltung Fixieren muss per Datumauswahl funktionieren und nicht texteingabe
+- [x] Abendverwaltung Bearbeiten PopUp erscheint mittig und nicht oben
+- [ ] Abende Gruppenbild hinzufügen implementieren
+- [x] Abende Bilder und Beschreibung von Spielen hinzufügen.
+- [x] Abende Darstellung optimieren. Abstände zur Seite auf Mobile ist noch ein wenig zu gross, nimmt zu viel platz ein.

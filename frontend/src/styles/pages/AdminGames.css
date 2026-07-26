@@ -1,0 +1,197 @@
+.admin-games-page {
+  padding: var(--spacing-l) var(--spacing-m);
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.admin-games-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--spacing-m);
+}
+
+.admin-games-create {
+  margin-bottom: var(--spacing-m);
+}
+
+.admin-games-create-title {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  font-weight: 600;
+  margin-bottom: var(--spacing-m);
+}
+
+.admin-games-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-s);
+}
+
+.admin-games-form-grid .input {
+  margin-bottom: 0;
+}
+
+.admin-games-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--spacing-m);
+}
+
+.admin-games-search {
+  max-width: 400px;
+  margin: var(--spacing-m) 0;
+}
+
+.admin-games-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+}
+
+.admin-game-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--spacing-m);
+}
+
+.admin-game-info {
+  min-width: 0;
+}
+
+.admin-game-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.admin-game-title-row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.game-image {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: var(--border-radius-full);
+  border: 2px solid var(--neutral);
+  background: var(--neutral);
+  color: var(--primary);
+  overflow: hidden;
+  padding: 0;
+}
+
+.game-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.game-image--clickable {
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.game-image--clickable:hover {
+  transform: scale(1.04);
+  box-shadow: var(--shadow-m);
+}
+
+.game-image-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-m);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.game-image-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-s);
+  max-width: min(320px, 90vw);
+  color: white;
+  text-align: center;
+}
+
+.game-image-preview img {
+  width: min(260px, 75vw);
+  height: min(260px, 75vw);
+  border-radius: var(--border-radius-full);
+  object-fit: cover;
+  border: 4px solid white;
+  box-shadow: var(--shadow-m);
+}
+
+.admin-game-meta,
+.admin-game-description {
+  color: #666;
+  font-size: var(--font-size-small);
+  line-height: 1.4;
+}
+
+.admin-game-badge {
+  display: inline-flex;
+  margin-left: var(--spacing-s);
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--border-radius-full);
+  background: var(--neutral);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-game-description {
+  margin-top: var(--spacing-xs);
+}
+
+.admin-game-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-games-page .button.admin-game-action-button {
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+  justify-content: center;
+  border-radius: var(--border-radius-sm);
+  padding: 0;
+  box-shadow: none;
+}
+
+.admin-game-action-button svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 700px) {
+  .admin-games-form-grid,
+  .admin-game-card {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-game-actions {
+    justify-content: flex-end;
+  }
+}
