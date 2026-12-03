@@ -82,8 +82,33 @@ Beim Login setzt das Backend zusätzlich das Cookie `cavegames_refresh`. Das kur
 
 ### Status-Übergänge
 
-`offen → fixiert → abgeschlossen → gesperrt`  
-Nur bestimmte Rollen dürfen Status ändern.
+`offen → fixiert → abgeschlossen → gesperrt`
+
+Spielleiter des jeweiligen Abends und Admins dürfen einen offenen Abend manuell
+fixieren, den Termin eines fixierten Abends ändern und einen fixierten Abend
+abschliessen. Eine Terminfixierung kann nur vor der Spieleerfassung zurückgesetzt
+werden. `gesperrt` wird ausschliesslich durch den Jahresabschluss gesetzt.
+Abgeschlossene Abende lassen sich über die Statusroute nicht zurücksetzen.
+Spiele und Punkte können erst bei einem fixierten Abend im aktiven Spieljahr
+erfasst werden; Admin-Korrekturen abgeschlossener Abende bleiben möglich.
+
+**Manuelle Terminkorrektur:** `PATCH /api/evenings/:id/status` mit
+`{ "status": "fixiert", "date": "2026-12-15T18:30:00.000Z" }` erlaubt auch
+Termine ausserhalb der Umfragevorschläge. Über `PATCH /api/evenings/:id` kann ein
+Admin zusätzlich das Datum eines abgeschlossenen Abends korrigieren, ohne dessen
+Status zu verändern. Ein offener Abend wird beim manuellen Setzen eines Datums
+fixiert. Bei fixierten und abgeschlossenen Abenden darf das Datum nicht geleert
+werden; hierfür ist vor der Spieleerfassung die Zurücksetzen-Aktion vorgesehen.
+Abgeschlossene Spieljahre und gesperrte Abende bleiben unveränderbar.
+
+Manuelle Änderungen gleichen den angezeigten fixierten Umfragetermin an den
+Abendtermin an. Vorschläge und Stimmen bleiben erhalten. Bei einer Datumsänderung
+abgeschlossener Abende werden auch die Statistikzeitreihen neu aufgebaut.
+
+**Berechtigungsprüfung:** Bei allen Routen unter `/api/evenings/:id` bestimmt die
+URL den geprüften Abend. Ein zusätzliches `eveningId` im Body kann das Prüfziel
+nicht ändern. Nur das Erstellen einer Umfrage identifiziert den Abend über den
+Body. Ungültige IDs werden mit `400`, fehlende Rechte mit `403` beantwortet.
 
 ---
 
@@ -114,7 +139,32 @@ erzeugte Abend- und Jahresstatistiken neu berechnet.
 | GET     | `/api/polls/:id`          | Umfrage anzeigen              |
 | PATCH   | `/api/polls/:id/vote`     | Stimme abgeben                |
 | PATCH   | `/api/polls/:id/finalize` | Umfrage finalisieren          |
+| PATCH   | `/api/polls/:id/reopen`   | Umfrage erneut öffnen (Admin) |
 | DELETE  | `/api/polls/:id`          | Umfrage löschen               |
+
+- Erstellen: Spielleiter des Abends oder Admin; zwei bis fünf unterschiedliche,
+  gültige Terminvorschläge. Stimmen aus dem Erstellungs-Request werden nicht übernommen.
+- Abstimmen: nur solange Umfrage und Abend offen sind, noch kein Datum feststeht
+  und keine Spiele erfasst sind. `optionDates` ist eine Liste vorhandener
+  Vorschläge; eine leere Liste entfernt die eigenen Stimmen. Stimmen anderer
+  Benutzer bleiben erhalten.
+- Finalisieren: Spielleiter des Abends oder Admin; nur einmal aus dem offenen
+  Zustand und nur mit einem vorhandenen Vorschlag. Für spätere Terminkorrekturen
+  ist die manuelle Abendbearbeitung vorgesehen.
+- Erneut öffnen: ausschliesslich Admin; nur bei offenen oder fixierten Abenden
+  ohne Spiele. Datum und Fixierung werden gemeinsam zurückgesetzt.
+- Löschen: ausschliesslich Admin. Ein bereits festgelegter Abendtermin und der
+  Abendstatus bleiben erhalten.
+
+Diese Aktionen sind in geplanten und aktiven Spieljahren möglich; abgeschlossene
+Jahre bleiben gesperrt. Veraltete oder unzulässige Zustandswechsel erhalten `409`.
+Datumseingaben verwenden ISO-Zeitstempel mit Zeitzone; gleiche Zeitpunkte mit
+unterschiedlichen UTC-Offsets werden als derselbe Vorschlag behandelt.
+
+Änderungen an Umfrage und Abend erfolgen gemeinsam in MongoDB-Transaktionen.
+Die Datenbank muss Transaktionen unterstützen, beispielsweise MongoDB Atlas oder
+ein lokales Replica Set. Der Versionsschutz bei Planungsänderungen verhindert,
+dass veraltete Anfragen neuere Abendänderungen überschreiben.
 
 ---
 

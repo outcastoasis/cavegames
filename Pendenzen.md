@@ -11,15 +11,15 @@ Stand der Analyse: 3. Dezember 2026. Aufgaben innerhalb einer Priorität in der 
 
 ## P0 – Zugriffsschutz
 
-- [ ] **Berechtigungslücke bei Abendaktionen schliessen.**
-  Die Middleware kann einen anderen Abend prüfen als den anschliessend bearbeiteten. Bei bestehenden Abenden ausschliesslich die URL-ID für die Rechteprüfung verwenden; das Erstellen einer Umfrage separat über deren `eveningId` prüfen. Den geprüften Abend an den Controller übergeben und unerwartete Eingabefelder ablehnen.
+- [x] **Berechtigungslücke bei Abendaktionen schliessen.**
+  Bestehende Abendaktionen prüfen ausschliesslich die URL-ID; nur das Erstellen einer Umfrage verwendet ausdrücklich die `eveningId` aus dem Body. Abweichende IDs im Body können die Rechteprüfung nicht umleiten. Ungültige IDs werden abgelehnt. Bei Planungs- und Spieleaktionen wird auch ein zwischenzeitlicher Wechsel der Spielleitung berücksichtigt.
   **Abnahme:** Ein Spielleiter kann fremde Abende auch mit abweichender `eveningId` im Request-Body nicht verändern. Alle Routen mit dieser Middleware durch Regressionstests absichern.
 
 ## P1 – Fachlogik und Datenkonsistenz
 
-- [ ] **Umfrage- und Abendstatus serverseitig absichern.**
-  Abstimmen nur bei offener Umfrage erlauben. Finalisieren nur aus einem zulässigen Abendstatus und mit einem vorhandenen Terminvorschlag ermöglichen. Erneutes Finalisieren darf abgeschlossene Abende nicht zurücksetzen. Zustandswechsel zentral definieren und widersprüchliche Änderungen mit `409` ablehnen.
-  **Abnahme:** Nach Fixierung sind keine weiteren Stimmen möglich; ein abgeschlossener Abend lässt sich über die Umfrage nicht erneut fixieren.
+- [x] **Umfrage- und Abendstatus serverseitig absichern.**
+  Abstimmen ist nur bei offener Umfrage und offenem Abend möglich. Die erstmalige Finalisierung erfordert einen vorhandenen Vorschlag. Zustandswechsel sind zentral abgesichert; erneutes Finalisieren kann abgeschlossene Abende nicht zurücksetzen. Umfrage und Abend werden gemeinsam in Transaktionen geändert; Planungsänderungen verwenden Versionsschutz.
+  **Abnahme:** Nach Fixierung sind keine weiteren Stimmen möglich; ein abgeschlossener Abend lässt sich über die Umfrage nicht erneut fixieren. Manuelle Terminkorrekturen durch Spielleiter bei fixierten Abenden und durch Admins auch bei abgeschlossenen Abenden eines noch nicht abgeschlossenen Spieljahrs bleiben möglich. Sie dürfen ausserhalb der Umfragevorschläge liegen, erhalten den bestehenden Abschlussstatus und gleichen den angezeigten Umfragetermin ab. Gezieltes Wiederöffnen durch Admins bleibt vor der Spieleerfassung möglich.
 
 - [ ] **Platzierungen, Gleichstände und Jahresgewinner korrigieren.**
   Alle Platzierungen speichern, auch ausserhalb der Top 3. Gleichstände in Abend- und Jahresranglisten einheitlich behandeln und alle Jahressieger in der Historie anzeigen. Den Platzierungsdurchschnitt über alle Jahre anhand der tatsächlichen Platzierungen gewichten. Bestehende Statistiken nach der Korrektur neu berechnen.
@@ -93,6 +93,10 @@ Stand der Analyse: 3. Dezember 2026. Aufgaben innerhalb einer Priorität in der 
   Die bisherige offene Anforderung an feinere Rollen anhand konkreter Aktionen prüfen. Spielleitung ist bereits pro Abend zugewiesen; zunächst diese lokalen Rechte dokumentieren und testen. Zusätzliche globale Rollen nur bei einem begründeten Anwendungsfall einführen.
 
 ## Qualitätssicherung
+
+Umsetzung P0 und Umfrage-/Abendstatus: Neue automatisierte Routentests verwenden die echten Express-Routen inklusive Authentifizierung und Berechtigungsprüfung mit ersetzter Datenbank und simulierten Transaktionen. Zusätzliche Persistenztests prüfen die tatsächliche Mongoose-Erzeugung von Versionsbedingungen und die Weitergabe der Transaktionssitzung. Ein Test gegen eine echte MongoDB-Instanz und eine visuelle Geräteprüfung stehen weiterhin aus.
+
+Prüfergebnis dieser Umsetzung: **148 Backend-Tests bestanden (100 neu), Frontend-Linting bestanden, Produktionsbuild mit `--configLoader runner` erfolgreich.** Abgedeckt sind unter anderem manipulierte IDs, Rollenwechsel, Live-/Testbereich, offene und abgeschlossene Spieljahre, manuelle Terminkorrekturen, Umfrageantworten, Statuswechsel und simulierte Schreibfehler. Die bestehende Warnung zur JavaScript-Bundle-Grösse bleibt unverändert.
 
 Ausgangsstand: 48 Backend-Tests und Frontend-Linting bestanden. Der Produktionsbuild mit `--configLoader runner` war erfolgreich. Der normale Build-Aufruf scheiterte in der Analyseumgebung an einer Zugriffsbegrenzung. Die vorhandenen HTML-Dateien unter `tests/` sind Oberflächenprototypen, keine automatisierten Frontend-Ablauftests.
 

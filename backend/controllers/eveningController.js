@@ -42,6 +42,12 @@ const {
 } = require("../utils/eveningPhoto");
 
 const STAT_FINAL_STATUSES = new Set(["abgeschlossen", "gesperrt"]);
+const {
+  parsePlanningDate,
+  assertEveningTransition,
+  saveEveningPlanning,
+  sendPlanningError,
+} = require("../services/eveningPlanningService");
 
 async function requireEveningYear(req, res, evening, { activeOnly = false } = {}) {
   const year = await Year.findOne(
@@ -61,6 +67,17 @@ async function requireEveningYear(req, res, evening, { activeOnly = false } = {}
           ? "Das Spieljahr ist abgeschlossen und kann nicht mehr verändert werden."
           : "Diese Aktion ist erst möglich, wenn das Spieljahr aktiv ist.",
     });
+    return null;
+  }
+  if (activeOnly && !["fixiert", "abgeschlossen"].includes(evening.status)) {
+    res.status(409).json({
+      error: "Diese Aktion ist nur bei einem fixierten oder abgeschlossenen Abend möglich.",
+    });
+    return null;
+  }
+  if (activeOnly && req.user.role !== "admin" &&
+      normalizeId(evening.spielleiterId) !== normalizeId(req.user._id)) {
+    res.status(403).json({ error: "Keine Berechtigung für diese Aktion" });
     return null;
   }
 
@@ -348,6 +365,9 @@ exports.updateEvening = async (req, res) => {
       return res.status(404).json({ error: "Abend nicht gefunden" });
 
     if (!(await requireEveningYear(req, res, evening))) return;
+    if (evening.status === "gesperrt") {
+      return res.status(409).json({ error: "Gesperrte Abende können nicht verändert werden." });
+    }
 
     const oldYear = evening.spieljahr;
     const oldDate = evening.date?.getTime?.() || null;
@@ -417,7 +437,17 @@ exports.updateEvening = async (req, res) => {
     }
 
     if (Object.prototype.hasOwnProperty.call(req.body, "date")) {
-      evening.date = date ? new Date(date) : null;
+      const nextDate = date === null || date === "" ? null : parsePlanningDate(date);
+      if ((!nextDate && date !== null && date !== "") ||
+          (!nextDate && evening.status !== "offen")) {
+        return res.status(400).json({
+          error: "Ein gültiger Termin ist erforderlich. Zum Aufheben der Fixierung bitte die Zurücksetzen-Aktion verwenden.",
+        });
+      }
+      evening.date = nextDate;
+      // The admin editor can set a date without going through a poll.
+      // A completed event remains completed when its date is corrected.
+      if (nextDate && evening.status === "offen") evening.status = "fixiert";
     }
 
     if (Object.prototype.hasOwnProperty.call(req.body, "location")) {
@@ -428,12 +458,16 @@ exports.updateEvening = async (req, res) => {
       evening.location = parsedLocation.value;
     }
 
-    await evening.save();
+    await saveEveningPlanning(req, evening);
 
-    if (oldYear !== evening.spieljahr && hasGeneratedEveningStats(evening)) {
-      await rebuildUserStatsForYear(oldYear, {
-        isTestData: evening.isTestData === true,
-      });
+    const dateChanged = oldDate !== (evening.date?.getTime?.() || null);
+    if (hasGeneratedEveningStats(evening) &&
+        (oldYear !== evening.spieljahr || dateChanged)) {
+      if (oldYear !== evening.spieljahr) {
+        await rebuildUserStatsForYear(oldYear, {
+          isTestData: evening.isTestData === true,
+        });
+      }
       await rebuildUserStatsForYear(evening.spieljahr, {
         isTestData: evening.isTestData === true,
       });
@@ -458,7 +492,6 @@ exports.updateEvening = async (req, res) => {
 
     res.json(response);
 
-    const dateChanged = oldDate !== (evening.date?.getTime?.() || null);
     const locationChanged = oldLocation !== (evening.location || null);
     const spielleiterChanged =
       oldSpielleiterId !== normalizeId(evening.spielleiterId);
@@ -502,6 +535,7 @@ exports.updateEvening = async (req, res) => {
       });
     }
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Aktualisieren:", err.message);
     res.status(500).json({ error: "Fehler beim Aktualisieren" });
   }
@@ -590,21 +624,10 @@ exports.changeEveningStatus = async (req, res) => {
     });
     if (!statusYear) return;
 
-    // Logs verhindern Rückschritt nach unten (optional)
-    if (oldStatus === "abgeschlossen" && status === "fixiert") {
-      return res.status(400).json({
-        error: "Abgeschlossene Abende können nicht zurückgesetzt werden",
-      });
-    }
-
-    if (
-      ["abgeschlossen", "gesperrt"].includes(oldStatus) &&
-      status === "offen"
-    ) {
-      return res.status(400).json({
-        error:
-          "Abgeschlossene oder gesperrte Abende können nicht geöffnet werden",
-      });
+    assertEveningTransition(evening, status);
+    if (status === "abgeschlossen" &&
+        (!evening.date || Number.isNaN(evening.date.getTime()))) {
+      return res.status(409).json({ error: "Zum Abschliessen ist ein gültiger Termin erforderlich." });
     }
 
     if (status === "offen") {
@@ -615,15 +638,12 @@ exports.changeEveningStatus = async (req, res) => {
         });
       }
       evening.date = null;
-      if (evening.pollId) {
-        await Poll.updateOne(scopedFilter(req, { _id: evening.pollId }), {
-          $unset: { finalizedOption: "" },
-        });
-      }
     }
 
     if (status === "fixiert") {
-      const nextDate = date ? new Date(date) : evening.date;
+      const nextDate = Object.prototype.hasOwnProperty.call(req.body, "date")
+        ? parsePlanningDate(date)
+        : evening.date;
       if (!nextDate || Number.isNaN(nextDate.getTime())) {
         return res.status(400).json({
           error: "Zum Fixieren ist ein Termin erforderlich",
@@ -644,7 +664,7 @@ exports.changeEveningStatus = async (req, res) => {
     // 2. Status setzen & speichern
     // ===========================================
     evening.status = status;
-    await evening.save();
+    await saveEveningPlanning(req, evening);
     await rebuildUserStatsForYear(evening.spieljahr, {
       isTestData: evening.isTestData === true,
     });
@@ -704,6 +724,7 @@ exports.changeEveningStatus = async (req, res) => {
       });
     }
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Statuswechsel:", err.message);
     res.status(500).json({ error: "Fehler beim Statuswechsel" });
   }

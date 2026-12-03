@@ -1,15 +1,21 @@
 // middleware/checkEveningRole.js
 const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
+const mongoose = require("mongoose");
 const { scopedFilter } = require("../utils/testMode");
 
-function checkEveningRole(allowedRoles) {
+function checkEveningRole(allowedRoles, { fromBody = false } = {}) {
   return async (req, res, next) => {
     const roles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
-    const eveningId = req.body?.eveningId || req.params.id;
+    // Only poll creation identifies its evening through the body. Existing
+    // evening routes must authorize the exact resource addressed by the URL.
+    const eveningId = fromBody ? req.body?.eveningId : req.params.id;
 
     if (!eveningId) {
       return res.status(400).json({ error: "Abend-ID fehlt" });
+    }
+    if (typeof eveningId !== "string" || !mongoose.isObjectIdOrHexString(eveningId)) {
+      return res.status(400).json({ error: "Ungültige Abend-ID" });
     }
 
     try {
@@ -44,6 +50,9 @@ function checkEveningRole(allowedRoles) {
 
 function checkPollRole(role) {
   return async (req, res, next) => {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Ungültige Umfrage-ID" });
+    }
     try {
       const poll = await Poll.findOne(scopedFilter(req, { _id: req.params.id }));
       if (!poll) return res.status(404).json({ error: "Poll nicht gefunden" });
