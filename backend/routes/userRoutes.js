@@ -1,5 +1,4 @@
-const express = require("express");
-const router = express.Router();
+const router = require("../utils/appRouter")();
 
 const upload = require("../middleware/upload");
 const checkAuth = require("../middleware/checkAuth");
@@ -18,6 +17,8 @@ const {
   uploadUserAvatar,
   removeUserAvatar,
   changeOwnPassword,
+  getAvailableProfileImages,
+  selectUserAvatar,
 } = require("../controllers/userController");
 
 // Alle Routen benötigen Login
@@ -30,11 +31,13 @@ router.patch("/me/password", passwordChangeRateLimit, changeOwnPassword);
 //      ADMIN-Routen
 // ==============================
 router.get("/", checkRole("admin"), getAllUsers);
+router.get("/profile-images", checkRole("admin"), getAvailableProfileImages);
 router.get("/:id", checkRole("admin"), getUserById);
 router.post("/", checkRole("admin"), createUser);
 router.patch("/:id", checkRole("admin"), updateUser);
 router.delete("/:id", checkRole("admin"), deleteUser);
 router.delete("/:id/avatar", checkRole("admin"), removeUserAvatar);
+router.patch("/:id/avatar/selection", checkRole("admin"), selectUserAvatar);
 
 // ==============================
 //      Avatar Upload (Admin + User selbst)

@@ -261,7 +261,7 @@ export default function Profile() {
           ...currentUser,
           profileImageUrl: response.data.url,
         }));
-        showToast("Profilbild aktualisiert");
+        showToast(response.data.warning || "Profilbild aktualisiert");
       }
     } catch (error) {
       const status = error?.response?.status;

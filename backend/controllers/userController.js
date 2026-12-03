@@ -4,10 +4,8 @@ const bcrypt = require("bcrypt");
 const fs = require("fs");
 const mongoose = require("mongoose");
 
-const {
-  uploadToCloudinary,
-  deleteFromCloudinary,
-} = require("../utils/uploadService");
+const profileImages = require("../services/profileImageService");
+const { OperationError } = require("../services/appOperationService");
 const { scopedFilter } = require("../utils/testMode");
 const { ensureTestUsers } = require("../utils/testUsers");
 const PushSubscription = require("../models/PushSubscription");
@@ -21,7 +19,7 @@ const {
 
 async function withUserReferenceInfo(users) {
   const references = await userReferenceInfo(users.map((user) => user._id));
-  return users.map((user) => ({ ...user.toObject(), ...references.get(String(user._id)) }));
+  return users.map((user) => ({ ...user.toObject(), imageKey: profileImages.imageKey(user), ...references.get(String(user._id)) }));
 }
 
 exports.changeOwnPassword = async (req, res) => {
@@ -108,7 +106,7 @@ exports.getUserById = async (req, res) => {
     );
     if (!user)
       return res.status(404).json({ error: "Benutzer nicht gefunden" });
-    res.json(user);
+    res.json({ ...user.toObject(), imageKey: profileImages.imageKey(user) });
   } catch (err) {
     res.status(500).json({ error: "Fehler beim Laden des Benutzers" });
   }
@@ -224,7 +222,7 @@ exports.deleteUser = async (req, res) => {
     });
 
     if (user.profileImagePublicId) {
-      try { await deleteFromCloudinary(user.profileImagePublicId); }
+      try { await profileImages.cleanup(user.profileImagePublicId); }
       catch (error) {
         console.error("Profilbilddatei eines gelöschten Benutzers konnte nicht entfernt werden:", error.message);
         return res.json({ message: "Benutzer gelöscht", warning: "Die zugehörige Profilbilddatei konnte nicht entfernt werden." });
@@ -240,52 +238,26 @@ exports.deleteUser = async (req, res) => {
 
 exports.removeUserAvatar = async (req, res) => {
   try {
-    const user = await User.findOne(scopedFilter(req, { _id: req.params.id }));
-    if (!user)
-      return res.status(404).json({ error: "Benutzer nicht gefunden" });
-
-    if (user.profileImagePublicId) {
-      await deleteFromCloudinary(user.profileImagePublicId);
-    }
-
-    user.profileImageUrl = undefined;
-    user.profileImagePublicId = undefined;
-    await user.save();
-
-    res.json({ message: "Profilbild entfernt" });
+    const changed = await profileImages.setImage(req, { publicId: null, url: null, expectedImage: req.body?.expectedImage });
+    res.json({ message: "Profilbild entfernt", ...await profileImages.afterChange(changed) });
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
+    if (err instanceof OperationError) return res.status(err.status).json({ error: err.message });
     res.status(500).json({ error: "Profilbild konnte nicht entfernt werden" });
   }
 };
 
 exports.uploadUserAvatar = async (req, res) => {
-  const { id } = req.params;
   const file = req.file;
 
   if (!file) return res.status(400).json({ error: "No file uploaded" });
 
   try {
-    const user = await User.findOne(scopedFilter(req, { _id: id }));
-    if (!user) return res.status(404).json({ error: "User not found" });
-
-    const folder = `spielabend/users/${id}`;
-    const publicId = "avatar";
-
-    if (user.profileImagePublicId) {
-      await deleteFromCloudinary(user.profileImagePublicId);
-    }
-
-    const result = await uploadToCloudinary(file.path, folder, publicId);
-
-    user.profileImageUrl = result.secure_url;
-    user.profileImagePublicId = result.public_id;
-    await user.save();
-
-    res.json({
-      message: "Profile image updated",
-      url: result.secure_url,
-    });
+    const changed = await profileImages.upload(req);
+    res.json({ message: "Profilbild aktualisiert", ...await profileImages.afterChange(changed) });
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
+    if (err instanceof OperationError) return res.status(err.status).json({ error: err.message });
     const msg = err?.message?.toLowerCase() || "";
 
     if (msg.includes("file too large")) {
@@ -303,5 +275,27 @@ exports.uploadUserAvatar = async (req, res) => {
     if (file?.path) {
       fs.unlink(file.path, () => {});
     }
+  }
+};
+
+exports.getAvailableProfileImages = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try { res.json(await profileImages.listFree(req.query.cursor)); }
+  catch (error) {
+    if (sendHistoryError(res, error)) return;
+    if (error instanceof OperationError) return res.status(error.status).json({ error: error.message });
+    console.error("Profilbild-Auswahl fehlgeschlagen:", error.message);
+    res.status(503).json({ error: "Bildauswahl derzeit nicht verfügbar. Ein neues Bild kann weiterhin hochgeladen werden." });
+  }
+};
+
+exports.selectUserAvatar = async (req, res) => {
+  try {
+    const changed = await profileImages.select(req);
+    res.json({ message: "Profilbild aktualisiert", ...await profileImages.afterChange(changed) });
+  } catch (error) {
+    if (sendHistoryError(res, error)) return;
+    if (error instanceof OperationError) return res.status(error.status).json({ error: error.message });
+    res.status(503).json({ error: "Profilbild konnte nicht zugeordnet werden." });
   }
 };

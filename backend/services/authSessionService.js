@@ -93,6 +93,7 @@ function createAccessToken(user) {
       username: user.username,
       role: user.role,
       tokenVersion: user.tokenVersion ?? 0,
+      ...(user.authEpoch ? { authEpoch: user.authEpoch } : {}),
     },
     process.env.JWT_SECRET,
     { expiresIn: getAccessTokenTtl() },

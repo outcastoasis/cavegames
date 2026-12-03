@@ -9,6 +9,7 @@ const userRoutes = require("./routes/userRoutes");
 const authRoutes = require("./routes/auth");
 const pollRoutes = require("./routes/pollRoutes");
 const multer = require("multer");
+const { operationMiddleware } = require("./services/appOperationService");
 const { testModeMiddleware } = require("./utils/testMode");
 const {
   startNotificationScheduler,
@@ -31,11 +32,13 @@ app.use(
     origin: process.env.CLIENT_ORIGIN,
     credentials: true, // <— WICHTIG!
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Test-Mode"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Test-Mode", "X-Backup-Ticket"],
+    exposedHeaders: ["Content-Disposition", "X-Backup-Ticket"],
   })
 );
 app.use(express.json());
 app.use(testModeMiddleware);
+app.use("/api", operationMiddleware);
 
 // MongoDB verbinden
 connectDB().then(() => startNotificationScheduler());
@@ -66,6 +69,7 @@ app.use("/api/games", require("./routes/gameRoutes"));
 app.use("/api/stats", require("./routes/statsRoutes"));
 
 app.use("/api/test-mode", require("./routes/testModeRoutes"));
+app.use("/api/backups", require("./routes/backupRoutes"));
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {

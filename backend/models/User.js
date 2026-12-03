@@ -25,6 +25,8 @@ const userSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    // Assigned only on an explicitly confirmed restore. No default/migration.
+    authEpoch: String,
     role: {
       type: String,
       enum: ["admin", "spieler"],

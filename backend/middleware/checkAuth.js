@@ -1,6 +1,7 @@
 // backend/middleware/checkAuth.js
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const mongoose = require("mongoose");
 
 module.exports = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -15,6 +16,7 @@ module.exports = async (req, res, next) => {
   let decoded;
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!mongoose.isObjectIdOrHexString(decoded.userId)) throw new Error("Invalid user ID");
   } catch (err) {
     console.error("Token ungültig:", err.message);
     return res.status(401).json({ error: "Token ungültig oder abgelaufen" });
@@ -27,7 +29,7 @@ module.exports = async (req, res, next) => {
         active: true,
         isTestData: { $ne: true },
       },
-      "_id username role tokenVersion",
+      "_id username role tokenVersion authEpoch",
     );
 
     if (!currentUser) {
@@ -38,7 +40,7 @@ module.exports = async (req, res, next) => {
 
     const tokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = currentUser.tokenVersion ?? 0;
-    if (tokenVersion !== currentTokenVersion) {
+    if (tokenVersion !== currentTokenVersion || (decoded.authEpoch ?? "") !== (currentUser.authEpoch ?? "")) {
       return res.status(401).json({
         error: "Sitzung nicht mehr gültig. Bitte erneut anmelden",
       });
@@ -49,6 +51,7 @@ module.exports = async (req, res, next) => {
       username: currentUser.username,
       role: currentUser.role,
     };
+    req.auth = { tokenVersion, authEpoch: decoded.authEpoch ?? "" };
     return next();
   } catch (err) {
     console.error("Benutzerstatus konnte nicht geprüft werden:", err.message);

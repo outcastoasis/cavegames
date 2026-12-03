@@ -1,6 +1,5 @@
 // routes/pollRoutes.js
-const express = require("express");
-const router = express.Router();
+const router = require("../utils/appRouter")();
 const checkAuth = require("../middleware/checkAuth");
 const checkRole = require("../middleware/checkRole");
 

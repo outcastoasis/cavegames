@@ -4,7 +4,7 @@ async function uploadToCloudinary(filePath, folder, publicId = null) {
   return cloudinary.uploader.upload(filePath, {
     folder,
     public_id: publicId ?? undefined,
-    overwrite: true,
+    overwrite: false,
     resource_type: "image",
 
     // Einheitliches, UI-taugliches Profilbild
@@ -18,11 +18,8 @@ async function uploadToCloudinary(filePath, folder, publicId = null) {
 
 async function deleteFromCloudinary(publicId) {
   if (!publicId) return;
-  try {
-    await cloudinary.uploader.destroy(publicId);
-  } catch (err) {
-    console.error("Cloudinary deletion failed:", err);
-  }
+  const result = await cloudinary.uploader.destroy(publicId);
+  if (result?.result !== "ok" && result?.result !== "not found") throw new Error("Cloudinary-Datei konnte nicht entfernt werden.");
 }
 
 module.exports = { uploadToCloudinary, deleteFromCloudinary };

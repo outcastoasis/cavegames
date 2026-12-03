@@ -32,6 +32,9 @@ Die Anwendung ist **mobiloptimiert**, **modern gestaltet**, **datenschutzfreundl
 - **Deployment:** Frontend über Vercel, Backend über Railway/Render
 - **Bildspeicher:** Cloudinary (CDN + URL-Referenzen)
 
+Admin-Backups und Profilbild-Korrekturen: [Bedienung, Einrichtung und Recovery](docs/Backups.md).
+`ADMIN_BACKUPS_ENABLED` bleibt bis zur geprüften Datenbank-Einrichtung deaktiviert.
+
 ---
 
 ## Lokal starten

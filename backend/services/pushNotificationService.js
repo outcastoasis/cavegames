@@ -381,3 +381,10 @@ module.exports = {
   sendPollFinalizedNotification,
   sendResultsAvailableNotification,
 };
+
+// Notifications scheduled after an HTTP response also participate in the
+// maintenance gate; their database writes must not overlap a restore.
+for (const name of Object.keys(module.exports).filter((key) => key.startsWith("send"))) {
+  const send = module.exports[name];
+  module.exports[name] = (...args) => require("./appOperationService").withAppOperation(name, () => send(...args));
+}

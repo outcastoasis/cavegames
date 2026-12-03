@@ -1,3 +1,4 @@
+const settledAll = require("../utils/settledAll");
 const Evening = require("../models/Evening");
 const Game = require("../models/Game");
 const Poll = require("../models/Poll");
@@ -13,7 +14,7 @@ const {
 
 exports.resetTestEveningData = async (req, res) => {
   try {
-    await Promise.all([
+    await settledAll([
       Poll.deleteMany({ isTestData: true }),
       Evening.deleteMany({ isTestData: true }),
       UserStat.deleteMany({ isTestData: true }),

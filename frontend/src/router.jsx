@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import DashboardLayout from "./layouts/DashboardLayout";
 import AdminUsers from "./pages/AdminUsers";
+import AdminBackups from "./pages/AdminBackups";
 import AdminYears from "./pages/AdminYears";
 import AdminGames from "./pages/AdminGames";
 import AdminPolls from "./pages/AdminPolls";
@@ -37,6 +38,7 @@ export default function AppRouter() {
           <Route index element={<Home />} />
           {/* Admin-Unterseiten */}
           <Route path="admin/users" element={<AdminUsers />} />
+          <Route path="admin/backups" element={<AdminBackups />} />
           <Route path="admin/games" element={<AdminGames />} />
           <Route path="admin/polls" element={<AdminPolls />} />
           <Route path="admin/test-mode" element={<AdminTestMode />} />

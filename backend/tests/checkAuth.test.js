@@ -64,7 +64,7 @@ test("authentication uses the current database role instead of the JWT role", as
     active: true,
     isTestData: { $ne: true },
   });
-  assert.equal(receivedProjection, "_id username role tokenVersion");
+  assert.equal(receivedProjection, "_id username role tokenVersion authEpoch");
   assert.deepEqual(req.user, {
     _id: "64b000000000000000000001",
     username: "alice",

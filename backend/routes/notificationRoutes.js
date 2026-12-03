@@ -1,4 +1,3 @@
-const express = require("express");
 const checkAuth = require("../middleware/checkAuth");
 const {
   getPublicKey,
@@ -8,7 +7,7 @@ const {
   updatePreferences,
 } = require("../controllers/notificationController");
 
-const router = express.Router();
+const router = require("../utils/appRouter")();
 
 router.use(checkAuth);
 router.get("/vapid-public-key", getPublicKey);

@@ -46,6 +46,44 @@ Beim Login setzt das Backend zusätzlich das Cookie `cavegames_refresh`. Das kur
 
 ## 👥 Benutzer (Users)
 
+### Admin-Backups
+
+Alle Sicherungen umfassen Live- und Testdaten. Standardmässig ausgeschaltet;
+Einrichtung und produktive Aktivierung erst nach Prüfung gemäss [Backups](docs/Backups.md).
+
+| Methode | Route | Zweck |
+| --- | --- | --- |
+| GET | `/api/backups/status` | Freigabe-/Wartungsstatus und eigenen offenen Auftrag abrufen (Admin) |
+| POST | `/api/backups/export` | Unverschlüsseltes `.json.gz` herunterladen (Admin) |
+| POST | `/api/backups/inspect` | Multipart-Feld `backup` prüfen, Vorschau liefern (Admin) |
+| POST | `/api/backups/prepare` | Multipart-Feld `backup`; Sicherheitskopie und Restore-Ticket liefern (Admin) |
+| POST | `/api/backups/restore` | Dieselbe Datei im Feld `backup`, `confirmSafety=true`, Header `X-Backup-Ticket` |
+| POST | `/api/backups/cancel` | Offenen Auftrag mit `X-Backup-Ticket` abbrechen |
+| POST | `/api/backups/result` | Erfolgsmarker des Auftrags mit `X-Backup-Ticket` prüfen |
+
+`prepare` hält die Wartung bis zur Übernahme oder zum Abbruch offen. Das kurzlebige
+Ticket ist an Adminzugang, Dateiprüfsumme, Sicherheitskopie und Auftrag gebunden.
+`restore` prüft das Ticket vor Verarbeitung des Uploads. Normale API-Zugriffe sind
+bei Wartung mit `423` gesperrt; während der Bestätigung bleiben Auth-Routen verfügbar.
+Login-Sitzungen werden beim Restore gelöscht und alle alten Access-Tokens entwertet.
+Downloads setzen `Cache-Control: no-store`; CORS gibt Dateiname und Restore-Ticket
+an das konfigurierte Frontend frei. Maximal 5 MiB Datei, 20 MiB entpackt, 20'000 Dokumente.
+
+Zusätzliche Profilbild-Routen:
+
+| Methode | Route | Zweck |
+| --- | --- | --- |
+| GET | `/api/users/profile-images?cursor=…` | Freie Profilbilder, `images` und `nextCursor` (Admin) |
+| PATCH | `/api/users/:id/avatar/selection` | `{ publicId, expectedImage }`; `publicId=null` wählt Standardbild (Admin) |
+
+`imageKey` aus Benutzerliste/-detail dient als `expectedImage` gegen veraltete Dialoge.
+Auch Upload (Multipart) und Entfernen (JSON) akzeptieren diesen Wert. Bereits belegte
+oder inzwischen gelöschte Bilder liefern `409`. Die Galerie ignoriert den Testmodus
+bei der Belegungsprüfung; Änderungen am Zielprofil bleiben auf den aktuellen
+Datenbereich beschränkt. Upload/Zuordnung speichert zuerst den Benutzer und entfernt
+anschliessend die bisherige Datei, sofern unbenutzt. Eine fehlgeschlagene Bereinigung
+wird bei erfolgreicher Zuordnung mit `warning` gemeldet.
+
 | Methode | Route            | Beschreibung                      |
 | ------- | ---------------- | --------------------------------- |
 | GET     | `/api/users`     | Alle Benutzer (Admin)             |

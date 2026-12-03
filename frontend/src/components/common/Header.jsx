@@ -8,6 +8,7 @@ import {
   Settings,
   SlidersHorizontal,
   Users,
+  DatabaseBackup,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/authState";
@@ -20,6 +21,12 @@ export default function Header({ title = "Cavegames" }) {
   const menuWrapperRef = useRef(null);
 
   const adminActions = [
+    {
+      label: "Backups",
+      desc: "Sichern & wiederherstellen",
+      icon: <DatabaseBackup size={18} />,
+      path: "/admin/backups",
+    },
     {
       label: "Benutzer",
       desc: "Rollen & Zugänge verwalten",

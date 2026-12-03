@@ -1,3 +1,4 @@
+const settledAll = require("../utils/settledAll");
 const Evening = require("../models/Evening");
 const NotificationDelivery = require("../models/NotificationDelivery");
 const Poll = require("../models/Poll");
@@ -134,7 +135,7 @@ async function sendOpenPollReminders(now = new Date()) {
   const timeZone = getNotificationTimeZone();
   if (!isPollReminderDue(now, timeZone)) return 0;
 
-  const [polls, users] = await Promise.all([
+  const [polls, users] = await settledAll([
     Poll.find({
       finalizedOption: null,
       isTestData: { $ne: true },
@@ -167,7 +168,7 @@ async function sendUpcomingEveningReminders(now = new Date()) {
   const rangeStart = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
   const rangeEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
 
-  const [evenings, users] = await Promise.all([
+  const [evenings, users] = await settledAll([
     Evening.find({
       status: "fixiert",
       date: { $gte: rangeStart, $lt: rangeEnd },
@@ -205,11 +206,20 @@ async function sendUpcomingEveningReminders(now = new Date()) {
 }
 
 async function runNotificationScheduler(now = new Date()) {
+  const { withAppOperation } = require("./appOperationService");
+  try { return await withAppOperation("notification-scheduler", () => runAdmittedScheduler(now)); }
+  catch (error) {
+    if (error.status === 423) return { skipped: true };
+    throw error;
+  }
+}
+
+async function runAdmittedScheduler(now) {
   if (schedulerRunning) return { skipped: true };
   schedulerRunning = true;
 
   try {
-    const [pollReminders, upcomingEvenings] = await Promise.all([
+    const [pollReminders, upcomingEvenings] = await settledAll([
       sendOpenPollReminders(now),
       sendUpcomingEveningReminders(now),
     ]);

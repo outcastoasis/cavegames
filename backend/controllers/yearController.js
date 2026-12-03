@@ -1,3 +1,4 @@
+const settledAll = require("../utils/settledAll");
 const { historicalUser, historicalGame, historicalEveningObject } = require("../utils/historicalPopulation");
 const Year = require("../models/Year");
 const Evening = require("../models/Evening");
@@ -34,7 +35,7 @@ async function loadClosingEvenings(req, year) {
 
 exports.getYears = async (req, res) => {
   try {
-    const [years, eveningSummary] = await Promise.all([
+    const [years, eveningSummary] = await settledAll([
       Year.find(scopedFilter(req)).sort({ year: -1 }).lean(),
       Evening.aggregate([
         { $match: scopedFilter(req) },
@@ -186,7 +187,7 @@ exports.getYearDetails = async (req, res) => {
     const yearDoc = await Year.findOne(getYearFilter(req, year));
     if (!yearDoc) return res.status(404).json({ error: "Jahr nicht gefunden" });
 
-    const [evenings, activeYear] = await Promise.all([
+    const [evenings, activeYear] = await settledAll([
       Evening.find(scopedFilter(req, { spieljahr: year }))
         .sort({ date: 1, createdAt: 1 })
         .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
@@ -327,7 +328,7 @@ exports.deleteYear = async (req, res) => {
     ).select("_id groupPhotoPublicId");
     const eveningIds = evenings.map((evening) => evening._id);
 
-    await Promise.all([
+    await settledAll([
       Poll.deleteMany(
         scopedFilter(req, { eveningId: { $in: eveningIds } }),
       ),

@@ -24,6 +24,9 @@ backend/dist/
 out/
 .vite/
 coverage/
+test-results/
+playwright-report/
+cavegames*.json.gz
 *.tsbuildinfo
 
 # Local env files

@@ -7,11 +7,13 @@ import "../styles/pages/Login.css";
 import logo from "../assets/images/icon-512.png";
 import { LogIn, User, Lock } from "lucide-react";
 import Spinner from "../components/ui/Spinner";
+import Toast from "../components/ui/Toast";
 
 export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [restored, setRestored] = useState(() => sessionStorage.getItem("cavegames:restored") === "true");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [backendWaiting, setBackendWaiting] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(null);
@@ -124,6 +126,7 @@ export default function Login() {
 
   return (
     <div className="login-wrapper">
+      {restored && <Toast message="Backup wiederhergestellt. Bitte erneut anmelden." onClose={() => { sessionStorage.removeItem("cavegames:restored"); setRestored(false); }} />}
       <div className="login-header">
         <img src={logo} alt="Logo" />
       </div>

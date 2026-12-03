@@ -3,6 +3,7 @@ import { Navigate, useOutletContext } from "react-router-dom";
 import {
   ChevronDown,
   ImageOff,
+  ImagePlus,
   KeyRound,
   Pencil,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 import defaultAvatar from "../assets/images/avatar.jpg";
 import UserCreateModal from "../components/forms/UserCreateModal";
 import UserEditModal from "../components/forms/UserEditModal";
+import UserAvatarModal from "../components/forms/UserAvatarModal";
 import UserPasswordResetDialog from "../components/forms/UserPasswordResetDialog";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
@@ -25,6 +27,7 @@ import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
 import { useAuth } from "../context/authState";
+import { useTestMode } from "../context/testMode";
 import API from "../services/api";
 import "../styles/pages/AdminUsers.css";
 
@@ -44,12 +47,14 @@ const actionLabels = {
 
 export default function AdminUsers() {
   const { user, setUser } = useAuth();
+  const { testMode } = useTestMode();
   const { setTitle } = useOutletContext();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editUser, setEditUser] = useState(null);
+  const [avatarUser, setAvatarUser] = useState(null);
   const [passwordUser, setPasswordUser] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -149,11 +154,13 @@ export default function AdminUsers() {
         await fetchUsers();
         setToastMessage(type === "deactivate" ? "Benutzer deaktiviert. Historische Daten bleiben erhalten." : "Benutzer wieder aktiviert");
       } else {
-        await API.delete(`/users/${targetUser._id}/avatar`);
+        const response = await API.delete(`/users/${targetUser._id}/avatar`, {
+          data: { expectedImage: targetUser.imageKey },
+        });
         setUsers((current) =>
           current.map((item) =>
             item._id === targetUser._id
-              ? { ...item, profileImageUrl: null }
+              ? { ...item, profileImageUrl: null, profileImagePublicId: undefined, imageKey: response.data.imageKey }
               : item,
           ),
         );
@@ -161,7 +168,7 @@ export default function AdminUsers() {
         if (targetUser._id === user._id) {
           setUser((current) => ({ ...current, profileImageUrl: null }));
         }
-        setToastMessage("Profilbild entfernt");
+        setToastMessage(response.data.warning || "Profilbild entfernt");
       }
       setConfirmAction(null);
     } catch (error) {
@@ -343,6 +350,10 @@ export default function AdminUsers() {
               </div>
 
               <div className="admin-user-card__actions">
+                <Button className="admin-avatar-action" aria-label={`Profilbild von ${userItem.displayName} ändern`} title="Profilbild ändern" iconOnly size="sm" variant="secondary"
+                  disabled={testMode && !userItem.isTestData} onClick={() => setAvatarUser(userItem)}>
+                  <ImagePlus size={18} />
+                </Button>
                 <Button
                   aria-label={`${userItem.displayName} bearbeiten`}
                   iconOnly
@@ -424,6 +435,11 @@ export default function AdminUsers() {
           onSuccess={fetchUsers}
         />
       )}
+      {avatarUser && <UserAvatarModal user={avatarUser} onClose={() => setAvatarUser(null)} onSuccess={async (result, userId) => {
+        if (userId === user._id) setUser((current) => ({ ...current, profileImageUrl: result.url }));
+        await fetchUsers();
+        setToastMessage(result.warning || "Profilbild aktualisiert");
+      }} />}
       {passwordUser && (
         <UserPasswordResetDialog
           user={passwordUser}

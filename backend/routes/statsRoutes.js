@@ -1,6 +1,5 @@
 // backend/routes/statsRoutes.js
-const express = require("express");
-const router = express.Router();
+const router = require("../utils/appRouter")();
 const {
   getLeaderboard,
   getUserStats,

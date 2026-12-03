@@ -1,0 +1,115 @@
+.avatar-modal {
+  position: relative;
+}
+.admin-avatar-action.ui-button {
+  min-width: 48px;
+  min-height: 48px;
+}
+.avatar-modal .ui-button {
+  min-width: 48px;
+  min-height: 48px;
+}
+.avatar-modal .admin-user-modal-header {
+  padding-right: var(--space-10);
+}
+.avatar-modal-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+}
+.avatar-choices {
+  padding: 0;
+  margin: var(--space-5) 0 var(--space-3);
+  border: 0;
+  min-width: 0;
+}
+.avatar-choices-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.avatar-choice {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  min-width: 48px;
+  min-height: 48px;
+}
+.avatar-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.avatar-choice:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.avatar-choice.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.avatar-choice img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+.avatar-choice span {
+  font-size: var(--font-size-xs);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.avatar-choice-check {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  border-radius: var(--radius-full);
+  padding: 2px;
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  pointer-events: none;
+}
+.avatar-empty,
+.avatar-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.avatar-spinner {
+  animation: avatar-spin 1s linear infinite;
+}
+@keyframes avatar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 359px) {
+  .avatar-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-spinner {
+    animation: none;
+  }
+}
