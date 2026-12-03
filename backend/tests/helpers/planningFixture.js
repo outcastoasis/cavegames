@@ -97,6 +97,10 @@ async function planningFixture(t, {
   ]));
   t.mock.method(User, "findOne", (filter) => new Query(() =>
     Object.values(users).find((user) => matches(user, filter)) || null));
+  t.mock.method(User, "updateOne", async (filter, update, options) => {
+    assert.equal(options.session.testTransaction, true);
+    return { matchedCount: Object.values(users).some((user) => matches(user, filter)) ? 1 : 0 };
+  });
   const year = { year: 2026, status: yearStatus, isTestData };
   t.mock.method(Year, "findOne", (filter) => new Query(() => matches(year, filter) ? year : null));
 

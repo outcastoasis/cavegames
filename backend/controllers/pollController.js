@@ -2,6 +2,7 @@
 
 const Poll = require("../models/Poll");
 const { scopedFilter } = require("../utils/testMode");
+const { referenceUser } = require("../services/historyProtectionService");
 const {
   PlanningError,
   parsePlanningDate,
@@ -42,6 +43,7 @@ exports.createPoll = async (req, res) => {
         if (existing || evening.pollId) {
           throw new PlanningError(409, "Für diesen Abend existiert bereits eine Umfrage.");
         }
+        await referenceUser(req, userId, session, { account: true });
         const poll = new Poll({
           eveningId,
           options: dates.map((date) => ({ date, votes: [] })),
@@ -116,6 +118,7 @@ exports.votePoll = async (req, res) => {
     const selected = new Set(optionDates.map((date) => parsePlanningDate(date).toISOString()));
     await withPlanning(req, { pollId: req.params.id }, async ({ evening, poll, session }) => {
       assertOpenPoll(evening, poll);
+      await referenceUser(req, userId, session, { account: true });
       const available = new Set(poll.options.map((option) => option.date.toISOString()));
       if ([...selected].some((date) => !available.has(date))) {
         throw new PlanningError(400, "Die Auswahl enthält einen unbekannten Termin.");

@@ -1,6 +1,8 @@
 const User = require("../models/User");
+const Evening = require("../models/Evening");
 const bcrypt = require("bcrypt");
 const fs = require("fs");
+const mongoose = require("mongoose");
 
 const {
   uploadToCloudinary,
@@ -12,6 +14,15 @@ const PushSubscription = require("../models/PushSubscription");
 const NotificationPreference = require("../models/NotificationPreference");
 const NotificationDelivery = require("../models/NotificationDelivery");
 const AuthSession = require("../models/AuthSession");
+const {
+  HistoryError, requireId, userReferenceInfo,
+  lockForDeletion, sendHistoryError,
+} = require("../services/historyProtectionService");
+
+async function withUserReferenceInfo(users) {
+  const references = await userReferenceInfo(users.map((user) => user._id));
+  return users.map((user) => ({ ...user.toObject(), ...references.get(String(user._id)) }));
+}
 
 exports.changeOwnPassword = async (req, res) => {
   const { currentPassword, newPassword } = req.body;
@@ -77,13 +88,13 @@ exports.getAllUsers = async (req, res) => {
         }),
       ]);
 
-      return res.json(currentUser ? [currentUser, ...testUsers] : testUsers);
+      return res.json(await withUserReferenceInfo(currentUser ? [currentUser, ...testUsers] : testUsers));
     }
 
     const users = await User.find(scopedFilter(req), "-passwordHash").sort({
       displayName: 1,
     });
-    res.json(users);
+    res.json(await withUserReferenceInfo(users));
   } catch (err) {
     res.status(500).json({ error: "Benutzer konnten nicht geladen werden" });
   }
@@ -135,67 +146,94 @@ exports.updateUser = async (req, res) => {
   const { displayName, role, active, password } = req.body;
 
   try {
-    const user = await User.findOne(scopedFilter(req, { _id: req.params.id }));
-    if (!user)
-      return res.status(404).json({ error: "Benutzer nicht gefunden" });
-
+    requireId(req.params.id);
     if (
       typeof active === "boolean" &&
       active === false &&
-      req.params.id.toString() === req.user._id.toString()
+      new mongoose.Types.ObjectId(req.params.id).equals(req.user._id)
     ) {
       return res
         .status(400)
         .json({ error: "Du kannst dich nicht selbst deaktivieren" });
     }
 
-    if (displayName) user.displayName = displayName;
-    if (role) user.role = role;
-    if (typeof active === "boolean") user.active = active;
-    if (password) {
-      user.passwordHash = await bcrypt.hash(password, 10);
-      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
-    }
-
-    await user.save();
-    if (password || active === false) {
-      await AuthSession.deleteMany({ userId: user._id });
-    }
-    if (active === false) {
-      await PushSubscription.deleteMany({ userId: user._id });
-    }
+    const passwordHash = password ? await bcrypt.hash(password, 10) : null;
+    await mongoose.connection.transaction(async (session) => {
+      const filter = scopedFilter(req, { _id: req.params.id });
+      const user = await User.findOne(filter).session(session);
+      if (!user) throw new HistoryError(404, "Benutzer nicht gefunden");
+      await lockForDeletion(User, filter, session);
+      if (active === false && user.active !== false) {
+        const pending = await Evening.exists({
+          spielleiterId: user._id, status: { $in: ["offen", "fixiert"] },
+        }).session(session);
+        if (pending) {
+          throw new HistoryError(409,
+            "Der Benutzer leitet noch offene oder fixierte Abende. Bitte diese zuerst neu zuteilen oder abschliessen.",
+            "USER_HAS_PENDING_EVENINGS");
+        }
+      }
+      if (displayName) user.displayName = displayName;
+      if (role) user.role = role;
+      if (typeof active === "boolean") user.active = active;
+      if (passwordHash) user.passwordHash = passwordHash;
+      if (passwordHash || active === false) {
+        user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+      }
+      await user.save({ session });
+      if (passwordHash || active === false) {
+        await AuthSession.deleteMany({ userId: user._id }, { session });
+      }
+      if (active === false) {
+        await PushSubscription.deleteMany({ userId: user._id }, { session });
+      }
+    });
     res.json({ message: "Benutzer aktualisiert" });
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Aktualisieren" });
   }
 };
 
 exports.deleteUser = async (req, res) => {
   try {
-    if (req.params.id.toString() === req.user._id.toString()) {
+    requireId(req.params.id);
+    if (new mongoose.Types.ObjectId(req.params.id).equals(req.user._id)) {
       return res
         .status(400)
         .json({ error: "Du kannst dich nicht selbst löschen" });
     }
 
-    const user = await User.findOneAndDelete(
-      scopedFilter(req, { _id: req.params.id }),
-    );
-
-    if (!user)
-      return res.status(404).json({ error: "Benutzer nicht gefunden" });
+    const user = await mongoose.connection.transaction(async (session) => {
+      const filter = scopedFilter(req, { _id: req.params.id });
+      const user = await User.findOne(filter).session(session);
+      if (!user) throw new HistoryError(404, "Benutzer nicht gefunden");
+      await lockForDeletion(User, filter, session);
+      const references = await userReferenceInfo([user._id], session);
+      if (!references.get(String(user._id)).canDelete) {
+        throw new HistoryError(409,
+          "Dieser Benutzer ist mit Abenden, Umfragen, Spielen oder Statistiken verknüpft. Bitte stattdessen deaktivieren.",
+          "USER_IN_USE");
+      }
+      await User.deleteOne(filter, { session });
+      await PushSubscription.deleteMany({ userId: user._id }, { session });
+      await NotificationPreference.deleteMany({ userId: user._id }, { session });
+      await NotificationDelivery.deleteMany({ userId: user._id }, { session });
+      await AuthSession.deleteMany({ userId: user._id }, { session });
+      return user;
+    });
 
     if (user.profileImagePublicId) {
-      await deleteFromCloudinary(user.profileImagePublicId);
+      try { await deleteFromCloudinary(user.profileImagePublicId); }
+      catch (error) {
+        console.error("Profilbilddatei eines gelöschten Benutzers konnte nicht entfernt werden:", error.message);
+        return res.json({ message: "Benutzer gelöscht", warning: "Die zugehörige Profilbilddatei konnte nicht entfernt werden." });
+      }
     }
-
-    await PushSubscription.deleteMany({ userId: user._id });
-    await NotificationPreference.deleteMany({ userId: user._id });
-    await NotificationDelivery.deleteMany({ userId: user._id });
-    await AuthSession.deleteMany({ userId: user._id });
 
     res.json({ message: "Benutzer gelöscht" });
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Löschen" });
   }
 };

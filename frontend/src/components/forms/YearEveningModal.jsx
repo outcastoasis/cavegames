@@ -170,6 +170,11 @@ export default function YearEveningModal({
                   value={form.spielleiterId}
                 >
                   <option value="">Bitte wählen</option>
+                  {evening.spielleiterRef?._id && !users.some((user) => user._id === evening.spielleiterRef._id) && (
+                    <option value={evening.spielleiterRef._id}>
+                      {evening.spielleiterRef.displayName} (bisherige Leitung, deaktiviert)
+                    </option>
+                  )}
                   {users.map((user) => (
                     <option key={user._id} value={user._id}>
                       {user.displayName} ({user.username})

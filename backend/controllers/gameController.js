@@ -1,11 +1,25 @@
 const Game = require("../models/Game");
+const mongoose = require("mongoose");
 const { deleteFromCloudinary } = require("../utils/uploadService");
 const { scopedFilter } = require("../utils/testMode");
+const {
+  HistoryError, requireId, gameReferenceInfo, referenceUser,
+  lockForDeletion, sendHistoryError,
+} = require("../services/historyProtectionService");
 
 exports.getGames = async (req, res) => {
   try {
     const filter = req.isTestMode ? {} : scopedFilter(req);
+    const includeArchived = req.query.includeArchived === "true";
+    if (includeArchived && req.user.role !== "admin") {
+      return res.status(403).json({ error: "Nur Admins dürfen den archivierten Katalog verwalten." });
+    }
+    if (!includeArchived) filter.archived = { $ne: true };
     const games = await Game.find(filter).sort({ name: 1 });
+    if (req.user.role === "admin" && includeArchived) {
+      const references = await gameReferenceInfo(games.map((game) => game._id));
+      return res.json(games.map((game) => ({ ...game.toObject(), ...references.get(String(game._id)) })));
+    }
     res.json(games);
   } catch (err) {
     console.error("Fehler beim Laden der Spiele:", err.message);
@@ -25,23 +39,30 @@ exports.createGame = async (req, res) => {
 
     const existing = await Game.findOne({ name: cleanName });
     if (existing) {
+      if (existing.archived === true) {
+        throw new HistoryError(409,
+          "Ein Spiel mit diesem Namen ist archiviert. Bitte in der Spieleverwaltung wiederherstellen.", "GAME_ARCHIVED");
+      }
       if (req.isTestMode) {
         return res.json(existing);
       }
       return res.status(400).json({ error: "Spiel bereits vorhanden" });
     }
 
-    const newGame = await Game.create({
-      name: cleanName,
-      category,
-      description,
-      imageUrl,
-      createdBy,
-      isTestData: req.isTestMode,
+    const newGame = await mongoose.connection.transaction(async (session) => {
+      await referenceUser(req, createdBy, session, { account: true });
+      const game = new Game({
+        name: cleanName, category, description, imageUrl,
+        createdBy, isTestData: req.isTestMode,
+      });
+      await game.save({ session });
+      return game;
     });
 
     res.status(201).json(newGame);
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
+    if (err.code === 11000) return res.status(409).json({ error: "Spiel bereits vorhanden" });
     console.error("Fehler beim Erstellen des Spiels:", err.message);
     res.status(500).json({ error: "Fehler beim Erstellen des Spiels" });
   }
@@ -62,13 +83,18 @@ exports.getGameById = async (req, res) => {
 
 exports.updateGame = async (req, res) => {
   try {
-    const payload = { ...req.body };
+    requireId(req.params.id);
+    const payload = Object.fromEntries(["name", "category", "description", "imageUrl", "archived"]
+      .filter((field) => Object.hasOwn(req.body, field)).map((field) => [field, req.body[field]]));
+    if (Object.hasOwn(payload, "archived") && typeof payload.archived !== "boolean") {
+      throw new HistoryError(400, "Ungültiger Archivierungsstatus");
+    }
     if (payload.name != null) payload.name = String(payload.name).trim();
 
     const updated = await Game.findOneAndUpdate(
       scopedFilter(req, { _id: req.params.id }),
-      payload,
-      { new: true }
+      { $set: payload, $inc: { __v: 1 } },
+      { new: true, runValidators: true }
     );
 
     if (!updated) {
@@ -77,26 +103,40 @@ exports.updateGame = async (req, res) => {
 
     res.json(updated);
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
+    if (["ValidationError", "CastError"].includes(err.name)) return res.status(400).json({ error: "Bitte die Spielfelder prüfen." });
+    if (err.code === 11000) return res.status(409).json({ error: "Spielname bereits vergeben" });
     res.status(500).json({ error: "Fehler beim Aktualisieren des Spiels" });
   }
 };
 
 exports.deleteGame = async (req, res) => {
   try {
-    const deleted = await Game.findOneAndDelete(
-      scopedFilter(req, { _id: req.params.id })
-    );
-
-    if (!deleted) {
-      return res.status(404).json({ error: "Spiel nicht gefunden" });
-    }
+    requireId(req.params.id);
+    const deleted = await mongoose.connection.transaction(async (session) => {
+      const filter = scopedFilter(req, { _id: req.params.id });
+      const game = await Game.findOne(filter).session(session);
+      if (!game) throw new HistoryError(404, "Spiel nicht gefunden");
+      await lockForDeletion(Game, filter, session);
+      const references = await gameReferenceInfo([game._id], session);
+      if (!references.get(String(game._id)).canDelete) {
+        throw new HistoryError(409, "Dieses Spiel wird in Abenden verwendet. Bitte stattdessen archivieren.", "GAME_IN_USE");
+      }
+      await Game.deleteOne(filter, { session });
+      return game;
+    });
 
     if (deleted.imagePublicId) {
-      await deleteFromCloudinary(deleted.imagePublicId);
+      try { await deleteFromCloudinary(deleted.imagePublicId); }
+      catch (error) {
+        console.error("Bilddatei eines gelöschten Spiels konnte nicht entfernt werden:", error.message);
+        return res.json({ message: "Spiel gelöscht", warning: "Die zugehörige Bilddatei konnte nicht entfernt werden." });
+      }
     }
 
     res.json({ message: "Spiel gelöscht" });
   } catch (err) {
+    if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Löschen des Spiels" });
   }
 };

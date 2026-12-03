@@ -1,3 +1,4 @@
+const { historicalUser, historicalGame, historicalEveningObject } = require("../utils/historicalPopulation");
 const Year = require("../models/Year");
 const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
@@ -25,9 +26,10 @@ function getYearFilter(req, year) {
 }
 
 async function loadClosingEvenings(req, year) {
-  return Evening.find(scopedFilter(req, { spieljahr: year }))
+  const evenings = await Evening.find(scopedFilter(req, { spieljahr: year }))
     .sort({ date: 1, createdAt: 1 })
-    .populate("games.gameId", "name");
+    .populate(historicalGame("games.gameId", "name"));
+  return evenings.map(historicalEveningObject);
 }
 
 exports.getYears = async (req, res) => {
@@ -187,16 +189,16 @@ exports.getYearDetails = async (req, res) => {
     const [evenings, activeYear] = await Promise.all([
       Evening.find(scopedFilter(req, { spieljahr: year }))
         .sort({ date: 1, createdAt: 1 })
-        .populate("spielleiterId", "displayName profileImageUrl")
-        .populate("participantIds", "displayName profileImageUrl")
-        .populate("games.gameId", "name"),
+        .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+        .populate(historicalUser("participantIds", "displayName profileImageUrl"))
+        .populate(historicalGame("games.gameId", "name")),
       Year.findOne(
         scopedFilter(req, { status: YEAR_STATUSES.ACTIVE }),
       ).select("year"),
     ]);
 
     const response = evenings.map((evening) => ({
-      ...evening.toObject(),
+      ...historicalEveningObject(evening),
       spielleiterRef: evening.spielleiterId,
       participantRefs: evening.participantIds,
     }));

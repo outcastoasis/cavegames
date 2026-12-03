@@ -1,3 +1,4 @@
+const { historicalUser, historicalGame, historicalEveningObject } = require("../utils/historicalPopulation");
 // backend/controllers/eveningController.js
 const Evening = require("../models/Evening");
 const {
@@ -44,7 +45,7 @@ const {
 
 const STAT_FINAL_STATUSES = new Set(["abgeschlossen", "gesperrt"]);
 function getEveningStatisticsResponseFields(evening) {
-  const stats = calculateRecordedEveningStats(evening);
+  const stats = calculateRecordedEveningStats(historicalEveningObject(evening));
   return {
     ...stats,
     winnerIds: stats.winnerIds.map(normalizeId),
@@ -63,6 +64,7 @@ const {
   parsePlanningDate,
   assertEveningTransition,
   saveEveningPlanning,
+  saveEveningWithReferences,
   sendPlanningError,
 } = require("../services/eveningPlanningService");
 
@@ -183,8 +185,8 @@ exports.getEvenings = async (req, res) => {
   try {
     const evenings = await Evening.find(scopedFilter(req))
       .populate("pollId") // ← WICHTIG!
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl")
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"))
       .sort({ date: -1 });
 
     const yearNumbers = [...new Set(evenings.map((evening) => evening.spieljahr))];
@@ -197,7 +199,7 @@ exports.getEvenings = async (req, res) => {
 
     // Einheitliches Frontend-Mapping
     const response = evenings.map((e) => ({
-      ...e.toObject(),
+      ...historicalEveningObject(e),
       ...getEveningStatisticsResponseFields(e),
       ...getEveningPhotoResponseFields(e),
       yearStatus: yearStatusByNumber.get(e.spieljahr) || null,
@@ -261,15 +263,15 @@ exports.createEvening = async (req, res) => {
       isTestData: req.isTestMode,
     });
 
-    await newEvening.save();
+    await saveEveningWithReferences(req, newEvening, { creating: true, userIds: [spielleiterId] });
 
     // Populate für direkte Frontend-Nutzung
     const populated = await Evening.findById(newEvening._id)
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"));
 
     const response = {
-      ...populated.toObject(),
+      ...historicalEveningObject(populated),
       ...getEveningPhotoResponseFields(populated),
       yearStatus: getYearStatus(year),
       spielleiterRef: populated.spielleiterId,
@@ -293,6 +295,7 @@ exports.createEvening = async (req, res) => {
       });
     });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Erstellen:", err);
     res.status(500).json({ error: "Fehler beim Erstellen des Abends" });
   }
@@ -303,10 +306,10 @@ exports.getEveningById = async (req, res) => {
     const evening = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl")
-      .populate("games.gameId", "name category imageUrl")
-      .populate("games.scores.userId", "displayName");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"))
+      .populate(historicalGame("games.gameId", "name category imageUrl"))
+      .populate(historicalUser("games.scores.userId", "displayName"));
 
     if (!evening) {
       return res.status(404).json({ error: "Abend nicht gefunden" });
@@ -314,8 +317,9 @@ exports.getEveningById = async (req, res) => {
     const eveningYear = await Year.findOne(
       scopedFilter(req, { year: evening.spieljahr }),
     ).select("status");
+    const view = historicalEveningObject(evening);
     const response = {
-      ...evening.toObject(),
+      ...view,
       ...getEveningStatisticsResponseFields(evening),
       ...getEveningPhotoResponseFields(evening),
       yearStatus: eveningYear ? getYearStatus(eveningYear) : null,
@@ -323,7 +327,7 @@ exports.getEveningById = async (req, res) => {
       participantRefs: evening.participantIds,
 
       // Spiele korrekt aufbereitet
-      games: evening.games.map((g) => ({
+      games: view.games.map((g) => ({
         _id: g._id,
         gameId: g.gameId,
         scores: g.scores.map((s) => ({
@@ -389,7 +393,7 @@ exports.updateEvening = async (req, res) => {
       evening.spieljahr = nextYear;
     }
 
-    if (spielleiterId != null) {
+    if (spielleiterId != null && normalizeId(spielleiterId) !== oldSpielleiterId) {
       if (!mongoose.Types.ObjectId.isValid(spielleiterId)) {
         return res.status(400).json({ error: "Ungültiger Spielleiter" });
       }
@@ -462,14 +466,14 @@ exports.updateEvening = async (req, res) => {
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"));
     const updatedYear = await Year.findOne(
       scopedFilter(req, { year: updated.spieljahr }),
     ).select("status");
 
     const response = {
-      ...updated.toObject(),
+      ...historicalEveningObject(updated),
       ...getEveningPhotoResponseFields(updated),
       yearStatus: updatedYear ? getYearStatus(updatedYear) : null,
       spielleiterRef: updated.spielleiterId,
@@ -659,13 +663,13 @@ exports.changeEveningStatus = async (req, res) => {
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl")
-      .populate("games.gameId", "name category imageUrl")
-      .populate("games.scores.userId", "displayName");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"))
+      .populate(historicalGame("games.gameId", "name category imageUrl"))
+      .populate(historicalUser("games.scores.userId", "displayName"));
 
     const response = {
-      ...updated.toObject(),
+      ...historicalEveningObject(updated),
       ...getEveningPhotoResponseFields(updated),
       yearStatus: getYearStatus(statusYear),
       spielleiterRef: updated.spielleiterId,
@@ -798,13 +802,13 @@ exports.addParticipant = async (req, res) => {
     }
 
     const initializedScores = addParticipantAndScores(evening, userId);
-    await evening.save();
+    await saveEveningWithReferences(req, evening, { userIds: [userId], manage: !isSelf });
 
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"));
 
     res.json({
       message: "Teilnahme bestätigt",
@@ -812,6 +816,7 @@ exports.addParticipant = async (req, res) => {
       initializedScores,
     });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei addParticipant:", err.message);
     res.status(500).json({ error: "Fehler beim Hinzufügen der Teilnahme" });
   }
@@ -901,8 +906,8 @@ exports.removeParticipant = async (req, res) => {
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl");
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"));
 
     res.json({
       message:
@@ -925,14 +930,14 @@ exports.getEveningGames = async (req, res) => {
     const evening = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("games.gameId", "name category imageUrl")
-      .populate("games.scores.userId", "displayName");
+      .populate(historicalGame("games.gameId", "name category imageUrl"))
+      .populate(historicalUser("games.scores.userId", "displayName"));
 
     if (!evening) {
       return res.status(404).json({ error: "Abend nicht gefunden" });
     }
 
-    res.json(evening.games);
+    res.json(historicalEveningObject(evening).games);
   } catch (err) {
     console.error("Fehler bei getEveningGames:", err.message);
     res.status(500).json({ error: "Fehler beim Laden der Spiele" });
@@ -950,7 +955,7 @@ exports.addEveningGame = async (req, res) => {
 
     const evening = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
-    ).populate("participantIds", "displayName profileImageUrl");
+    ).populate(historicalUser("participantIds", "displayName profileImageUrl"));
 
     if (!evening) {
       return res.status(404).json({ error: "Abend nicht gefunden" });
@@ -971,16 +976,17 @@ exports.addEveningGame = async (req, res) => {
     }));
 
     evening.games.push({ gameId, scores, notes });
-    await evening.save();
+    await saveEveningWithReferences(req, evening, { gameId, gameplay: true, manage: true });
 
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     )
-      .populate("games.gameId", "name category imageUrl")
-      .populate("games.scores.userId", "displayName");
+      .populate(historicalGame("games.gameId", "name category imageUrl"))
+      .populate(historicalUser("games.scores.userId", "displayName"));
 
-    res.status(201).json(updated.games);
+    res.status(201).json(historicalEveningObject(updated).games);
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei addEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Hinzufügen des Spiels" });
   }
@@ -1070,12 +1076,12 @@ exports.getArchivedEvenings = async (req, res) => {
     const evenings = await Evening.find(
       scopedFilter(req, { status: "gesperrt" }),
     )
-      .populate("spielleiterId", "displayName profileImageUrl")
-      .populate("participantIds", "displayName profileImageUrl")
+      .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
+      .populate(historicalUser("participantIds", "displayName profileImageUrl"))
       .sort({ date: -1 });
 
     const mapped = evenings.map((e) => ({
-      ...e.toObject(),
+      ...historicalEveningObject(e),
       ...getEveningStatisticsResponseFields(e),
       ...getEveningPhotoResponseFields(e),
       spielleiterRef: e.spielleiterId,

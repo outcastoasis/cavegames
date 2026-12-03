@@ -51,9 +51,32 @@ Beim Login setzt das Backend zusätzlich das Cookie `cavegames_refresh`. Das kur
 | GET     | `/api/users`     | Alle Benutzer (Admin)             |
 | POST    | `/api/users`     | Benutzer anlegen (Admin)          |
 | PATCH   | `/api/users/me/password` | Eigenes Passwort ändern und Sitzungen widerrufen |
-| GET     | `/api/users/:id` | Benutzer-Details (Admin, Self)    |
-| PATCH   | `/api/users/:id` | Benutzer bearbeiten (Admin, Self) |
-| DELETE  | `/api/users/:id` | Benutzer deaktivieren (Admin)     |
+| GET     | `/api/users/:id` | Benutzer-Details (Admin)          |
+| PATCH   | `/api/users/:id` | Benutzer bearbeiten, deaktivieren oder aktivieren (Admin) |
+| DELETE  | `/api/users/:id` | Unbenutzten Benutzer endgültig löschen (Admin) |
+
+`PATCH` mit `{ "active": false }` erhält die Benutzer-ID, Namen, Resultate und
+historischen Verknüpfungen. Neue Zuteilungen und Anmeldungen sind danach gesperrt;
+Access-Tokens, Refresh-Sitzungen und Push-Abonnements werden widerrufen. Eine
+spätere Aktivierung erfolgt mit `{ "active": true }`; alte Tokens bleiben ungültig.
+Die eigene Deaktivierung oder Löschung ist nicht erlaubt.
+
+Leitet ein Benutzer noch offene oder fixierte Abende (auch im Testbereich),
+antwortet die Deaktivierung mit `409 USER_HAS_PENDING_EVENINGS`. Diese Abende
+müssen zuerst neu zugeteilt oder abgeschlossen werden. Bestehende Teilnahmen
+bleiben unverändert. In abgeschlossenen Abenden darf eine deaktivierte Leitung
+beibehalten werden, wenn der Admin Datum oder Ort korrigiert.
+
+`DELETE` prüft Verknüpfungen zu Abenden (einschliesslich gespeicherter Resultate),
+Umfragen, Statistiken und erstellten Spielen über alle Jahre und Datenbereiche.
+Bei Verwendung: `409 USER_IN_USE`, stattdessen deaktivieren. Nur ohne Verknüpfung
+werden Benutzer und zugehörige Sitzungs-/Benachrichtigungsdaten gemeinsam gelöscht.
+Ein Fehler beim anschliessenden Entfernen der Bilddatei liefert eine erfolgreiche
+Antwort mit `warning`; die Datenbanklöschung ist dann bereits abgeschlossen.
+
+`GET /api/users` ergänzt `canDelete`, `referenceTypes` und
+`pendingLeaderAssignments` für die Verwaltung. Diese Informationen sind eine
+Momentaufnahme; jede Änderung wird serverseitig erneut geprüft.
 
 ---
 
@@ -61,11 +84,38 @@ Beim Login setzt das Backend zusätzlich das Cookie `cavegames_refresh`. Das kur
 
 | Methode | Route            | Beschreibung                             |
 | ------- | ---------------- | ---------------------------------------- |
-| GET     | `/api/games`     | Alle Spiele abrufen                      |
-| POST    | `/api/games`     | Neues Spiel anlegen (Admin, Spielleiter) |
+| GET     | `/api/games`     | Verfügbare Spiele abrufen                |
+| POST    | `/api/games`     | Neues Spiel anlegen (angemeldet)         |
 | GET     | `/api/games/:id` | Spiel-Detail abrufen                     |
-| PATCH   | `/api/games/:id` | Spiel bearbeiten                         |
-| DELETE  | `/api/games/:id` | Spiel archivieren (Admin)                |
+| PATCH   | `/api/games/:id` | Spiel bearbeiten, archivieren oder wiederherstellen (Admin) |
+| DELETE  | `/api/games/:id` | Unbenutztes Spiel endgültig löschen (Admin) |
+
+Archivieren: `PATCH` mit `{ "archived": true }`, wiederherstellen mit
+`{ "archived": false }`. Der normale Katalog und die Auswahl neuer Spieleinträge
+blenden archivierte Spiele aus. Bereits erfasste Spiele, Bilder, Punkte und
+Statistiken bleiben erhalten; vorhandene Resultate können im Rahmen der bisherigen
+Jahres-/Abendberechtigungen weiterhin korrigiert werden.
+
+`GET /api/games?includeArchived=true` ist Admins vorbehalten und liefert auch
+archivierte Spiele sowie `canDelete` und `referenceTypes`. Im Testmodus bleibt der
+Live-Katalog sichtbar, aber seine Verwaltung ist schreibgeschützt. Spiele ohne
+gespeichertes `archived`-Feld gelten weiterhin als verfügbar. Keine Migration oder
+vorbereitende Änderung bestehender MongoDB-Dokumente ist erforderlich.
+
+`DELETE` verweigert verwendete Spiele mit `409 GAME_IN_USE`; auch Verknüpfungen
+aus Testabenden oder alten `gameCount`-Zusammenfassungen zählen. Neue Einträge
+prüfen den verfügbaren Katalog innerhalb derselben Transaktion wie das Speichern
+des Abends. Die Erstellung eines gleichnamigen archivierten Spiels liefert
+`409 GAME_ARCHIVED` mit Hinweis auf die Wiederherstellung.
+
+Bereits früher gelöschte Benutzer/Spiele werden in historischen Ansichten als
+„Gelöschter Spieler“ beziehungsweise „Gelöschtes Spiel“ angezeigt. Vorhandene IDs
+und Punkte bleiben beim Lesen erhalten; verlorene Namen lassen sich daraus nicht
+rekonstruieren. Diese Anzeige schreibt keine Ersatzdokumente in die Datenbank.
+
+Auch `DELETE /api/test-mode/all` schützt noch aus Live-Daten referenzierte
+Testbenutzer/-spiele und meldet deren Anzahl unter `retained: { users, games }`.
+Der normale Testdaten-Reset entfernt weiterhin die übrigen Testdaten.
 
 ---
 

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const AuthSession = require("../models/AuthSession");
+const mongoose = require("mongoose");
 const {
   changeOwnPassword,
   updateUser,
@@ -33,7 +34,9 @@ test("changing a password increments the token version", async (t) => {
     tokenVersion: 0,
     async save() {},
   };
-  User.findOne = async () => storedUser;
+  User.findOne = () => ({ session: async () => storedUser });
+  t.mock.method(mongoose.connection, "transaction", (operation) => operation({}));
+  t.mock.method(User, "updateOne", async () => ({ matchedCount: 1 }));
   AuthSession.deleteMany = async (filter) => {
     revokedSessionsFor = filter.userId;
   };

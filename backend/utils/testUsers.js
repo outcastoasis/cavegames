@@ -15,7 +15,7 @@ async function ensureTestUsers() {
   await Promise.all(
     TEST_USERS.map((testUser) =>
       User.updateOne(
-        { username: testUser.username },
+        { username: testUser.username, isTestData: true },
         {
           $set: { passwordHash },
           $setOnInsert: {

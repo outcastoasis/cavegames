@@ -10,6 +10,8 @@ import {
   SlidersHorizontal,
   Trash2,
   UserPlus,
+  UserCheck,
+  UserX,
   Users,
 } from "lucide-react";
 import defaultAvatar from "../assets/images/avatar.jpg";
@@ -31,6 +33,13 @@ const initialFilters = {
   role: "all",
   data: "all",
   sort: "displayName",
+};
+
+const actionLabels = {
+  delete: { title: "Benutzer endgültig löschen?", confirm: "Endgültig löschen" },
+  avatar: { title: "Profilbild entfernen?", confirm: "Entfernen" },
+  deactivate: { title: "Benutzer deaktivieren?", confirm: "Deaktivieren" },
+  reactivate: { title: "Benutzer wieder aktivieren?", confirm: "Aktivieren" },
 };
 
 export default function AdminUsers() {
@@ -128,11 +137,17 @@ export default function AdminUsers() {
     setActionBusy(true);
     try {
       if (type === "delete") {
-        await API.delete(`/users/${targetUser._id}`);
+        const response = await API.delete(`/users/${targetUser._id}`);
         setUsers((current) =>
           current.filter((item) => item._id !== targetUser._id),
         );
-        setToastMessage("Benutzer gelöscht");
+        setToastMessage(response.data.warning || "Benutzer endgültig gelöscht");
+      } else if (type === "deactivate" || type === "reactivate") {
+        await API.patch(`/users/${targetUser._id}`, {
+          active: type === "reactivate",
+        });
+        await fetchUsers();
+        setToastMessage(type === "deactivate" ? "Benutzer deaktiviert. Historische Daten bleiben erhalten." : "Benutzer wieder aktiviert");
       } else {
         await API.delete(`/users/${targetUser._id}/avatar`);
         setUsers((current) =>
@@ -152,10 +167,12 @@ export default function AdminUsers() {
     } catch (error) {
       setToastMessage(
         error.response?.data?.error ||
-          (type === "delete"
-            ? "Benutzer konnte nicht gelöscht werden"
-            : "Profilbild konnte nicht entfernt werden"),
+          "Die Aktion konnte nicht gespeichert werden.",
       );
+      if (error.response?.status === 409) {
+        setConfirmAction(null);
+        await fetchUsers();
+      }
     } finally {
       setActionBusy(false);
     }
@@ -360,18 +377,34 @@ export default function AdminUsers() {
                   <ImageOff size={18} />
                 </Button>
                 <Button
-                  aria-label={`${userItem.displayName} löschen`}
-                  disabled={userItem._id === user._id}
+                  aria-label={`${userItem.displayName} ${userItem.active === false ? "aktivieren" : "deaktivieren"}`}
+                  disabled={userItem._id === user._id || actionBusy}
                   iconOnly
-                  onClick={() =>
-                    setConfirmAction({ type: "delete", targetUser: userItem })
-                  }
+                  onClick={() => setConfirmAction({
+                    type: userItem.active === false ? "reactivate" : "deactivate",
+                    targetUser: userItem,
+                  })}
                   size="sm"
-                  title="Konto löschen"
-                  variant="danger-ghost"
+                  title={userItem.active === false ? "Wieder aktivieren" : "Deaktivieren (Historie erhalten)"}
+                  variant="secondary"
                 >
-                  <Trash2 size={18} />
+                  {userItem.active === false ? <UserCheck size={18} /> : <UserX size={18} />}
                 </Button>
+                {userItem.canDelete === true && (
+                  <Button
+                    aria-label={`${userItem.displayName} löschen`}
+                    disabled={userItem._id === user._id || actionBusy}
+                    iconOnly
+                    onClick={() =>
+                      setConfirmAction({ type: "delete", targetUser: userItem })
+                    }
+                    size="sm"
+                    title="Unbenutztes Konto endgültig löschen"
+                    variant="danger-ghost"
+                  >
+                    <Trash2 size={18} />
+                  </Button>
+                )}
               </div>
             </Card>
           ))}
@@ -404,28 +437,22 @@ export default function AdminUsers() {
 
       <ConfirmDialog
         busy={actionBusy}
-        busyLabel={
-          confirmAction?.type === "delete"
-            ? "Wird gelöscht …"
-            : "Wird entfernt …"
-        }
-        confirmLabel={
-          confirmAction?.type === "delete" ? "Löschen" : "Entfernen"
-        }
+        busyLabel="Wird gespeichert …"
+        confirmLabel={actionLabels[confirmAction?.type]?.confirm}
         danger={confirmAction?.type === "delete"}
         icon={confirmAction?.type === "avatar" ? <ImageOff size={23} /> : null}
         onCancel={() => setConfirmAction(null)}
         onConfirm={handleConfirmedAction}
         open={Boolean(confirmAction)}
-        title={
-          confirmAction?.type === "delete"
-            ? "Benutzer löschen?"
-            : "Profilbild entfernen?"
-        }
+        title={actionLabels[confirmAction?.type]?.title}
       >
         <p>
           {confirmAction?.type === "delete"
-            ? `Das Konto von ${confirmAction.targetUser.displayName} wird dauerhaft gelöscht.`
+            ? `Das Konto von ${confirmAction.targetUser.displayName} wird dauerhaft gelöscht. Dies ist nur ohne bestehende Verknüpfungen möglich.`
+            : confirmAction?.type === "deactivate"
+              ? `${confirmAction.targetUser.displayName} kann sich nicht mehr anmelden und wird für neue Zuteilungen ausgeblendet. Bisherige Resultate, Ranglisten und Teilnahmen bleiben erhalten. Offene oder fixierte Abende unter dieser Leitung müssen zuerst neu zugeteilt oder abgeschlossen werden.`
+            : confirmAction?.type === "reactivate"
+              ? `${confirmAction.targetUser.displayName} kann sich wieder anmelden und steht für neue Zuteilungen zur Verfügung.`
             : `Das Profilbild von ${confirmAction?.targetUser.displayName || "diesem Benutzer"} wird entfernt.`}
         </p>
       </ConfirmDialog>

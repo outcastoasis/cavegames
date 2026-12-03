@@ -162,11 +162,12 @@ exports.getGameStats = async (req, res) => {
     const gameIds = Object.keys(gameCountMap);
     const gameDocs = await Game.find({ _id: { $in: gameIds } });
 
-    const stats = gameDocs.map((g) => ({
-      gameId: g._id,
-      name: g.name,
-      category: g.category,
-      timesPlayed: gameCountMap[g._id.toString()] || 0,
+    const gamesById = new Map(gameDocs.map((game) => [String(game._id), game]));
+    const stats = gameIds.map((gameId) => ({
+      gameId,
+      name: gamesById.get(gameId)?.name || "Gelöschtes Spiel",
+      category: gamesById.get(gameId)?.category,
+      timesPlayed: gameCountMap[gameId],
     }));
 
     stats.sort((a, b) => b.timesPlayed - a.timesPlayed);

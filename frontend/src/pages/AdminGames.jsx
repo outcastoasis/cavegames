@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Navigate, useOutletContext } from "react-router-dom";
 import {
   Gamepad2,
+  Archive,
+  ArchiveRestore,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,10 +19,17 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import SegmentedControl from "../components/ui/SegmentedControl";
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
 import API from "../services/api";
 import "../styles/pages/AdminGames.css";
+
+const actionLabels = {
+  delete: { title: "Spiel endgültig löschen?", confirm: "Endgültig löschen" },
+  archive: { title: "Spiel archivieren?", confirm: "Archivieren" },
+  restore: { title: "Spiel wiederherstellen?", confirm: "Wiederherstellen" },
+};
 
 function GameImage({ imageUrl, name, onPreview }) {
   if (!imageUrl) {
@@ -61,8 +70,9 @@ export default function AdminGames() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [formGame, setFormGame] = useState(undefined);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [statusFilter, setStatusFilter] = useState("available");
+  const [actionBusy, setActionBusy] = useState(false);
   const [previewGame, setPreviewGame] = useState(null);
   const [toast, setToast] = useState("");
 
@@ -71,7 +81,7 @@ export default function AdminGames() {
     setLoadError("");
 
     try {
-      const response = await API.get("/games");
+      const response = await API.get("/games", { params: { includeArchived: true } });
       setGames(response.data);
     } catch (error) {
       console.error("Fehler beim Laden der Spiele:", error);
@@ -90,35 +100,49 @@ export default function AdminGames() {
 
   const filteredGames = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return games;
-    return games.filter((game) =>
-      `${game.name} ${game.category || ""} ${game.description || ""}`
+    return games.filter((game) => {
+      if (statusFilter === "available" && game.archived === true) return false;
+      if (statusFilter === "archived" && game.archived !== true) return false;
+      return `${game.name} ${game.category || ""} ${game.description || ""}`
         .toLowerCase()
-        .includes(needle),
-    );
-  }, [games, search]);
+        .includes(needle);
+    });
+  }, [games, search, statusFilter]);
 
   if (!user || user.role !== "admin") {
     return <Navigate to="/" replace />;
   }
 
-  const handleDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
+  const handleConfirmedAction = async () => {
+    if (!confirmAction || actionBusy) return;
+    const { type, game } = confirmAction;
+    setActionBusy(true);
 
     try {
-      await API.delete(`/games/${deleteTarget._id}`);
-      setGames((current) =>
-        current.filter((game) => game._id !== deleteTarget._id),
-      );
-      setDeleteTarget(null);
-      setToast("Spiel gelöscht");
+      if (type === "delete") {
+        const response = await API.delete(`/games/${game._id}`);
+        setGames((current) => current.filter((item) => item._id !== game._id));
+        setToast(response.data.warning || "Spiel endgültig gelöscht");
+      } else {
+        const response = await API.patch(`/games/${game._id}`, {
+          archived: type === "archive",
+        });
+        setGames((current) => current.map((item) =>
+          item._id === game._id ? { ...item, ...response.data } : item,
+        ));
+        setToast(type === "archive" ? "Spiel archiviert" : "Spiel wiederhergestellt");
+      }
+      setConfirmAction(null);
     } catch (error) {
       setToast(
-        error.response?.data?.error || "Spiel konnte nicht gelöscht werden.",
+        error.response?.data?.error || "Die Aktion konnte nicht gespeichert werden.",
       );
+      if (error.response?.status === 409) {
+        setConfirmAction(null);
+        await fetchGames();
+      }
     } finally {
-      setDeleting(false);
+      setActionBusy(false);
     }
   };
 
@@ -153,6 +177,16 @@ export default function AdminGames() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
+        <SegmentedControl
+          ariaLabel="Spiele nach Archivstatus filtern"
+          options={[
+            { value: "available", label: "Verfügbar" },
+            { value: "archived", label: "Archiviert" },
+            { value: "all", label: "Alle" },
+          ]}
+          value={statusFilter}
+          onChange={setStatusFilter}
+        />
       </Card>
 
       {loading ? (
@@ -201,7 +235,7 @@ export default function AdminGames() {
                   </div>
                 </div>
 
-                {(isLiveReadonly || game.isTestData) && (
+                {(isLiveReadonly || game.isTestData || game.archived) && (
                   <div className="admin-game-card__badges">
                     {isLiveReadonly && (
                       <StatusBadge label="Live-Katalog" tone="neutral" />
@@ -209,6 +243,7 @@ export default function AdminGames() {
                     {game.isTestData && (
                       <StatusBadge label="Test" tone="warning" />
                     )}
+                    {game.archived && <StatusBadge label="Archiviert" tone="neutral" />}
                   </div>
                 )}
 
@@ -219,6 +254,19 @@ export default function AdminGames() {
                 )}
 
                 <div className="admin-game-card__actions">
+                  <Button
+                    aria-label={`${game.name} ${game.archived ? "wiederherstellen" : "archivieren"}`}
+                    disabled={isLiveReadonly || actionBusy}
+                    iconOnly
+                    onClick={() => setConfirmAction({
+                      type: game.archived ? "restore" : "archive", game,
+                    })}
+                    size="sm"
+                    title={game.archived ? "Wiederherstellen" : "Archivieren"}
+                    variant="secondary"
+                  >
+                    {game.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}
+                  </Button>
                   <Button
                     aria-label={`${game.name} bearbeiten`}
                     disabled={isLiveReadonly}
@@ -234,21 +282,23 @@ export default function AdminGames() {
                   >
                     <Pencil size={18} />
                   </Button>
-                  <Button
-                    aria-label={`${game.name} löschen`}
-                    disabled={isLiveReadonly}
-                    iconOnly
-                    onClick={() => setDeleteTarget(game)}
-                    size="sm"
-                    title={
-                      isLiveReadonly
-                        ? "Live-Spiele sind im Testmodus schreibgeschützt"
-                        : "Löschen"
-                    }
-                    variant="danger-ghost"
-                  >
-                    <Trash2 size={18} />
-                  </Button>
+                  {game.canDelete === true && (
+                    <Button
+                      aria-label={`${game.name} löschen`}
+                      disabled={isLiveReadonly || actionBusy}
+                      iconOnly
+                      onClick={() => setConfirmAction({ type: "delete", game })}
+                      size="sm"
+                      title={
+                        isLiveReadonly
+                          ? "Live-Spiele sind im Testmodus schreibgeschützt"
+                          : "Löschen"
+                      }
+                      variant="danger-ghost"
+                    >
+                      <Trash2 size={18} />
+                    </Button>
+                  )}
                 </div>
               </Card>
             );
@@ -268,17 +318,21 @@ export default function AdminGames() {
       )}
 
       <ConfirmDialog
-        busy={deleting}
-        busyLabel="Wird gelöscht …"
-        confirmLabel="Löschen"
-        danger
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={handleDelete}
-        open={Boolean(deleteTarget)}
-        title="Spiel löschen?"
+        busy={actionBusy}
+        busyLabel="Wird gespeichert …"
+        confirmLabel={actionLabels[confirmAction?.type]?.confirm}
+        danger={confirmAction?.type === "delete"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmedAction}
+        open={Boolean(confirmAction)}
+        title={actionLabels[confirmAction?.type]?.title}
       >
         <p>
-          „{deleteTarget?.name}“ wird dauerhaft aus dem Spielekatalog gelöscht.
+          {confirmAction?.type === "delete"
+            ? `„${confirmAction.game.name}“ wird endgültig gelöscht. Das ist nur ohne bestehende Verknüpfungen möglich.`
+            : confirmAction?.type === "archive"
+              ? `„${confirmAction.game.name}“ bleibt in vergangenen Abenden erhalten und steht für neue Spieleinträge nicht mehr zur Auswahl.`
+              : `„${confirmAction?.game.name || "Das Spiel"}“ steht wieder für neue Spieleinträge zur Verfügung.`}
         </p>
       </ConfirmDialog>
 

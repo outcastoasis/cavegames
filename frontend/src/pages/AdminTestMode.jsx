@@ -51,7 +51,7 @@ const testActions = {
     busyLabel: "Wird gelöscht …",
     confirmLabel: "Alle Testdaten löschen",
     confirmText:
-      "Testabende, Umfragen, Statistiken, Spiele und Testspieler werden dauerhaft gelöscht.",
+      "Testabende, Umfragen und Statistiken werden dauerhaft gelöscht. Testspiele und Testspieler bleiben erhalten, falls Live-Daten noch auf sie verweisen.",
     confirmTitle: "Alle Testdaten löschen?",
     description: "Auch Testspiele und Testspieler entfernen.",
     icon: Trash2,
@@ -84,9 +84,9 @@ export default function AdminTestMode() {
 
     setBusyAction(pendingAction);
     try {
-      await action.request();
+      const response = await action.request();
       setPendingAction(null);
-      setToastMessage(action.successText);
+      setToastMessage(response.data.message || action.successText);
     } catch (error) {
       setToastMessage(
         error.response?.data?.error || "Aktion konnte nicht ausgeführt werden.",

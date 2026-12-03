@@ -9,6 +9,8 @@ const gameSchema = new mongoose.Schema(
     description: { type: String },
     imageUrl: { type: String },
     imagePublicId: { type: String },
+    // Missing on existing records means available; no bulk migration needed.
+    archived: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     isTestData: {
       type: Boolean,

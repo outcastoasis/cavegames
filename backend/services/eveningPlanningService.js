@@ -3,7 +3,8 @@ const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
 const Year = require("../models/Year");
 const { scopedFilter } = require("../utils/testMode");
-const { allowsPlanning } = require("../utils/yearLifecycle");
+const { allowsPlanning, allowsGameplay } = require("../utils/yearLifecycle");
+const { referenceUser, referenceGame, sendHistoryError } = require("./historyProtectionService");
 
 class PlanningError extends Error {
   constructor(status, message) {
@@ -119,6 +120,9 @@ async function saveEveningPlanning(req, evening) {
     if (!year || !allowsPlanning(year) || evening.status === "gesperrt") {
       throw new PlanningError(409, "Das Spieljahr oder der Abend ist gesperrt.");
     }
+    if (String(current.spielleiterId) !== String(evening.spielleiterId)) {
+      await referenceUser(req, evening.spielleiterId, session);
+    }
     // increment() enables Mongoose's version condition for this save, including
     // date-only changes, without changing unrelated upload/game save behavior.
     evening.increment();
@@ -134,7 +138,40 @@ async function saveEveningPlanning(req, evening) {
   });
 }
 
+async function saveEveningWithReferences(req, evening, {
+  userIds = [], gameId, creating = false, gameplay = false, manage = false,
+} = {}) {
+  await mongoose.connection.transaction(async (session) => {
+    if (!creating) {
+      const current = await Evening.findOne(scopedFilter(req, { _id: evening._id })).session(session);
+      if (!current) throw new PlanningError(404, "Abend nicht gefunden");
+      if (current.__v !== evening.__v || current.status === "gesperrt") {
+        throw new PlanningError(409, "Der Abend wurde inzwischen geändert. Bitte neu laden.");
+      }
+      if (manage) assertCanManage(req, current);
+      if (gameplay) {
+        if (current.status !== "fixiert" && !(current.status === "abgeschlossen" && req.user.role === "admin")) {
+          throw new PlanningError(409, "In diesem Abend können keine neuen Spiele erfasst werden.");
+        }
+      } else if (!["offen", "fixiert"].includes(current.status)) {
+        throw new PlanningError(409, "Die Teilnehmer dieses Abends können nicht mehr ergänzt werden.");
+      }
+    }
+    const year = await Year.findOne(scopedFilter(req, { year: evening.spieljahr })).session(session);
+    if (!year || !(gameplay ? allowsGameplay(year) : allowsPlanning(year))) {
+      throw new PlanningError(409, "Das Spieljahr erlaubt diese Änderung nicht mehr.");
+    }
+    for (const userId of [...new Set(userIds.map(String))].sort()) {
+      await referenceUser(req, userId, session);
+    }
+    if (gameId) await referenceGame(req, gameId, session);
+    if (!creating) evening.increment();
+    await evening.save({ session });
+  });
+}
+
 function sendPlanningError(res, error) {
+  if (sendHistoryError(res, error)) return true;
   if (error instanceof PlanningError) {
     res.status(error.status).json({ error: error.message });
     return true;
@@ -153,5 +190,6 @@ module.exports = {
   assertEveningTransition,
   withPlanning,
   saveEveningPlanning,
+  saveEveningWithReferences,
   sendPlanningError,
 };
