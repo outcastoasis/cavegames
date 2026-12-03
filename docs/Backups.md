@@ -2,13 +2,19 @@
 
 ## Stand und Freigabe
 
-Implementiert auf `feature/admin-backups-profile-images`. Keine produktive
-Datenbank verbunden oder verändert, keine Migration ausgeführt und kein Push.
+Implementiert auf `feature/admin-backups-profile-images`. Die freigegebene
+Einrichtung der konfigurierten Live-Datenbank wurde am 3. Dezember 2026 nach
+rein lesender Prüfung ausgeführt: `app_operations/backups-v1` ist vorhanden,
+Status `ready`, keine laufenden Operationen. Die Befehlsüberwachung erfasste
+ausschliesslich das Upsert dieses Steuerdokuments. Die Datensatzanzahlen aller
+neun Anwendungscollections blieben unverändert; bestehende Daten und Indizes
+wurden nicht geändert. Kein Backendstart, keine Startmigration, kein Push oder
+Deployment und keine Änderung der Railway-Konfiguration erfolgten.
 Die Funktion bleibt ohne `ADMIN_BACKUPS_ENABLED=true` ausgeschaltet.
 
-Vor Aktivierung ist eine Datenbank-Erweiterung zu prüfen:
+Die geprüfte Datenbank-Erweiterung umfasst:
 
-- Neue Collection `app_operations` mit einem Steuerdokument `backups-v1`.
+- Angelegte Collection `app_operations` mit einem Steuerdokument `backups-v1`.
   Sie koordiniert laufende Anfragen, Hintergrundjobs und Wiederherstellungen.
 - Optionales Benutzerfeld `authEpoch`, ohne Standardwert oder Migration.
   Erst ein ausdrücklich bestätigter Restore setzt einen neuen Wert und macht
@@ -22,7 +28,7 @@ Start-, Build-, Installations- oder Deployment-Schritt. Sie lädt keine `.env`.
 das Steuerdokument. Bestehende Spieler, Abende, Spiele und Statistiken bleiben
 dabei unverändert. Fehlende Anwendungsindizes müssen separat geprüft werden.
 
-Nach Code- und Datenbankprüfung, zuerst in einer separaten Umgebung:
+Für weitere Umgebungen nach Code- und Datenbankprüfung, zuerst separat testen:
 
 ```powershell
 # MONGODB_URI ausdrücklich auf die geprüfte Zieldatenbank setzen, nicht ausgeben.
