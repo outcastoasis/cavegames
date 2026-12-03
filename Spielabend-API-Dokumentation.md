@@ -223,7 +223,42 @@ als spätere Erweiterung vorgesehen.
 | ------- | ----------------------------------- | ----------------------- |
 | GET     | `/api/stats/leaderboard?year=2025`  | Jahresrangliste abrufen |
 | GET     | `/api/stats/user/:userId?year=2025` | Benutzerstatistik       |
+| GET     | `/api/stats/user/:userId/all`       | Statistik über alle Jahre |
+| GET     | `/api/stats/evenings?year=2025`     | Zusammenfassung der gewerteten Abende |
 | GET     | `/api/stats/games?year=2025`        | Spielstatistik          |
+
+Platzierungen werden für alle Spieler berechnet. Bei gleicher Punktzahl teilen
+sich Spieler den Platz; der nächste Platz berücksichtigt die Zahl der bereits
+platzierten Spieler (`1, 1, 3`). Siege und Teilnahmen lösen keinen Punktegleichstand
+auf. Die Reihenfolge innerhalb eines Gleichstands ist lediglich stabil sortiert.
+Der Platzierungsdurchschnitt über alle Jahre verwendet die einzelnen bekannten
+Platzierungen; gerundet wird erst in der Oberfläche.
+
+**Bestehende Daten und laufende Jahre:** Die Lese-Endpunkte berechnen ihre
+Antworten aus den gespeicherten Spielepunkten. Veraltete Top-3-Platzierungen und
+UserStat-Zusammenfassungen werden dabei im Arbeitsspeicher ersetzt, ohne die
+gespeicherten Dokumente zu verändern. Es zählen die Abende mit Status
+`abgeschlossen` oder `gesperrt`; das Spieljahr selbst muss nicht abgeschlossen
+sein. `offen` und `fixiert` gehen nicht in die Jahreswertung ein.
+
+Die Rangliste liefert zusätzlich `yearStatus`, `isLeading` und `isYearWinner`.
+`isYearWinner` ist nur bei Rang 1 in einem tatsächlich abgeschlossenen Spieljahr
+(`closed`) wahr. Alle gleichplatzierten Sieger erhalten denselben Rang und
+werden in der Historie gleichwertig angezeigt. Jahres- und Abendzusammenfassungen
+liefern `isFinal`; andernfalls handelt es sich um einen Zwischenstand.
+
+**Keine Migration für diese Korrektur:** Statistikabrufe führen weder einen
+Neuaufbau in MongoDB noch Schreib- oder Löschoperationen aus. Es gibt keine neuen
+Schemafelder oder Startmigrationen. Auch vorhandene Zusammenfassungen ohne
+zugrunde liegende Abenddokumente bleiben lesbar und gespeichert. Bei älteren
+Abenden ohne Spielaufzeichnungen dienen vorhandene Spieler-Gesamtpunkte als
+Rückfallquelle. Nicht vorhandene Einzelplatzierungen lassen sich aus einer reinen
+Jahressumme nicht rekonstruieren; solche Daten werden nicht automatisch bereinigt.
+
+Die bestehenden ausdrücklich ausgelösten Schreibabläufe (Abend abschliessen,
+Punkte korrigieren, Statistik neu berechnen) verwenden die korrigierte Berechnung.
+Ein produktiver Statistik-Neuaufbau wurde nicht ausgeführt. Lokale Tests und ein
+Vite-Build führen keinen Rollout nach Vercel oder Railway aus.
 
 ---
 

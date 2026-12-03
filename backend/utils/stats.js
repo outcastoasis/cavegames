@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Evening = require("../models/Evening");
 const UserStat = require("../models/UserStat");
 const { modeFilter } = require("./testMode");
+const { rankByPoints } = require("./ranking");
 
 /**
  * Berechnet alle finalen Abendstatistiken.
@@ -72,28 +73,16 @@ function calculateEveningStats(evening) {
     };
   }
 
-  const sortedPlayers = playerIds
+  const sortedPlayers = rankByPoints(playerIds
     .map((userId) => ({
       userId,
       points: playerPointsMap[userId],
-    }))
-    .sort((a, b) => b.points - a.points);
+    })));
 
-  const placements = [];
-  let currentPlace = 1;
-
-  for (let i = 0; i < sortedPlayers.length; i++) {
-    const player = sortedPlayers[i];
-    if (i > 0 && player.points < sortedPlayers[i - 1].points) {
-      currentPlace = placements.length + 1;
-    }
-    if (currentPlace <= 3) {
-      placements.push({
-        userId: player.userId,
-        place: currentPlace,
-      });
-    } else break;
-  }
+  const placements = sortedPlayers.map((player) => ({
+    userId: player.userId,
+    place: player.rank,
+  }));
 
   const highest = sortedPlayers[0].points;
 
@@ -130,29 +119,32 @@ function calculateEveningStats(evening) {
   };
 }
 
-/**
- * Baut alle UserStat-Dokumente für ein Jahr komplett neu auf.
- * Nutzt die in Evening gespeicherten Abend-Statistiken.
- *
- * - geht alle Abende (abgeschlossen/gesperrt) im Jahr durch
- * - erstellt pro User eine Zeitreihe seiner Abende
- * - berechnet totalPoints, wins, streaks, best/worst usw.
- * - speichert alles in UserStat (upsert)
- */
-async function rebuildUserStatsForYear(year, options = {}) {
-  if (!year) return;
+// Read compatibility for imported evenings that only contain player totals.
+// Never discard those totals just because the original games are unavailable.
+function calculateRecordedEveningStats(evening) {
+  if (evening.games?.length || !evening.playerPoints?.length) {
+    return calculateEveningStats(evening);
+  }
+  const ranked = rankByPoints(evening.playerPoints.map((entry) => ({
+    userId: entry.userId,
+    points: Number(entry.points) || 0,
+  })));
+  return {
+    winnerIds: ranked.filter((entry) => entry.rank === 1).map((entry) => entry.userId),
+    placements: ranked.map((entry) => ({ userId: entry.userId, place: entry.rank })),
+    playerPoints: ranked.map(({ userId, points }) => ({ userId, points })),
+    totalPoints: ranked.reduce((sum, entry) => sum + entry.points, 0),
+    maxPoints: evening.maxPoints ?? 0,
+    participantCount: evening.participantIds?.length ?? ranked.length,
+    gamesPlayedCount: evening.gamesPlayedCount ?? 0,
+    gameCount: evening.gameCount || [],
+  };
+}
 
-  const isTestData = options.isTestData === true;
-  const evenings = await Evening.find(
-    modeFilter(isTestData, {
-      spieljahr: year,
-      status: { $in: ["abgeschlossen", "gesperrt"] },
-    })
-  ).sort({ date: 1, createdAt: 1 });
-
-  await UserStat.deleteMany(modeFilter(isTestData, { spieljahr: year }));
-
-  if (!evenings.length) return;
+// Pure calculation: accepts completed evenings and never mutates source data
+// or performs database writes. Used for reads of existing production records.
+function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
+  if (!evenings.length) return [];
 
   const totalPossibleEvenings = evenings.length;
 
@@ -161,23 +153,29 @@ async function rebuildUserStatsForYear(year, options = {}) {
 
   for (const e of evenings) {
     const date = e.date || e.createdAt || new Date();
+    const calculated = calculateRecordedEveningStats(e);
 
     const pointsByUser = new Map();
-    (e.playerPoints || []).forEach((p) => {
+    calculated.playerPoints.forEach((p) => {
       if (!p.userId) return;
       pointsByUser.set(p.userId.toString(), Number(p.points) || 0);
     });
 
     const placeByUser = new Map();
-    (e.placements || []).forEach((pl) => {
+    calculated.placements.forEach((pl) => {
       if (!pl.userId) return;
       placeByUser.set(pl.userId.toString(), pl.place);
     });
 
-    const winnerSet = new Set((e.winnerIds || []).map((id) => id.toString()));
+    const winnerSet = new Set(calculated.winnerIds.map((id) => id.toString()));
 
-    (e.participantIds || []).forEach((uidObj) => {
-      const uid = uidObj.toString();
+    const roster = e.participantIds?.length
+      ? e.participantIds
+      : calculated.playerPoints.map((entry) => entry.userId);
+    const participantIds = new Set(roster
+      .map((id) => String(id?._id ?? id ?? ""))
+      .filter((id) => mongoose.Types.ObjectId.isValid(id)));
+    participantIds.forEach((uid) => {
       const points = pointsByUser.get(uid) ?? 0;
       const place = placeByUser.get(uid) ?? null;
       const isWinner = winnerSet.has(uid);
@@ -195,7 +193,7 @@ async function rebuildUserStatsForYear(year, options = {}) {
     });
   }
 
-  const bulkOps = [];
+  const statistics = [];
 
   for (const [userId, entries] of userMap.entries()) {
     entries.sort((a, b) => a.date - b.date);
@@ -258,10 +256,9 @@ async function rebuildUserStatsForYear(year, options = {}) {
     let longestAbsenceStreak = 0;
     let currentAbsenceStreak = 0;
 
-    // Wir simulieren jedes Event, unabhängig ob User teilnimmt oder nicht.
-    // Dazu brauchen wir eine Map aller Dates im Jahr.
-    const datesAll = evenings.map((e) => e.date.toISOString());
-    const datesUser = new Set(entries.map((e) => e.date.toISOString()));
+    // Two evenings may share a timestamp; membership is identified by ID.
+    const datesAll = evenings.map((e) => e._id.toString());
+    const datesUser = new Set(entries.map((e) => e.eveningId.toString()));
 
     for (const d of datesAll) {
       if (datesUser.has(d)) {
@@ -285,55 +282,63 @@ async function rebuildUserStatsForYear(year, options = {}) {
       ? Math.round((totalWins / eveningsAttended) * 100)
       : 0;
 
-    bulkOps.push({
-      updateOne: {
-        filter: {
-          userId: new mongoose.Types.ObjectId(userId),
-          spieljahr: year,
-          ...(isTestData
-            ? { isTestData: true }
-            : { isTestData: { $ne: true } }),
-        },
-        update: {
-          $set: {
-            isTestData,
-            totalPoints,
-            totalWins,
-            eveningsAttended,
-            avgPoints,
-
-            bestEveningPoints,
-            worstEveningPoints,
-            totalPossibleEvenings,
-
-            secondPlaces,
-            thirdPlaces,
-            firstPlaces,
-            otherPlaces,
-            averagePlacement,
-
-            winRate,
-            attendanceRate,
-
-            longestAttendanceStreak,
-            longestAbsenceStreak,
-
-            spielleiterCount,
-
-            peakPerformance,
-
-            scoreTrend,
-            placementTrend,
-          },
-        },
-        upsert: true,
-      },
+    statistics.push({
+      userId: new mongoose.Types.ObjectId(userId),
+      spieljahr: Number(year),
+      isTestData,
+      totalPoints,
+      totalWins,
+      eveningsAttended,
+      avgPoints,
+      bestEveningPoints,
+      worstEveningPoints,
+      totalPossibleEvenings,
+      secondPlaces,
+      thirdPlaces,
+      firstPlaces,
+      otherPlaces,
+      averagePlacement,
+      winRate,
+      attendanceRate,
+      longestAttendanceStreak,
+      longestAbsenceStreak,
+      spielleiterCount,
+      peakPerformance,
+      scoreTrend,
+      placementTrend,
     });
   }
+
+  return statistics;
+}
+
+// Existing explicit write workflow (completion/correction/recalculation).
+// Read endpoints must use the pure calculation above, not this writer.
+async function rebuildUserStatsForYear(year, options = {}) {
+  if (!year) return;
+  const isTestData = options.isTestData === true;
+  const evenings = await Evening.find(modeFilter(isTestData, {
+    spieljahr: year, status: { $in: ["abgeschlossen", "gesperrt"] },
+  })).sort({ date: 1, createdAt: 1 });
+  const statistics = buildUserStatsForEvenings(evenings, { year, isTestData });
+  const bulkOps = statistics.map(({ userId, spieljahr, ...fields }) => ({
+    updateOne: {
+      filter: modeFilter(isTestData, { userId, spieljahr }),
+      update: { $set: fields },
+      upsert: true,
+    },
+  }));
+
+  await UserStat.deleteMany(modeFilter(isTestData, { spieljahr: year }));
 
   if (bulkOps.length) {
     await UserStat.bulkWrite(bulkOps);
   }
 }
 
-module.exports = { calculateEveningStats, rebuildUserStatsForYear };
+module.exports = {
+  calculateEveningStats,
+  calculateRecordedEveningStats,
+  buildUserStatsForEvenings,
+  rebuildUserStatsForYear,
+};

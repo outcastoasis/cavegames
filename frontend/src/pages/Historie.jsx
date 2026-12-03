@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import {
   CalendarDays,
@@ -16,6 +16,7 @@ import PageLoader from "../components/ui/PageLoader";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import "../styles/pages/Historie.css";
+import { getYearResultSummary } from "../utils/yearResults";
 
 export default function Historie() {
   const { user } = useAuth();
@@ -29,6 +30,7 @@ export default function Historie() {
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const summaryRequestRef = useRef(0);
 
   const fetchArchived = useCallback(async ({ showLoader = false } = {}) => {
     if (showLoader) setLoading(true);
@@ -78,6 +80,7 @@ export default function Historie() {
 
   const loadYearStats = useCallback(
     async (year) => {
+      const requestId = ++summaryRequestRef.current;
       setSummary(null);
       setSummaryError("");
       setSummaryLoading(true);
@@ -87,7 +90,10 @@ export default function Historie() {
           API.get(`/stats/leaderboard?year=${year}`),
           API.get(`/stats/evenings?year=${year}`),
         ]);
-        const leader = leaderResponse.data[0];
+        if (requestId !== summaryRequestRef.current) return;
+        const result = getYearResultSummary(
+          leaderResponse.data, eveningResponse.data.isFinal === true,
+        );
         const gameLeaderCount = new Set(
           (groupedEvenings[year] || [])
             .map((evening) => evening.spielleiterRef?._id)
@@ -96,17 +102,17 @@ export default function Historie() {
         ).size;
 
         setSummary({
-          leaderName: leader?.name || "–",
-          leaderPoints: leader?.totalPoints || 0,
+          result,
           totalEvenings: eveningResponse.data.totalEvenings ?? 0,
           avgParticipants: eveningResponse.data.avgParticipants ?? 0,
           gameLeaderCount,
         });
       } catch (error) {
+        if (requestId !== summaryRequestRef.current) return;
         console.error("Fehler beim Laden der Jahresstatistik:", error);
         setSummaryError("Die Jahresübersicht konnte nicht geladen werden.");
       } finally {
-        setSummaryLoading(false);
+        if (requestId === summaryRequestRef.current) setSummaryLoading(false);
       }
     },
     [groupedEvenings],
@@ -114,11 +120,13 @@ export default function Historie() {
 
   useEffect(() => {
     if (!selectedYear) {
+      summaryRequestRef.current += 1;
       setSummary(null);
       return;
     }
 
     loadYearStats(selectedYear);
+    return () => { summaryRequestRef.current += 1; };
   }, [loadYearStats, selectedYear]);
 
   if (loading) {
@@ -204,11 +212,16 @@ export default function Historie() {
                         <Trophy size={25} />
                       </span>
                       <div className="historie-winner__copy">
-                        <span>Jahressieger</span>
-                        <strong>{summary.leaderName}</strong>
+                        <span>{summary.result.label}</span>
+                        <div className="historie-winner__names">
+                          {summary.result.leaders.length ? summary.result.leaders.map((leader) => (
+                            <strong key={leader.userId}>{leader.name}</strong>
+                          )) : <strong>–</strong>}
+                        </div>
                       </div>
                       <span className="historie-winner__points">
-                        {summary.leaderPoints} Punkte
+                        {summary.result.points == null ? "–" :
+                          `${summary.result.leaders.length > 1 ? "Je " : ""}${summary.result.points} Punkte`}
                       </span>
                     </div>
 

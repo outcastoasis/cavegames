@@ -2,6 +2,7 @@
 const Evening = require("../models/Evening");
 const {
   calculateEveningStats,
+  calculateRecordedEveningStats,
   rebuildUserStatsForYear,
 } = require("../utils/stats");
 const Year = require("../models/Year");
@@ -42,6 +43,22 @@ const {
 } = require("../utils/eveningPhoto");
 
 const STAT_FINAL_STATUSES = new Set(["abgeschlossen", "gesperrt"]);
+function getEveningStatisticsResponseFields(evening) {
+  const stats = calculateRecordedEveningStats(evening);
+  return {
+    ...stats,
+    winnerIds: stats.winnerIds.map(normalizeId),
+    playerPoints: stats.playerPoints.map((entry) => ({
+      userId: normalizeId(entry.userId), points: entry.points,
+    })),
+    placements: stats.placements.map((entry) => ({
+      userId: normalizeId(entry.userId), place: entry.place,
+    })),
+    gameCount: stats.gameCount.map((entry) => ({
+      gameId: normalizeId(entry.gameId), count: entry.count,
+    })),
+  };
+}
 const {
   parsePlanningDate,
   assertEveningTransition,
@@ -181,6 +198,7 @@ exports.getEvenings = async (req, res) => {
     // Einheitliches Frontend-Mapping
     const response = evenings.map((e) => ({
       ...e.toObject(),
+      ...getEveningStatisticsResponseFields(e),
       ...getEveningPhotoResponseFields(e),
       yearStatus: yearStatusByNumber.get(e.spieljahr) || null,
       spielleiterRef: e.spielleiterId,
@@ -296,21 +314,9 @@ exports.getEveningById = async (req, res) => {
     const eveningYear = await Year.findOne(
       scopedFilter(req, { year: evening.spieljahr }),
     ).select("status");
-    // Falls Statistiken fehlen (alte Daten), on-the-fly berechnen
-    if (!evening.playerPoints || evening.playerPoints.length === 0) {
-      const calc = calculateEveningStats(evening);
-      evening.winnerIds = calc.winnerIds;
-      evening.playerPoints = calc.playerPoints;
-      evening.placements = calc.placements;
-      evening.maxPoints = calc.maxPoints;
-      evening.totalPoints = calc.totalPoints;
-      evening.gameCount = calc.gameCount;
-      evening.gamesPlayedCount = calc.gamesPlayedCount;
-      evening.participantCount = calc.participantCount;
-    }
-
     const response = {
       ...evening.toObject(),
+      ...getEveningStatisticsResponseFields(evening),
       ...getEveningPhotoResponseFields(evening),
       yearStatus: eveningYear ? getYearStatus(eveningYear) : null,
       spielleiterRef: evening.spielleiterId,
@@ -326,26 +332,6 @@ exports.getEveningById = async (req, res) => {
           points: s.points,
         })),
       })),
-
-      // WICHTIG: Abendstatistiken korrekt und separat
-      winnerIds: evening.winnerIds?.map((id) => id.toString()),
-      playerPoints: evening.playerPoints?.map((p) => ({
-        userId: p.userId.toString(),
-        points: p.points,
-      })),
-      placements: evening.placements?.map((pl) => ({
-        userId: pl.userId.toString(),
-        place: pl.place,
-      })),
-      gameCount: evening.gameCount?.map((g) => ({
-        gameId: g.gameId.toString(),
-        count: g.count,
-      })),
-
-      totalPoints: evening.totalPoints,
-      maxPoints: evening.maxPoints,
-      gamesPlayedCount: evening.gamesPlayedCount,
-      participantCount: evening.participantCount,
     };
 
     res.json(response);
@@ -1090,6 +1076,7 @@ exports.getArchivedEvenings = async (req, res) => {
 
     const mapped = evenings.map((e) => ({
       ...e.toObject(),
+      ...getEveningStatisticsResponseFields(e),
       ...getEveningPhotoResponseFields(e),
       spielleiterRef: e.spielleiterId,
       participantRefs: e.participantIds,

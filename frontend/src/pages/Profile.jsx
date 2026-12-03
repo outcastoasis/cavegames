@@ -369,7 +369,10 @@ export default function Profile() {
       {!viewAllYears && (
         <section className="profile-view" aria-labelledby="profile-year-title">
           <div className="profile-year-heading">
-            <SectionHeading eyebrow="Spieljahr" title={selectedYear || "Statistik"} />
+            <SectionHeading
+              eyebrow={yearStats?.isFinal === false ? "Spieljahr · Zwischenstand" : "Spieljahr"}
+              title={selectedYear || "Statistik"}
+            />
 
             {yearList.length > 0 && (
               <div className="profile-year-controls">
