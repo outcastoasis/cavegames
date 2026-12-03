@@ -163,6 +163,14 @@ test("backup download, checked safety copy and deliberate full restore", async (
   await expect(
     page.getByRole("heading", { name: "Daten sichern" }),
   ).toBeVisible();
+  const currentStep = page.locator('.backup-steps [aria-current="step"]');
+  const restoreButton = page.getByRole("button", {
+    name: "Wiederherstellen",
+    exact: true,
+  });
+  const guidance = page.locator(".backup-import").getByRole("status");
+  await expect(currentStep).toHaveText("1Datei prüfen");
+  await expect(restoreButton).toBeDisabled();
   const exported = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Backup herunterladen", exact: true })
@@ -173,18 +181,46 @@ test("backup download, checked safety copy and deliberate full restore", async (
     mimeType: "application/gzip",
     buffer: source,
   });
+  await page.getByText("Enthaltene Daten", { exact: true }).click();
   await expect(page.getByText("Spieler", { exact: true })).toBeVisible();
+  await page.getByText("Enthaltene Daten", { exact: true }).click();
+  await expect(currentStep).toHaveText("2Stand sichern");
+  await expect(guidance).toContainText(
+    "Nächster Schritt: Sicherheitskopie herunterladen",
+  );
+  await expect(guidance).toContainText(
+    "Dabei wird die App bis zur Wiederherstellung oder zum Abbruch pausiert.",
+  );
+  await expect(restoreButton).toBeDisabled();
+  expect(state.waiting).toBe(false);
+  expect(state.restored).toBe(false);
+  await page
+    .getByRole("button", { name: "Sicherheitskopie herunterladen", exact: true })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("backup-inspected.png"),
+    fullPage: true,
+  });
   const safety = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Sicherheitskopie herunterladen" })
     .click();
   await safety;
+  await expect(currentStep).toHaveText("3Daten ersetzen");
+  await expect(guidance).toContainText(
+    "Nächster Schritt: Download bestätigen",
+  );
   await expect(
     page.getByRole("button", { name: "Wiederherstellen", exact: true }),
   ).toBeDisabled();
   await page
     .getByRole("checkbox", { name: "Sicherheitskopie gespeichert" })
     .check();
+  await expect(guidance).toContainText(
+    "Bereit zur Wiederherstellung",
+  );
+  await expect(restoreButton).toBeEnabled();
+  await restoreButton.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: testInfo.outputPath("backup-ready.png"),
     fullPage: true,
@@ -232,7 +268,71 @@ test("prepared restore can be cancelled", async ({ page }) => {
   await expect(
     page.getByText("Wiederherstellung vorbereitet", { exact: true }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Wiederherstellen", exact: true }),
+  ).toBeDisabled();
+  await expect(page.locator('.backup-steps [aria-current="step"]')).toHaveText(
+    "2Stand sichern",
+  );
   expect(state.waiting).toBe(false);
+});
+
+test("backup status refresh preserves the file and a reloaded preparation explains how to resume", async ({
+  page,
+}) => {
+  const state = await mockApi(page);
+  await page.goto("/admin/backups");
+  const selectFile = () =>
+    page.locator("input[type=file]").setInputFiles({
+      name: "backup.json.gz",
+      mimeType: "application/gzip",
+      buffer: source,
+    });
+  await selectFile();
+  await expect(page.getByText("backup.json.gz", { exact: true })).toBeVisible();
+  const refreshed = page.waitForResponse("**/backups/status");
+  await page.getByRole("button", { name: "Status aktualisieren" }).click();
+  await refreshed;
+  await expect(page.getByText("backup.json.gz", { exact: true })).toBeVisible();
+  await expect(page.locator('.backup-steps [aria-current="step"]')).toHaveText(
+    "2Stand sichern",
+  );
+  expect(state.downloads).toBe(0);
+  expect(state.waiting).toBe(false);
+  expect(state.restored).toBe(false);
+
+  const safety = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Sicherheitskopie herunterladen" })
+    .click();
+  await safety;
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await expect(
+    page.getByText("Vorbereitung fortsetzen", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Dieselbe Backup-Datei erneut auswählen oder den Auftrag abbrechen.",
+    ),
+  ).toBeVisible();
+  const restoreButton = page.getByRole("button", {
+    name: "Wiederherstellen",
+    exact: true,
+  });
+  await expect(restoreButton).toBeDisabled();
+  await selectFile();
+  await expect(page.locator(".backup-import").getByRole("status")).toContainText(
+    "Download bestätigen",
+  );
+  await expect(
+    page.getByRole("checkbox", { name: "Sicherheitskopie gespeichert" }),
+  ).not.toBeChecked();
+  await expect(restoreButton).toBeDisabled();
+  await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  expect(state.waiting).toBe(false);
+  expect(state.restored).toBe(false);
+  expect(state.downloads).toBe(1);
 });
 
 test("profile dialog offers free images and returns focus after saving", async ({

@@ -83,6 +83,7 @@ export default function AdminBackups() {
   if (user?.role !== "admin") return <Navigate to="/" replace />;
   const available = status?.enabled === true;
   const otherMaintenance = status?.mode === "maintenance" && !ticket;
+  const restoreStep = !summary ? 1 : ticket ? 3 : 2;
 
   const run = async (action, operation) => {
     if (busy) return;
@@ -253,6 +254,29 @@ export default function AdminBackups() {
           <ArchiveRestore size={23} aria-hidden="true" />
           <h2>Wiederherstellen</h2>
         </div>
+        <ol className="backup-steps" aria-label="Ablauf der Wiederherstellung">
+          {["Datei prüfen", "Stand sichern", "Daten ersetzen"].map(
+            (label, index) => (
+              <li
+                key={label}
+                aria-current={restoreStep === index + 1 ? "step" : undefined}
+              >
+                <span className="backup-step-number" aria-hidden="true">
+                  {restoreStep > index + 1 ? <Check size={17} /> : index + 1}
+                </span>
+                <span>{label}</span>
+              </li>
+            ),
+          )}
+        </ol>
+        {ticket && !summary && (
+          <ActionNotice
+            icon={<Upload size={21} />}
+            title="Vorbereitung fortsetzen"
+          >
+            Dieselbe Backup-Datei erneut auswählen oder den Auftrag abbrechen.
+          </ActionNotice>
+        )}
         <input
           ref={fileInput}
           hidden
@@ -287,14 +311,36 @@ export default function AdminBackups() {
               </div>
               <Check size={19} aria-label="Datei geprüft" />
             </div>
-            <dl className="backup-counts">
-              {summary.counts.map((entry) => (
-                <div key={entry.name}>
-                  <dt>{labels[entry.label] || entry.label}</dt>
-                  <dd>{entry.count}</dd>
-                </div>
-              ))}
-            </dl>
+            <ActionNotice
+              icon={ticket ? <ShieldCheck size={21} /> : <Download size={21} />}
+              title={
+                !ticket
+                  ? "Nächster Schritt: Sicherheitskopie herunterladen"
+                  : saved
+                    ? "Bereit zur Wiederherstellung"
+                    : "Nächster Schritt: Download bestätigen"
+              }
+              tone={!ticket ? "warning" : "primary"}
+              role="status"
+              aria-live="polite"
+            >
+              {!ticket
+                ? "Sichert den aktuellen Stand. Dabei wird die App bis zur Wiederherstellung oder zum Abbruch pausiert."
+                : saved
+                  ? "Wähle «Wiederherstellen» und bestätige anschliessend den Ersatz des Datenstands."
+                  : "Prüfe, ob die Sicherheitskopie gespeichert ist, und setze unten das Häkchen."}
+            </ActionNotice>
+            <details className="backup-details">
+              <summary>Enthaltene Daten</summary>
+              <dl className="backup-counts">
+                {summary.counts.map((entry) => (
+                  <div key={entry.name}>
+                    <dt>{labels[entry.label] || entry.label}</dt>
+                    <dd>{entry.count}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
             {summary.warnings.map((warning) => (
               <ActionNotice
                 key={warning}
@@ -311,11 +357,13 @@ export default function AdminBackups() {
                   <Download />
                 )
               }
-              variant="secondary"
+              variant={ticket ? "secondary" : "primary"}
               disabled={Boolean(busy)}
               onClick={prepare}
             >
-              Sicherheitskopie herunterladen
+              {ticket
+                ? "Sicherheitskopie erneut herunterladen"
+                : "Sicherheitskopie herunterladen"}
             </Button>
             {ticket && (
               <label className="backup-safety-confirm">
@@ -330,16 +378,22 @@ export default function AdminBackups() {
             )}
           </>
         )}
-        {ticket && (
-          <div className="backup-actions">
-            <Button
-              leadingIcon={<ArchiveRestore />}
-              variant="danger"
-              disabled={!file || !saved || Boolean(busy)}
-              onClick={() => setConfirm(true)}
-            >
-              Wiederherstellen
-            </Button>
+        <p className="backup-restore-help" id="backup-restore-help">
+          {ticket
+            ? "Alle Live- und Testdaten inklusive Benutzerkonten werden ersetzt. Danach erneut mit den Zugangsdaten des Backups anmelden."
+            : "Wiederherstellen wird nach der bestätigten Sicherheitskopie freigegeben."}
+        </p>
+        <div className="backup-actions">
+          <Button
+            leadingIcon={<ArchiveRestore />}
+            variant="danger"
+            disabled={!ticket || !file || !saved || Boolean(busy)}
+            aria-describedby="backup-restore-help"
+            onClick={() => setConfirm(true)}
+          >
+            Wiederherstellen
+          </Button>
+          {ticket && (
             <Button
               leadingIcon={<X />}
               variant="secondary"
@@ -348,8 +402,8 @@ export default function AdminBackups() {
             >
               Abbrechen
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </Card>
       <ConfirmDialog
         open={confirm}

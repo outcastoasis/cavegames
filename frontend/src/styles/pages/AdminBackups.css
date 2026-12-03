@@ -46,6 +46,44 @@
 .backup-actions > .ui-button:first-child {
   flex: 1;
 }
+.backup-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.backup-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.backup-steps li[aria-current="step"] {
+  background: var(--color-surface-muted);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+.backup-step-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.backup-restore-help {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
 .backup-file {
   display: flex;
   align-items: center;
@@ -75,6 +113,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   margin: 0;
+}
+.backup-details > summary {
+  min-height: 48px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+.backup-details[open] > summary {
+  margin-bottom: var(--space-2);
 }
 .backup-counts > div {
   padding: var(--space-3);
