@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cavegames · Pull to refresh</title>
+<style>
+  :root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#f5efd9;background:#182a32;font-synthesis:none}
+  *{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #45c8bc;outline-offset:4px}
+  main{max-width:1120px;margin:auto;padding:38px 46px 30px}nav{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff24;padding-bottom:22px}
+  .brand{font-size:18px;font-weight:850;letter-spacing:-.5px}.brand b{color:#b78ec9}.tag,.eyebrow{font:11px ui-monospace,monospace;letter-spacing:2px;text-transform:uppercase}.tag{color:#b4c0bb}.dot{display:inline-block;width:7px;height:7px;background:#42c8bd;border-radius:50%;margin-right:10px}
+  .layout{display:grid;grid-template-columns:1fr 354px;gap:88px;align-items:start;padding-top:42px}.eyebrow{color:#c4a1d2;margin:0 0 16px}h1{font-size:clamp(38px,5vw,62px);line-height:1.04;letter-spacing:-2.8px;margin:0 0 20px;font-weight:760}h1 em{font-style:normal;color:#c09ad0}
+  .intro{color:#b8c5c4;font-size:15px;line-height:1.7;max-width:410px;margin-bottom:26px}.stage{background:#f5efd9;border-radius:22px;position:relative;display:grid;place-items:center;height:248px;overflow:hidden}.stage cavegames-loader{--cave-loader-size:276px}.stage-label{position:absolute;top:17px;left:19px;color:#796c78;font:10px ui-monospace,monospace;letter-spacing:1px}.stage-chip{position:absolute;bottom:16px;right:18px;color:#534558;font:11px ui-monospace,monospace}
+  .controls{margin-top:22px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.row label{font-size:12px;color:#c9d0ca}.value{font:12px ui-monospace,monospace;color:#c8a3d7}input[type=range]{width:100%;margin:13px 0 20px;accent-color:#b58ac9;cursor:pointer}.buttons{display:flex;gap:10px}.btn{border:1px solid #ffffff33;background:transparent;border-radius:9px;color:#f5efd9;padding:10px 16px;font-size:12px}.btn.primary{background:#c19bd2;color:#192b34;border-color:#c19bd2;font-weight:700}.speed{background:#223942;color:#f5efd9;border:1px solid #ffffff22;padding:8px;border-radius:8px;font-size:12px}.fine{font-size:11px;line-height:1.7;color:#9cadaa;margin-top:20px}
+  .phone-label{font:10px ui-monospace,monospace;color:#abbcb9;letter-spacing:1.8px;text-align:center;margin:0 0 15px}.phone{height:640px;border:7px solid #0e1e26;border-radius:40px;background:#f4f0e5;box-shadow:0 30px 70px #07141c55;overflow:hidden;position:relative;color:#243b43}.topbar{height:43px;padding:10px 23px 0;display:flex;justify-content:space-between;font-size:11px;font-weight:750}.island{position:absolute;top:7px;left:50%;transform:translateX(-50%);width:88px;height:21px;border-radius:25px;background:#0e1e26}.appbar{display:flex;align-items:center;justify-content:space-between;padding:17px 23px;border-bottom:1px solid #d8d7cd}.appbrand{font-size:15px;font-weight:900;letter-spacing:-.4px}.avatar{border-radius:50%;background:#d8c1e1;padding:8px;font-size:11px;font-weight:700}
+  .viewport{position:relative;height:calc(100% - 115px);overflow:hidden}.pull-header{position:absolute;top:0;left:0;right:0;height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:0}.pull-header cavegames-loader{--cave-loader-size:106px}.pull-status{font-size:10px;line-height:1.3;color:#5d6d6d;margin-bottom:8px}.scroller{height:100%;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none;user-select:none;-webkit-user-select:none}.scroller::-webkit-scrollbar{display:none}.content{min-height:960px;will-change:transform;padding:25px 22px 40px}.welcome{font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:#7c8986;margin:0 0 7px}.content h2{font-size:26px;letter-spacing:-1px;margin:0 0 21px}.event{border-radius:17px;background:#d8c0e1;padding:20px;margin-bottom:24px;position:relative;overflow:hidden}.event:after{content:'✳';position:absolute;right:8px;bottom:-17px;font-size:106px;color:#aa7cbb;line-height:1}.event small{font:9px ui-monospace,monospace;letter-spacing:1px}.event h3{font-size:23px;letter-spacing:-.5px;max-width:150px;margin:15px 0}.event p{font-size:11px;margin:0;color:#4d4657}.section-label{font-size:12px;font-weight:750;display:flex;justify-content:space-between;margin-bottom:14px}.section-label span{font-weight:450;color:#7f8e89;font-size:10px}.game{display:flex;align-items:center;gap:13px;padding:13px 0;border-top:1px solid #d9dcd2}.tile{height:54px;width:54px;border-radius:11px;background:#f3d274;display:grid;place-items:center;flex-shrink:0;font-size:25px}.tile.teal{background:#7cd3c6}.tile.red{background:#e99a86}.game h4{font-size:13px;margin:0 0 5px}.game p{font-size:10px;color:#7c8d87;margin:0}.update{font-size:10px;color:#7a8a83;line-height:1.6;margin:24px 0}.refresh-button{border:1px solid #c6cec2;border-radius:8px;background:transparent;padding:10px 15px;color:#34514f;font-size:11px}.tip{font-size:11px;color:#a5b6b1;text-align:center;margin:16px 0;line-height:1.6}.homebar{position:absolute;bottom:6px;width:94px;height:4px;background:#223942;border-radius:9px;left:50%;transform:translateX(-50%);pointer-events:none}footer{border-top:1px solid #ffffff24;display:flex;justify-content:space-between;gap:18px;margin-top:34px;padding-top:19px;color:#a2b1ac;font:10px ui-monospace,monospace;letter-spacing:.5px}
+  @media(max-width:850px){main{padding:24px}.layout{gap:40px;grid-template-columns:minmax(0,1fr) 320px}h1{font-size:44px}.stage cavegames-loader{--cave-loader-size:230px}}
+  @media(max-width:680px){main{padding:22px 20px}.layout{grid-template-columns:1fr;gap:40px;padding-top:30px}h1{font-size:49px}.intro{max-width:none}.stage{height:240px}.stage cavegames-loader{--cave-loader-size:280px}.phone-section{max-width:354px;width:100%;margin:auto}.phone{height:610px}footer{font-size:9px;line-height:1.7}.tag{font-size:9px;letter-spacing:1px}}
+  @media(prefers-reduced-motion:reduce){.content{will-change:auto}}
+</style>
+<main>
+  <nav><div class="brand">CAVE<b>GAMES</b></div><div class="tag"><i class="dot"></i>Pull to refresh</div></nav>
+  <div class="layout">
+    <section>
+      <p class="eyebrow">Dein Logo in Bewegung</p>
+      <h1>Ein Zug.<br><em>Alles neu.</em></h1>
+      <p class="intro">Ein kleiner Spieleabend bei jedem Refresh. Zieh die Seite herunter – die Höhle erwacht mit deiner Bewegung.</p>
+      <div class="stage"><span class="stage-label">ANIMATION / SVG</span><cavegames-loader id="preview"></cavegames-loader><span class="stage-chip" id="stage-state">Ladeschleife</span></div>
+      <div class="controls">
+        <div class="row"><label for="progress">Ziehfortschritt erkunden</label><output class="value" id="percent">100 %</output></div>
+        <input id="progress" type="range" min="0" max="100" value="100" aria-label="Ziehfortschritt">
+        <div class="row"><div class="buttons"><button class="btn primary" id="play">Laden testen</button><button class="btn" id="reset">Zurücksetzen</button></div><select class="speed" id="speed" aria-label="Geschwindigkeit der Ladeschleife"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></div>
+        <p class="fine">Die Ziehbewegung folgt deiner Strecke, auch rückwärts.<br>Die Geschwindigkeit rechts gilt nur für die Ladeschleife.<br>Vereinfachte Logo-Adaption ohne Schriftzug für kleine Ladebereiche.</p>
+      </div>
+    </section>
+    <section class="phone-section">
+      <p class="phone-label">ANFASSEN & AUSPROBIEREN ↓</p>
+      <div class="phone">
+        <div class="topbar"><span>9:41</span><div class="island"></div><span>▰ ▰</span></div>
+        <div class="appbar"><div class="appbrand">CAVEGAMES</div><span class="avatar">CG</span></div>
+        <div class="viewport">
+          <div class="pull-header" id="pull-header"><cavegames-loader id="mobile-loader"></cavegames-loader><div class="pull-status" id="status" role="status" aria-live="polite"></div></div>
+          <div class="scroller" id="scroller" aria-label="Cavegames Vorschau" tabindex="0">
+            <div class="content" id="content">
+              <p class="welcome">Willkommen in der Höhle</p><h2>Bereit für eine Runde?</h2>
+              <article class="event"><small>FREITAG · AB 19:00</small><h3>Die Würfel<br>sind gefallen.</h3><p>Dein nächster Spieleabend wartet.</p></article>
+              <div class="section-label">Auf dem Spieltisch <span>3 Spiele</span></div>
+              <div class="game"><div class="tile">⬡</div><div><h4>Die Siedler</h4><p>Strategie · 3–4 Personen</p></div></div>
+              <div class="game"><div class="tile teal">♟</div><div><h4>Eine neue Partie</h4><p>Taktik · 2 Personen</p></div></div>
+              <div class="game"><div class="tile red">✳</div><div><h4>Noch eine Runde</h4><p>Party · 4–8 Personen</p></div></div>
+              <p class="update" id="update">Zum Aktualisieren oben nach unten ziehen.<br>Demo mit simuliertem Ladevorgang (1,8 Sekunden).</p>
+              <button class="refresh-button" id="refresh">Aktualisieren</button>
+            </div>
+          </div>
+        </div><div class="homebar"></div>
+      </div>
+      <p class="tip">Im Handy mit Finger oder Maus herunterziehen.<br>140 px Ziehstrecke lösen die Aktualisierung aus.</p>
+    </section>
+  </div>
+  <footer><span>01 / ZIEHEN → 02 / LOSLASSEN → 03 / LADEN</span><span>SKALIERBAR · OHNE ABHÄNGIGKEITEN</span></footer>
+</main>
+<script>/* Cavegames · dependency-free, seekable SVG animation. */
+(() => {
+  const ARTWORK = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 400\" fill=\"none\" aria-hidden=\"true\">\n  <g stroke=\"#1c3540\" stroke-width=\"8\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <g data-part=\"cave\">\n      <path fill=\"#87579b\" d=\"M37 343 57 268Q66 210 100 169L133 106Q146 79 179 67L222 43Q254 23 282 40L322 57Q354 69 369 99L390 119Q413 139 419 177L441 239 459 344Z\"/>\n      <path fill=\"#1c3540\" d=\"M118 342Q132 267 167 211Q192 158 236 135Q257 119 279 130Q326 148 347 195Q373 252 393 343Z\"/>\n      <path d=\"m126 171 35-63m45-23 27-21m48 23q26 10 40 29m11 29q26 13 30 37M202 118l13-10\" stroke=\"#573d71\" stroke-width=\"5\"/>\n    </g>\n    <g data-part=\"sun\"><path fill=\"#f6cf36\" stroke=\"none\" d=\"M166 343Q164 253 183 210Q200 169 248 163Q291 151 315 186Q351 237 364 343Z\"/></g>\n    <g data-part=\"mug\">\n      <path fill=\"#f2cc36\" d=\"M108 254H97Q79 254 80 274V296Q80 316 108 315V298Q96 298 96 291V277H109Z\"/>\n      <path fill=\"#f5d13d\" d=\"M109 244H173L180 326Q180 334 169 334H115Q106 334 107 324Z\"/>\n      <path d=\"M124 270v42m19-48v48m18-40 2 37\" stroke=\"#e69b39\" stroke-width=\"6\"/>\n      <path fill=\"#f5eed1\" d=\"M109 247Q95 246 100 231Q105 217 120 221Q128 208 139 220Q153 207 166 219Q179 217 182 230Q187 243 174 252V270Q174 280 164 279Q153 279 153 268V248Z\"/>\n    </g>\n    <g data-part=\"meeple\"><path fill=\"#42c8bd\" d=\"M245 244Q237 236 242 226Q245 215 256 215Q270 215 272 228Q273 237 267 244L291 255Q307 261 303 270Q301 280 279 278L291 319Q295 330 284 332H273L255 304 238 332H221Q211 331 215 320L230 278Q207 282 204 271Q201 260 217 254Z\"/></g>\n    <g data-part=\"pawn\">\n      <path fill=\"#df3534\" d=\"M320 250Q316 283 302 303Q292 317 296 326Q300 334 330 334Q359 334 365 326Q369 317 360 302Q345 277 345 249Z\"/>\n      <circle fill=\"#e33635\" cx=\"332\" cy=\"223\" r=\"22\"/>\n    </g>\n    <g data-part=\"board\"><g transform=\"rotate(13 414 244)\">\n      <rect fill=\"#e53736\" x=\"357\" y=\"181\" width=\"113\" height=\"125\" rx=\"8\"/>\n      <path fill=\"#e23835\" d=\"M371 195H412V240H371Z\"/>\n      <path fill=\"#278249\" d=\"M412 195H456V240H412Z\"/>\n      <path fill=\"#f4ce36\" d=\"M371 240H412V291H371Z\"/>\n      <path fill=\"#43c8bd\" d=\"M412 240H456V291H412Z\"/>\n    </g></g>\n    <g data-part=\"ground\"><path fill=\"#805195\" d=\"M27 340Q66 327 128 335Q202 333 249 336Q329 332 394 337Q469 334 484 346Q490 355 470 359L367 368Q283 377 206 370L66 362Q13 360 27 340Z\"/>\n      <path d=\"m62 350 16 1m75 1 30 2m83 6 16-2m78-7 13 2m-65-9h12\" stroke=\"#573d71\" stroke-width=\"6\"/>\n    </g>\n    <g data-part=\"bubbles\" opacity=\"0\" fill=\"#f5eed1\" stroke-width=\"3\"><circle data-bubble=\"0\" cx=\"117\" cy=\"202\" r=\"5\"/><circle data-bubble=\"1\" cx=\"146\" cy=\"192\" r=\"7\"/><circle data-bubble=\"2\" cx=\"167\" cy=\"202\" r=\"4\"/></g>\n    <g data-part=\"check\" opacity=\"0\" stroke=\"#42c8bd\" stroke-width=\"12\"><path d=\"m221 191 24 23 48-53\"/></g>\n  </g>\n</svg>\n";
+  const clamp = n => Math.min(1, Math.max(0, Number(n) || 0));
+  const segment = (p, a, b) => clamp((p - a) / (b - a));
+  const ease = n => n * n * (3 - 2 * n);
+
+  class CavegamesLoader extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML = `<style>
+        :host{display:inline-block;width:var(--cave-loader-size,112px);line-height:0}
+        svg{display:block;width:100%;height:auto;overflow:visible}
+      </style>${ARTWORK}`;
+      this.parts = Object.fromEntries([...this.shadowRoot.querySelectorAll('[data-part]')].map(n => [n.dataset.part, n]));
+      this.motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+      this.progress = 0;
+      this.phase = 'pull';
+      this._speed = 1;
+      this._time = 0;
+      this._raf = 0;
+      this._last = null;
+      this._motionChange = () => {
+        cancelAnimationFrame(this._raf);
+        this._raf = 0;
+        this._last = null;
+        this.render();
+        this._startLoop();
+      };
+    }
+    connectedCallback() {
+      this.setAttribute('role', 'img');
+      this.setAttribute('aria-label', 'Cavegames – zum Aktualisieren ziehen');
+      this.motionQuery.addEventListener('change', this._motionChange);
+      this.render();
+      this._startLoop();
+    }
+    disconnectedCallback() {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+      this._last = null;
+      this.motionQuery.removeEventListener('change', this._motionChange);
+    }
+    set speed(value) {
+      const n = Number(value);
+      this._speed = Number.isFinite(n) ? Math.min(4, Math.max(0.1, n)) : 1;
+    }
+    get speed() { return this._speed; }
+    // Pull progress is distance-based; never depends on elapsed time or speed.
+    setProgress(value) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+      this.phase = 'pull';
+      this.progress = clamp(value);
+      this._time = 0;
+      this._last = null;
+      this.setAttribute('aria-label', this.progress >= 1 ? 'Loslassen zum Aktualisieren' : 'Cavegames – zum Aktualisieren ziehen');
+      this.render();
+    }
+    setLoading(value = true) {
+      if (!value) { this.setProgress(0); return; }
+      if (this.phase === 'loading') return;
+      this.phase = 'loading';
+      this.progress = 1;
+      this._time = 0;
+      this._last = null;
+      this.setAttribute('aria-label', 'Cavegames wird aktualisiert');
+      this.render();
+      this._startLoop();
+    }
+    setComplete() {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+      this.phase = 'complete';
+      this.progress = 1;
+      this.setAttribute('aria-label', 'Aktualisiert');
+      this.render();
+    }
+    // Useful for native gesture integrations, previews and deterministic capture.
+    seekLoading(milliseconds) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+      this.phase = 'loading';
+      this.progress = 1;
+      this._time = Math.max(0, Number(milliseconds) || 0);
+      this.render();
+    }
+    _startLoop() {
+      if (!this.isConnected || this.phase !== 'loading' || this.motionQuery.matches || this._raf) return;
+      this._raf = requestAnimationFrame(now => {
+        this._raf = 0;
+        if (this._last !== null) this._time += Math.min(64, now - this._last) * this.speed;
+        this._last = now;
+        this.render();
+        this._startLoop();
+      });
+    }
+    render() {
+      const p = this.progress;
+      const reduced = this.motionQuery.matches;
+      const loading = this.phase === 'loading';
+      const t = this._time / 1600;
+      const tau = Math.PI * 2;
+      const hop = offset => loading && !reduced ? Math.max(0, Math.sin(t * tau + offset)) * 17 : 0;
+      const show = (name, v) => this.parts[name].setAttribute('opacity', v.toFixed(4));
+      const transform = (name, v) => this.parts[name].setAttribute('transform', v);
+      const reveal = name => ease(segment(p, ...({mug:[.15,.65],meeple:[.25,.8],pawn:[.4,.9],board:[.15,1]}[name])));
+      const c = ease(p);
+      transform('cave', reduced ? '' : `translate(256 344) scale(${.84 + .16*c}) translate(-256 -344)`);
+      show('cave', .2 + .8*c);
+      show('sun', .12 + .88*c);
+      transform('sun', loading && !reduced ? `translate(256 344) scale(${1 + .025*Math.sin(t*tau)}) translate(-256 -344)` : '');
+      show('ground', .25 + .75*c);
+      for (const name of ['mug', 'meeple', 'pawn', 'board']) {
+        const v = reveal(name);
+        show(name, v);
+        if (reduced) { transform(name, ''); continue; }
+        if (name === 'board') {
+          const angle = loading ? 360*t : -90*(1-v);
+          transform(name, `translate(0 ${22*(1-v)}) rotate(${angle} 414 244)`);
+        } else {
+          const offset = {mug:0,meeple:-1.5,pawn:-3}[name];
+          const tilt = name === 'mug' && loading ? Math.sin(t*tau)*4 : 0;
+          transform(name, `translate(0 ${40*(1-v)-hop(offset)}) rotate(${tilt} 142 333)`);
+        }
+      }
+      show('bubbles', loading && !reduced ? 1 : 0);
+      this.parts.bubbles.querySelectorAll('[data-bubble]').forEach((n,i) => {
+        const q = (t + i/3) % 1;
+        n.setAttribute('transform', `translate(${Math.sin(q*tau)*4} ${-q*34})`);
+        n.setAttribute('opacity', String(Math.sin(q*Math.PI)));
+      });
+      show('check', this.phase === 'complete' ? 1 : 0);
+    }
+  }
+  if (!customElements.get('cavegames-loader')) customElements.define('cavegames-loader', CavegamesLoader);
+})();
+</script>
+<script>/* Bind to one scroll container. The header is its sibling, content is its child.
+   Call the returned cleanup function when unmounting. */
+window.attachCavePullToRefresh = function ({
+  scroller, content, header, loader, status, onRefresh,
+  threshold = 140, resistance = 0.55, hold = 124, settleMs = 380,
+  onState = () => {}
+}) {
+  if (!scroller || !content || !header || !loader || typeof onRefresh !== 'function')
+    throw new TypeError('scroller, content, header, loader and onRefresh are required');
+  if (!(threshold > 0) || !(resistance > 0) || !(hold >= 0) || !(settleMs >= 0))
+    throw new RangeError('Invalid pull-to-refresh options');
+  let start = null, pulling = false, progress = 0, busy = false, disposed = false;
+  let mouseId = null, waitTimer = null, finishWait = null;
+  const events = new AbortController();
+  const request = new AbortController();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const original = { contentTransform:content.style.transform, contentTransition:content.style.transition,
+    headerHeight:header.style.height, headerTransition:header.style.transition, busy:scroller.getAttribute('aria-busy') };
+  const announce = text => { if (status && status.textContent !== text) status.textContent = text; };
+  const state = (name, p = progress) => { if (!disposed) onState(name, p); };
+  function display(distance, animate = false) {
+    const transition = animate && !reduced.matches ? '240ms cubic-bezier(.2,.8,.2,1)' : 'none';
+    content.style.transition = transition === 'none' ? 'none' : `transform ${transition}`;
+    header.style.transition = transition === 'none' ? 'none' : `height ${transition}`;
+    content.style.transform = `translateY(${distance}px)`;
+    header.style.height = `${distance}px`;
+  }
+  function reset() {
+    start = null; pulling = false; progress = 0;
+    loader.setProgress(0); display(0, true);
+    announce('Zum Aktualisieren herunterziehen'); state('idle');
+  }
+  function begin(x,y,target) {
+    if (busy || disposed || scroller.scrollTop > 0 || target.closest('button,a,input,select,textarea,[contenteditable="true"],[data-no-pull]')) return false;
+    start = {x,y}; pulling = false; return true;
+  }
+  function move(x,y,event) {
+    if (!start || busy) return;
+    const dy = y-start.y, dx = x-start.x;
+    if (!pulling) {
+      if (dy < 0 || Math.abs(dx) > Math.max(8,dy) || scroller.scrollTop > 0) { start = null; return; }
+      // Cancel from the first downward event, before the browser takes scrolling.
+      if (dy <= 0) return;
+      if (!event.cancelable) { reset(); return; }
+      pulling = true;
+    }
+    if (!event.cancelable) { reset(); return; }
+    event.preventDefault();
+    const distance = Math.min(hold*1.6, Math.max(0,dy)*resistance);
+    progress = Math.min(1,Math.max(0,dy)/threshold);
+    loader.setProgress(progress); display(distance);
+    announce(progress >= 1 ? 'Loslassen zum Aktualisieren' : 'Zum Aktualisieren herunterziehen');
+    state(progress >= 1 ? 'armed' : 'pulling');
+  }
+  function delay(ms) {
+    return new Promise(resolve => { finishWait = resolve; waitTimer = setTimeout(() => { finishWait = null; resolve(); },ms); });
+  }
+  async function refresh() {
+    if (busy || disposed) return;
+    start = null; pulling = false; busy = true;
+    display(hold,true); loader.setLoading();
+    scroller.setAttribute('aria-busy','true');
+    announce('Wird aktualisiert …'); state('loading',1);
+    try {
+      // Resolve only when the app's real request has completed.
+      await onRefresh({signal:request.signal});
+      if (disposed) return;
+      loader.setComplete(); announce('Aktualisiert'); state('complete',1);
+      await delay(settleMs);
+    } catch(error) {
+      if (disposed) return;
+      announce('Aktualisieren fehlgeschlagen. Erneut versuchen.'); state('error',1);
+      scroller.dispatchEvent(new CustomEvent('cave-refresh-error',{detail:error}));
+      await delay(1800);
+    } finally {
+      if (!disposed) { busy = false; scroller.setAttribute('aria-busy','false'); reset(); }
+    }
+  }
+  function end(cancelled = false) {
+    if (!start) return;
+    start = null;
+    if (pulling && progress >= 1 && !cancelled) refresh();
+    else if (!busy) reset();
+    pulling = false;
+  }
+  function on(type,fn,options = {}) { scroller.addEventListener(type,fn,{...options,signal:events.signal}); }
+  on('touchstart',e => {
+    if (e.touches.length !== 1) { end(true); return; }
+    const t=e.touches[0]; begin(t.clientX,t.clientY,e.target);
+  },{passive:true});
+  on('touchmove',e => {
+    if(e.touches.length !== 1){end(true);return;}
+    const t=e.touches[0]; move(t.clientX,t.clientY,e);
+  },{passive:false});
+  on('touchend',() => end());
+  on('touchcancel',() => end(true));
+  // Mouse support is useful for desktop previews. Touch uses the handlers above.
+  on('pointerdown',e => {
+    if(e.pointerType !== 'mouse' || e.button !== 0) return;
+    if(begin(e.clientX,e.clientY,e.target)) { mouseId=e.pointerId; scroller.setPointerCapture(mouseId); }
+  });
+  on('pointermove',e => {if(e.pointerId === mouseId) move(e.clientX,e.clientY,e);});
+  on('pointerup',e => {if(e.pointerId === mouseId){mouseId=null;end();}});
+  on('pointercancel',e => {if(e.pointerId === mouseId){mouseId=null;end(true);}});
+  on('lostpointercapture',() => {mouseId=null;end(true);});
+  reset();
+  function cleanup() {
+    disposed = true; events.abort(); request.abort(); clearTimeout(waitTimer);
+    if(finishWait) finishWait();
+    if(mouseId !== null && scroller.hasPointerCapture(mouseId)) scroller.releasePointerCapture(mouseId);
+    loader.setProgress(0);
+    content.style.transform=original.contentTransform; content.style.transition=original.contentTransition;
+    header.style.height=original.headerHeight; header.style.transition=original.headerTransition;
+    if(original.busy === null) scroller.removeAttribute('aria-busy'); else scroller.setAttribute('aria-busy',original.busy);
+  }
+  cleanup.refresh = refresh;
+  return cleanup;
+};
+</script>
+<script>
+  const $ = id => document.getElementById(id);
+  const preview=$('preview'), mobile=$('mobile-loader');
+  const setSlider=p => {$('progress').value=p*100;$('percent').textContent=Math.round(p*100)+' %';};
+  preview.setLoading();
+  $('progress').addEventListener('input',e=>{preview.setProgress(e.target.value/100);setSlider(e.target.value/100);$('stage-state').textContent=e.target.value>=100?'Loslassen zum Aktualisieren':'Ziehen';});
+  $('play').addEventListener('click',()=>{preview.setLoading();setSlider(1);$('stage-state').textContent='Ladeschleife';});
+  $('reset').addEventListener('click',()=>{preview.setProgress(0);setSlider(0);$('stage-state').textContent='Bereit zum Ziehen';});
+  $('speed').addEventListener('change',e=>{preview.speed=e.target.value;mobile.speed=e.target.value;});
+  let updates=0;
+  window.demoController=attachCavePullToRefresh({
+    scroller:$('scroller'),content:$('content'),header:$('pull-header'),loader:mobile,status:$('status'),
+    onRefresh:({signal})=>new Promise((resolve,reject)=>{
+      const abort=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));};
+      const timer=setTimeout(()=>{
+        signal.removeEventListener('abort',abort);
+        updates++;$('update').textContent='Aktualisiert · '+new Date().toLocaleTimeString('de-CH')+' · '+updates+' Refresh'+(updates===1?'':'es');resolve();
+      },1800);
+      signal.addEventListener('abort',abort,{once:true});
+    }),
+    onState:(state,p)=>{
+      if(state==='idle')return;
+      setSlider(p);
+      if(state==='loading')preview.setLoading();
+      else if(state==='complete')preview.setComplete();
+      else if(state==='pulling'||state==='armed')preview.setProgress(p);
+      $('stage-state').textContent=({pulling:'Ziehen',armed:'Loslassen zum Aktualisieren',loading:'Ladeschleife',complete:'Aktualisiert',error:'Erneut versuchen'})[state]||state;
+    }
+  });
+  $('refresh').addEventListener('click',()=>window.demoController.refresh());
+</script>
+</html>
