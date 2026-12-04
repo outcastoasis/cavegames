@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/authState";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
+import { pollLink } from "../utils/pollLink";
 import { CalendarPlus, Plus } from "lucide-react";
 import "../styles/pages/Abende.css";
 import EveningCard from "../components/evenings/EveningCard";
@@ -186,7 +187,7 @@ export default function Abende() {
           evening={abend}
           footer={footer}
           onOpen={() =>
-            navigate(hasOpenPoll ? "/umfragen" : `/abende/${abend._id}`)
+            navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`)
           }
         />
 
@@ -194,9 +195,9 @@ export default function Abende() {
           <PollCreateModal
             eveningId={abend._id}
             onClose={() => setSelectedPollEveningId(null)}
-            onSuccess={() => {
+            onSuccess={(poll) => {
               setSelectedPollEveningId(null);
-              navigate("/umfragen");
+              navigate(pollLink(poll));
             }}
           />
         )}

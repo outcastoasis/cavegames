@@ -1,6 +1,7 @@
 // backend/controllers/pollController.js
 
 const Poll = require("../models/Poll");
+const { loadPlayerPolls } = require("../services/playerPollService");
 const { scopedFilter } = require("../utils/testMode");
 const { referenceUser } = require("../services/historyProtectionService");
 const {
@@ -230,7 +231,22 @@ exports.reopenPoll = async (req, res) => {
   }
 };
 
-// 📋 Alle Umfragen abrufen
+// Player overview and explicitly requested history, excluding closed years.
+exports.getPlayerPolls = async (req, res) => {
+  const { view = "open", year } = req.query;
+  if (!["open", "history"].includes(view) || (view === "history" &&
+    (typeof year !== "string" || !/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > 2200))) {
+    return res.status(400).json({ error: "Ungültige Umfrageansicht oder ungültiges Spieljahr." });
+  }
+  try {
+    res.json(await loadPlayerPolls(req));
+  } catch (err) {
+    console.error("Fehler beim Laden der Spielerumfragen:", err.message);
+    res.status(500).json({ error: "Umfragen konnten nicht geladen werden." });
+  }
+};
+
+// Administrative overview retains access to all polls.
 exports.getAllPolls = async (req, res) => {
   try {
     const polls = await Poll.find(scopedFilter(req))

@@ -45,7 +45,7 @@ test("validates browser push subscriptions before storing them", () => {
   );
 });
 
-test("creates a poll notification that opens the poll overview", () => {
+test("creates a poll notification that opens the matching poll", () => {
   assert.deepEqual(
     buildPollCreatedPayload({
       pollId: "64b000000000000000000010",
@@ -57,7 +57,7 @@ test("creates a poll notification that opens the poll overview", () => {
       icon: "/icons/icon-192.png",
       badge: "/icons/notification-badge.png",
       tag: "poll-created-64b000000000000000000010",
-      url: "/umfragen",
+      url: "/umfragen?poll=64b000000000000000000010",
     },
   );
 });
@@ -111,9 +111,9 @@ test("builds actionable payloads for every notification category", () => {
   const finalized = buildPollFinalizedPayload({ pollId: "poll-1", date });
   assert.match(finalized.body, /12\. September 2026/);
   assert.match(finalized.body, /19:00 Uhr/);
-  assert.equal(finalized.url, "/umfragen");
+  assert.equal(finalized.url, "/umfragen?poll=poll-1");
 
-  assert.equal(buildPollReminderPayload({ pollId: "poll-1" }).url, "/umfragen");
+  assert.equal(buildPollReminderPayload({ pollId: "poll-1" }).url, "/umfragen?poll=poll-1");
   assert.match(
     buildEveningChangedPayload({
       eveningId: "evening-1",

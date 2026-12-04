@@ -46,7 +46,7 @@ async function dispatchNotificationClick(listener, url) {
   await work;
 }
 
-test("notification clicks focus a background app before navigating", async () => {
+test("notification clicks focus a background app and preserve the targeted poll query", async () => {
   const calls = [];
   const existingClient = {
     url: "https://cavegames.test/",
@@ -69,12 +69,12 @@ test("notification clicks focus a background app before navigating", async () =>
 
   await dispatchNotificationClick(
     listeners.get("notificationclick"),
-    "/umfragen",
+    "/umfragen?poll=poll-1",
   );
 
   assert.deepEqual(calls, [
     "focus",
-    "navigate:https://cavegames.test/umfragen",
+    "navigate:https://cavegames.test/umfragen?poll=poll-1",
   ]);
 });
 

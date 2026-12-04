@@ -77,8 +77,8 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
 
     setSubmitting(true);
     try {
-      await API.post("/polls", payload);
-      onSuccess?.();
+      const response = await API.post("/polls", payload);
+      onSuccess?.(response.data);
       onClose();
     } catch (err) {
       setError(err.response?.data?.error || "Fehler beim Erstellen.");

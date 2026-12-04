@@ -1,0 +1,66 @@
+const Year = require("../models/Year");
+const Evening = require("../models/Evening");
+const Poll = require("../models/Poll");
+const { scopedFilter } = require("../utils/testMode");
+const { allowsPlanning, getYearStatus } = require("../utils/yearLifecycle");
+const { historicalUser } = require("../utils/historicalPopulation");
+
+// Read evening/year metadata first. Archived poll documents (including their
+// options and voters) never enter the player query, even through a direct link.
+async function loadPlayerPolls(req) {
+  const history = req.query.view === "history";
+  const requestedYear = history ? Number(req.query.year) : null;
+  const years = await Year.find(scopedFilter(req)).select("year status closed").lean();
+  const eligibleYears = years.filter(allowsPlanning);
+  const yearStatuses = new Map(eligibleYears.map((year) => [year.year, getYearStatus(year)]));
+  const empty = { polls: [], historyYears: [], targetHistoryYear: null };
+  if (!eligibleYears.length || (history && !yearStatuses.has(requestedYear))) return empty;
+
+  const evenings = await Evening.find(scopedFilter(req, {
+    spieljahr: { $in: history ? [requestedYear] : [...yearStatuses.keys()] },
+    pollId: { $ne: null },
+    status: { $in: ["offen", "fixiert", "abgeschlossen"] },
+  })).select("_id pollId spieljahr status date games._id").lean();
+
+  const fixedEvenings = evenings.filter((evening) =>
+    evening.date && ["fixiert", "abgeschlossen"].includes(evening.status));
+  const selectedEvenings = history ? fixedEvenings : evenings.filter((evening) =>
+    evening.status === "offen" && !evening.date && !evening.games?.length);
+  const historyYears = [...new Set(fixedEvenings.map((evening) => evening.spieljahr))]
+    .sort((a, b) => a - b)
+    .map((year) => ({ year, status: yearStatuses.get(year) }));
+  const targetHistoryYear = fixedEvenings.find((evening) =>
+    String(evening.pollId) === req.query.poll)?.spieljahr ?? null;
+  if (!selectedEvenings.length) return { ...empty, historyYears, targetHistoryYear };
+
+  const eveningsById = new Map(selectedEvenings.map((evening) => [String(evening._id), evening]));
+  const loaded = await Poll.find(scopedFilter(req, {
+    _id: { $in: selectedEvenings.map((evening) => evening.pollId) },
+    eveningId: { $in: selectedEvenings.map((evening) => evening._id) },
+    finalizedOption: history ? { $ne: null } : null,
+  }))
+    .select("eveningId options finalizedOption")
+    .populate({
+      path: "eveningId",
+      select: "date status spielleiterId spieljahr location pollId",
+      populate: historicalUser("spielleiterId"),
+    })
+    .populate(historicalUser("options.votes"))
+    .lean();
+
+  const polls = loaded.filter((poll) => {
+    const evening = eveningsById.get(String(poll.eveningId?._id));
+    return evening && String(evening.pollId) === String(poll._id) &&
+      String(poll.eveningId.pollId) === String(poll._id);
+  }).map((poll) => ({ ...poll, yearStatus: yearStatuses.get(poll.eveningId.spieljahr) }));
+  polls.sort((a, b) => history
+    ? new Date(b.finalizedOption) - new Date(a.finalizedOption) || String(a._id).localeCompare(String(b._id))
+    : a.eveningId.spieljahr - b.eveningId.spieljahr ||
+      Math.min(...a.options.map((option) => +new Date(option.date))) -
+      Math.min(...b.options.map((option) => +new Date(option.date))) ||
+      String(a._id).localeCompare(String(b._id)));
+
+  return { polls, historyYears, targetHistoryYear };
+}
+
+module.exports = { loadPlayerPolls };

@@ -7,6 +7,7 @@ const {
   createPoll,
   getPoll,
   getAllPolls,
+  getPlayerPolls,
   votePoll,
   finalizePoll,
   deletePoll,
@@ -22,6 +23,7 @@ router.use(checkAuth);
 
 // Routen
 router.post("/", checkEveningRole(["spielleiter", "admin"], { fromBody: true }), createPoll); // Umfrage anlegen
+router.get("/player", getPlayerPolls);
 router.get("/:id", getPoll); // Umfrage anzeigen
 router.patch("/:id/vote", votePoll); // Stimme abgeben
 router.patch("/:id/finalize", checkPollRole("spielleiter"), finalizePoll);

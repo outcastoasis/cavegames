@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/authState";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import API from "../services/api";
+import { pollLink } from "../utils/pollLink";
 import {
   Lightbulb,
   Megaphone,
@@ -135,7 +136,8 @@ export default function Home() {
     });
 
     for (const e of activeEvenings) {
-      if (e.status === "offen" && e.pollId && !e.date) {
+      if (e.status === "offen" && e.pollId && !e.date &&
+          ["active", "planned"].includes(e.yearStatus)) {
         try {
           const pollId =
             typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
@@ -168,8 +170,8 @@ export default function Home() {
             notes.push({
               type: "poll",
               title: "Offene Umfrage",
-              description: "Stimme f\u00fcr den n\u00e4chsten Termin ab.",
-              target: "/umfragen",
+              description: `Spieljahr ${e.spieljahr}`,
+              target: pollLink(pollId),
             });
           }
         } catch (err) {
@@ -295,7 +297,7 @@ export default function Home() {
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
     const hasRecordedGames = (abend.games?.length || 0) > 0;
     const openEvening = () =>
-      navigate(hasOpenPoll ? "/umfragen" : `/abende/${abend._id}`);
+      navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`);
     const participationControl = isFixiert && !hasRecordedGames ? (
       <ParticipationControl
         busy={busy}

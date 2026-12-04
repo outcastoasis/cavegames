@@ -167,7 +167,7 @@ async function savePhotoChange(req, original, fields) {
 exports.getEvenings = async (req, res) => {
   try {
     const evenings = await Evening.find(scopedFilter(req))
-      .populate("pollId") // ← WICHTIG!
+      // Cards need only the poll reference; load poll contents through /polls/player.
       .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
       .populate(historicalUser("participantIds", "displayName profileImageUrl"))
       .sort({ date: -1 });

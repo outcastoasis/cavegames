@@ -86,7 +86,7 @@ function buildPollCreatedPayload({ pollId, spieljahr }) {
       ? `Für einen Spieleabend ${spieljahr} wurde eine neue Umfrage erstellt.`
       : "Für einen Spieleabend wurde eine neue Umfrage erstellt.",
     tag: `poll-created-${pollId}`,
-    url: "/umfragen",
+    url: `/umfragen?poll=${encodeURIComponent(pollId)}`,
   });
 }
 
@@ -106,7 +106,7 @@ function buildPollReminderPayload({ pollId }) {
     title: "Deine Abstimmung fehlt noch",
     body: "Bei einer offenen Termin-Umfrage hast du noch nicht abgestimmt.",
     tag: `poll-reminder-${pollId}`,
-    url: "/umfragen",
+    url: `/umfragen?poll=${encodeURIComponent(pollId)}`,
   });
 }
 
@@ -115,7 +115,7 @@ function buildPollFinalizedPayload({ pollId, date }) {
     title: "Termin wurde fixiert",
     body: `Der Spieleabend findet am ${formatNotificationDateTime(date)} statt.`,
     tag: `poll-finalized-${pollId}`,
-    url: "/umfragen",
+    url: `/umfragen?poll=${encodeURIComponent(pollId)}`,
   });
 }
 
