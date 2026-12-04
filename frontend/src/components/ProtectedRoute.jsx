@@ -1,12 +1,15 @@
 // frontend/src/components/ProtectedRoute.jsx
 
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useMatches } from "react-router-dom";
 import { useAuth } from "../context/authState";
 import PageLoader from "./ui/PageLoader";
+import Feedback from "./ui/Feedback";
+import NotFound from "../pages/NotFound";
 
 export default function ProtectedRoute({ children }) {
-  const { token, loading } = useAuth();
+  const { token, loading, sessionError, retrySession } = useAuth();
   const location = useLocation();
+  const unknownRoute = useMatches().some((match) => match.handle?.notFound);
 
   if (loading) {
     return (
@@ -17,6 +20,8 @@ export default function ProtectedRoute({ children }) {
     );
   }
 
+  if (!token && unknownRoute) return <NotFound standalone />;
+  if (!token && sessionError) return <div className="page-shell"><Feedback message={sessionError} onRetry={retrySession} /></div>;
   if (!token) {
     return (
       <Navigate

@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Navigate, useOutletContext } from "react-router-dom";
@@ -7,7 +10,6 @@ import {
   ArchiveRestore,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
   X,
@@ -77,22 +79,30 @@ export default function AdminGames() {
   const [previewGame, setPreviewGame] = useState(null);
   const [toast, setToast] = useState("");
 
-  const fetchGames = useCallback(async ({ showLoader = false } = {}) => {
+  const startRequest = useDataRequest();
+  const fetchGames = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
     if (showLoader) setLoading(true);
-    setLoadError("");
 
     try {
-      const response = await API.get("/games", { params: { includeArchived: true } });
+      const response = await API.get("/games", { params: { includeArchived: true }, signal: request.signal });
+      if (!request.isCurrent()) return false;
       setGames(response.data);
+      setLoadError("");
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Spiele:", error);
       setLoadError(
         error.response?.data?.error || "Spiele konnten nicht geladen werden.",
       );
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, []);
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchGames, { blocked: actionBusy });
 
   useEffect(() => {
     setTitle("Spieleverwaltung");
@@ -190,22 +200,11 @@ export default function AdminGames() {
         />
       </Card>
 
+      {loadError && games.length > 0 && <Feedback message={loadError} onRetry={() => fetchGames()} />}
       {loading ? (
         <GameListSkeleton />
-      ) : loadError ? (
-        <Card className="admin-games-state" variant="muted">
-          <RefreshCw size={23} aria-hidden="true" />
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError}</p>
-          <Button
-            leadingIcon={<RefreshCw size={17} />}
-            onClick={() => fetchGames({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+      ) : loadError && !games.length ? (
+        <Feedback message={loadError} onRetry={() => fetchGames()} />
       ) : filteredGames.length === 0 ? (
         <Card className="admin-games-state" variant="muted">
           <Gamepad2 size={23} aria-hidden="true" />

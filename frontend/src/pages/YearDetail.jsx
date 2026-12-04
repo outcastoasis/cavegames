@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useState } from "react";
 import {
   Navigate,
@@ -13,7 +16,6 @@ import {
   CirclePlay,
   Gamepad2,
   Pencil,
-  RefreshCw,
   RotateCcw,
   Trash2,
   Trophy,
@@ -63,22 +65,30 @@ export default function YearDetail() {
   const [actionBusy, setActionBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
-  const fetchYearData = useCallback(async ({ showLoader = false } = {}) => {
+  const startRequest = useDataRequest();
+  const fetchYearData = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
     if (showLoader) setLoading(true);
-    setLoadError("");
 
     try {
-      const response = await API.get(`/years/${year}`);
+      const response = await API.get(`/years/${year}`, { signal: request.signal });
+      if (!request.isCurrent()) return false;
       setData(response.data);
+      setLoadError("");
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Jahresdaten:", error);
       setLoadError(
         error.response?.data?.error || "Jahresdaten konnten nicht geladen werden.",
       );
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, [year]);
+    return true;
+  }, [startRequest, year]);
+  usePageRefresh(fetchYearData, { blocked: actionBusy || closing });
 
   useEffect(() => {
     setTitle(`Jahr ${year}`);
@@ -221,22 +231,10 @@ export default function YearDetail() {
     );
   }
 
-  if (loadError || !data) {
+  if (!data) {
     return (
       <div className="page-shell page-shell--compact year-detail-page">
-        <Card className="year-detail-state" variant="muted">
-          <RefreshCw size={23} aria-hidden="true" />
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError || "Keine Jahresdaten gefunden."}</p>
-          <Button
-            leadingIcon={<RefreshCw size={17} />}
-            onClick={() => fetchYearData({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+        <Feedback message={loadError || "Keine Jahresdaten gefunden."} onRetry={() => fetchYearData()} />
       </div>
     );
   }
@@ -258,6 +256,7 @@ export default function YearDetail() {
 
   return (
     <div className="page-shell page-shell--compact year-detail-page">
+      <Feedback message={loadError} onRetry={() => fetchYearData()} />
       {toastMessage && (
         <Toast message={toastMessage} onClose={() => setToastMessage("")} />
       )}

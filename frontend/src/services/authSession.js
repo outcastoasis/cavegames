@@ -24,13 +24,17 @@ async function authRequest(path, options = {}) {
     method: "POST",
     credentials: "include",
     cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
   });
-  const data = response.status === 204 ? null : await response.json().catch(() => ({}));
+  const data = response.status === 204 ? null : await response.json().catch((error) => {
+    if (response.ok) throw error;
+    return {};
+  });
   if (!response.ok) {
     const error = new Error(data?.error || "Sitzung konnte nicht erneuert werden");
     error.status = response.status;

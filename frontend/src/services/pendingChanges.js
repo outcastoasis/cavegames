@@ -5,6 +5,7 @@ export const setPendingChanges = (key, value) => pending.set(key, value);
 export const removePendingChanges = (key) => pending.delete(key);
 export const getPendingChanges = (key) => pending.get(key);
 export const hasPendingChanges = () => [...pending.values()].some((entry) => entry.dirty || entry.saving);
+export const hasPendingSaves = () => [...pending.values()].some((entry) => entry.saving);
 let approvedUnload = false;
 export const approveNextUnload = () => { approvedUnload = true; };
 export function shouldWarnBeforeUnload() {

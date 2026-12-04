@@ -1,0 +1,576 @@
+import { test, expect } from "@playwright/test";
+
+const user = { _id: "64b000000000000000000001", displayName: "Lena", username: "lena", role: "admin", active: true };
+const eveningId = "64b000000000000000000010";
+const pollId = "64b000000000000000000020";
+const date = "2026-12-10T18:00:00.000Z";
+const stats = (points) => ({ totalPoints: points, eveningsAttended: 1, firstPlaces: 0, secondPlaces: 0,
+  thirdPlaces: 0, otherPlaces: 0, winRate: 0, averagePlacement: 2, totalPossibleEvenings: 1, scoreTrend: [], placementTrend: [] });
+const refreshLogo = (page) => page.locator(".refresh-header cavegames-loader");
+
+async function mockApp(page, { fail = "", testMode = false, sessionFailure = false } = {}) {
+  const state = { reads: [], writes: [], fail, hold: "", releases: [], sessionFailure, participants: [], points: 123,
+    pollClosed: false, sessionReads: 0, location: "Spielkeller", games: [], years: [{ year: 2026, status: "active" }, { year: 2025, status: "closed" }] };
+  await page.addInitScript((enabled) => {
+    localStorage.setItem("testModeEnabled", String(enabled));
+    // Push is unrelated to these tests and must not contact an external service.
+    Object.defineProperty(window, "PushManager", { value: undefined });
+    Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => ({ pushManager: { getSubscription: async () => null } }), ready: Promise.resolve() } });
+  }, testMode);
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return ["127.0.0.1", "localhost"].includes(url.hostname) || !["http:", "https:"].includes(url.protocol)
+      ? route.continue() : route.abort();
+  });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.hostname).toBe("127.0.0.1");
+    const path = url.pathname.slice(4);
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/auth/refresh") {
+      state.sessionReads++;
+      if (state.hold === path) await new Promise((resolve) => state.releases.push(resolve));
+      return state.sessionFailure ? json({ error: "Sitzung offline" }, 503) : json({ token: "isolated-refresh-test", user });
+    }
+    if (path === "/health") return json({ status: "ok" });
+    expect(request.headers()["x-test-mode"] === "true").toBe(testMode);
+    const key = path + url.search;
+    (request.method() === "GET" ? state.reads : state.writes).push(key);
+    // Capture data before delaying: the late response really contains old data.
+    const capturedPoints = state.points;
+    if (state.hold && key === state.hold) await new Promise((resolve) => state.releases.push(resolve));
+    if (state.fail && key === state.fail) return json({ error: "Verbindung unterbrochen." }, 503);
+    const evening = { _id: eveningId, spieljahr: 2026, yearStatus: "active", status: "fixiert", date,
+      spielleiterRef: user, spielleiterId: user, location: state.location, participantRefs: state.participants,
+      games: state.games, pollId: null, __v: 0 };
+    const poll = { _id: pollId, yearStatus: "active", eveningId: { ...evening, status: "offen", date: null, pollId },
+      options: [{ date, votes: [] }], finalizedOption: null };
+    if (path === "/evenings") return json([evening]);
+    if (path === "/evenings/archived") return json([{ ...evening, status: "gesperrt", spieljahr: 2025 }]);
+    if (path === `/evenings/${eveningId}`) return json(evening);
+    if (path === `/evenings/${eveningId}/eligible-users`) return json([user]);
+    if (path.endsWith("/participants") && request.method() === "POST") { state.participants = [user]; return json({}); }
+    if (path === "/years") return json(state.years);
+    if (path === "/years/2026") return json({ year: { year: 2026, status: "active" }, evenings: [evening] });
+    if (path === "/games") return json([]);
+    if (path === "/users") return json([user]);
+    if (path === "/polls") return json([]);
+    if (path === "/polls/player") return json({ polls: url.searchParams.get("view") === "history" || state.pollClosed ? [] : [poll],
+      historyYears: [{ year: 2026, status: "active" }], targetHistoryYear: null });
+    if (path === "/backups/status") return json({ enabled: false, mode: "ready" });
+    if (path === "/photo-cleanup") return json({ pending: 0, recent: [] });
+    if (path === "/notifications/preferences") return json({ pollAssignment: true });
+    if (path === `/stats/user/${user._id}`) return json(stats(capturedPoints));
+    if (path === `/stats/user/${user._id}/all`) return json({ global: {}, years: [], byYear: {} });
+    if (path === "/stats/leaderboard") return json([]);
+    if (path === "/stats/evenings") return json({ isFinal: true, totalEvenings: 1 });
+    throw new Error(`Unexpected API request: ${request.method()} ${key}`);
+  });
+  return state;
+}
+
+async function ready(page) {
+  await expect(page.locator(".header")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Inhalt aktualisieren", exact: true })).toHaveCount(0);
+  await expect(page.locator(".skeleton-stack, .page-loader")).toHaveCount(0);
+}
+
+// Synthetic events allow exact CSS distances and deterministic reversal tests.
+async function pull(page, moves, { end = "touchend", horizontal = false, multi = false, target = ".refresh-scroll" } = {}) {
+  return page.locator(target).evaluate((element, args) => {
+    const make = (y, second = false) => new Touch({ identifier: second ? 2 : 1, target: element,
+      clientX: args.horizontal ? 80 + y : (second ? 90 : 80), clientY: 100 + (args.horizontal ? 5 : y) });
+    const dispatch = (type, y) => {
+      const touches = [make(y), ...(args.multi ? [make(y, true)] : [])];
+      const event = new TouchEvent(type, { bubbles: true, cancelable: true,
+        touches: type === "touchend" || type === "touchcancel" ? [] : touches, changedTouches: touches });
+      element.dispatchEvent(event);
+    };
+    dispatch("touchstart", 0);
+    const poses = [];
+    for (const y of args.moves) {
+      dispatch("touchmove", y);
+      poses.push(document.querySelector(".refresh-header cavegames-loader").progress);
+    }
+    if (args.end) dispatch(args.end, args.moves.at(-1));
+    return poses;
+  }, { moves, end, horizontal, multi });
+}
+
+async function refresh(page) {
+  await page.locator(".refresh-scroll").evaluate((element) => { element.scrollTop = 0; });
+  return pull(page, [140]);
+}
+
+for (const [path, read] of [
+  ["/", "/evenings"], ["/abende", "/evenings"], [`/abende/${eveningId}`, `/evenings/${eveningId}/eligible-users`],
+  ["/umfragen", "/polls/player"], ["/historie", "/stats/evenings?year=2025"],
+  ["/profil", `/stats/user/${user._id}?year=2026`], ["/einstellungen", "/notifications/preferences"],
+  ["/admin/users", "/users"], ["/admin/games", "/games?includeArchived=true"], ["/admin/polls", "/polls"],
+  ["/admin/years", "/years"], ["/admin/years/2026", "/years/2026"], ["/admin/backups", "/photo-cleanup"],
+]) {
+  test(`refresh updates ${path} in place and waits for its reads`, async ({ page }, testInfo) => {
+    const state = await mockApp(page);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(path);
+    await ready(page);
+    await expect.poll(() => state.reads.filter((key) => key === read).length).toBeGreaterThan(0);
+    const before = state.reads.filter((key) => key === read).length;
+    state.hold = read;
+    await page.locator(".header").evaluate((element) => { element.dataset.identity = "retained"; });
+    await refresh(page);
+    await expect.poll(() => state.releases.length).toBe(1);
+    await expect(page.locator(".refresh-scroll")).toHaveAttribute("aria-busy", "true");
+    await expect(refreshLogo(page)).toHaveJSProperty("phase", "loading");
+    await expect(page.locator(".header")).toHaveAttribute("data-identity", "retained");
+    await expect(page.locator(".navbar")).toBeVisible();
+    await expect(page.locator(".refresh-header")).toHaveCSS("height", "108px");
+    if (path === "/") await page.screenshot({ path: testInfo.outputPath("refresh-loading.png") });
+    state.hold = "";
+    state.releases.splice(0).forEach((release) => release());
+    await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+    expect(state.reads.filter((key) => key === read)).toHaveLength(before + 1);
+    expect(state.sessionReads).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("home load failure is not an empty success and retry recovers", async ({ page }) => {
+  const state = await mockApp(page, { fail: "/evenings" });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
+  await expect(page.getByText("Derzeit ist kein kommender Abend geplant.")).toHaveCount(0);
+  await expect(page.getByText("Deine Highlights")).toHaveCount(0);
+  state.fail = "";
+  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
+  await expect(page.getByText("Spielkeller")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("failed refresh retains existing content and persistent feedback", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  state.fail = "/evenings";
+  await refresh(page);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByText("Spielkeller")).toBeVisible();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await page.waitForTimeout(2700);
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  state.fail = "";
+  await refresh(page);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("distance, reversal, threshold, cancellation and duplicate triggering", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  expect(await pull(page, [70, 160, 35, 70, 139])).toEqual([0.5, 1, 0.25, 0.5, 139 / 140]);
+  expect(state.reads).toHaveLength(count);
+  await pull(page, [160], { end: "touchcancel" });
+  await pull(page, [160], { horizontal: true });
+  await pull(page, [160], { multi: true });
+  expect(state.reads).toHaveLength(count);
+  await pull(page, [140], { end: null });
+  const fits = await page.locator(".refresh-header").evaluate((element) => {
+    const region = element.getBoundingClientRect();
+    const logo = element.querySelector("cavegames-loader").getBoundingClientRect();
+    const label = element.querySelector('[role="status"]').getBoundingClientRect();
+    return logo.top >= region.top && label.bottom <= region.bottom;
+  });
+  expect(fits).toBe(true);
+  await page.locator(".refresh-scroll").dispatchEvent("touchcancel");
+  state.hold = "/evenings";
+  await pull(page, [140]);
+  await expect.poll(() => state.releases.length).toBe(1);
+  await pull(page, [180]);
+  expect(state.reads).toHaveLength(count + 1);
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("scrolling, input and nested scroll regions do not trigger refresh", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  await page.locator(".refresh-content").evaluate((element) => { element.style.minHeight = "2000px"; });
+  await page.locator(".refresh-scroll").evaluate((element) => { element.scrollTop = 50; });
+  await pull(page, [170]);
+  await page.locator(".refresh-scroll").evaluate((element) => { element.scrollTop = 0; });
+  await page.locator(".refresh-content").evaluate((element) => {
+    element.insertAdjacentHTML("beforeend", '<input id="touch-input"><div id="nested" style="height:50px;overflow:auto"><div style="height:500px">nested</div></div>');
+  });
+  await pull(page, [170], { target: "#touch-input" });
+  await pull(page, [170], { target: "#nested" });
+  expect(state.reads).toHaveLength(count);
+});
+
+test("refresh preserves poll drafts and awaits expanded history", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/umfragen");
+  await ready(page);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Fixierte Umfragen", exact: false }).click();
+  await expect.poll(() => state.reads.filter((key) => key.includes("view=history")).length).toBe(1);
+  state.hold = "/polls/player?view=history&year=2026";
+  await refresh(page);
+  await expect.poll(() => state.releases.length).toBe(1);
+  await expect(page.locator(".refresh-scroll")).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("checkbox")).toBeChecked();
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByRole("checkbox")).toBeChecked();
+});
+
+test("late year response never overwrites the current profile year", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  await ready(page);
+  state.hold = `/stats/user/${user._id}?year=2025`;
+  await page.getByRole("combobox", { name: "Spieljahr", exact: true }).selectOption("2025");
+  await expect.poll(() => state.releases.length).toBe(1);
+  // Simulate a second selection before the first request finishes.
+  state.points = 987;
+  await page.getByRole("combobox", { name: "Spieljahr", exact: true }).evaluate((select) => {
+    select.disabled = false; select.value = "2026"; select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(page.locator(".profile-metric").filter({ hasText: "Punkte" }).first()).toContainText("987");
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.getByRole("combobox", { name: "Spieljahr", exact: true })).toHaveValue("2026");
+  await expect(page.locator(".profile-metric").filter({ hasText: "Punkte" }).first()).toContainText("987");
+});
+
+test("session failure offers retry without a forced login", async ({ page }) => {
+  const state = await mockApp(page, { sessionFailure: true });
+  await page.goto("/abende");
+  await expect(page.getByRole("alert")).toContainText("Sitzung konnte nicht geprüft werden");
+  expect(page.url()).toContain("/abende");
+  state.sessionFailure = false;
+  await page.getByRole("button", { name: "Erneut laden" }).click();
+  await ready(page);
+});
+
+test("request timeout leaves the loading state and offers retry", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (duration) => timeout(duration === 20_000 ? 200 : duration);
+  });
+  state.hold = "/evenings";
+  await page.goto("/abende");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".skeleton-stack")).toHaveCount(0);
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
+  await expect(page.getByText("Spielkeller")).toBeVisible();
+});
+
+test("safe areas, short content and reduced motion keep bars visible", async ({ page }, testInfo) => {
+  await mockApp(page, { testMode: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/admin/test-mode");
+  await ready(page);
+  const buttonBox = await page.getByRole("button", { name: /Men/ }).boundingBox();
+  expect(buttonBox.width).toBeGreaterThanOrEqual(44);
+  expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+  const layout = await page.locator(".refresh-scroll").evaluate((element) => ({
+    height: element.clientHeight, overscroll: getComputedStyle(element).overscrollBehaviorY,
+    overflow: getComputedStyle(element).overflowY, root: document.scrollingElement.scrollTop,
+  }));
+  expect(layout.height).toBeGreaterThan(100);
+  expect(layout.overflow).toBe("auto");
+  expect(layout.overscroll).toBe("none");
+  expect(layout.root).toBe(0);
+  await pull(page, [70], { end: null });
+  await expect(refreshLogo(page)).toHaveJSProperty("progress", 0.5);
+  const transform = await refreshLogo(page).evaluate((element) => element.parts.board.getAttribute("transform"));
+  expect(transform).toBe("");
+  await expect(page.locator(".header")).toBeVisible();
+  await expect(page.locator(".navbar")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("refresh-reduced-motion.png") });
+});
+
+test("real touch input refreshes only content and leaves browser navigation intact", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "desktop", "Requires a touch viewport");
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  const scroller = await page.locator(".refresh-scroll").boundingBox();
+  const barBefore = await page.locator(".header").boundingBox();
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, distance = 0) => session.send("Input.dispatchTouchEvent", {
+    type, touchPoints: type === "touchEnd" ? [] : [{ x: 18, y: scroller.y + 20 + distance }],
+  });
+  await touch("touchStart");
+  for (const distance of [3, 12, 35, 70]) await touch("touchMove", distance);
+  await expect(refreshLogo(page)).toHaveJSProperty("progress", 0.5);
+  await touch("touchMove", 150);
+  await touch("touchMove", 50);
+  await expect(refreshLogo(page)).toHaveJSProperty("progress", 50 / 140);
+  await touch("touchEnd");
+  expect(state.reads).toHaveLength(count);
+  await touch("touchStart");
+  await touch("touchMove", 160);
+  await touch("touchEnd");
+  await expect.poll(() => state.reads.length).toBe(count + 1);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  expect(await page.locator(".header").boundingBox()).toEqual(barBefore);
+  expect(state.sessionReads).toBe(1);
+  await session.detach();
+});
+
+test("pending participation blocks refresh and successful save survives a failed follow-up read", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/");
+  await ready(page);
+  state.hold = `/evenings/${eveningId}/participants`;
+  const reads = state.reads.length;
+  await page.getByRole("button", { name: "Dabei", exact: true }).click();
+  await expect.poll(() => state.releases.length).toBe(1);
+  await refresh(page);
+  expect(state.reads).toHaveLength(reads);
+  state.fail = "/evenings";
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
+  expect(state.writes).toHaveLength(1);
+  await expect(page.getByText("Speicherbestätigung fehlt.", { exact: false })).toHaveCount(0);
+});
+
+test("home participation failure remains visible until closed", async ({ page }) => {
+  await mockApp(page, { fail: `/evenings/${eveningId}/participants` });
+  await page.goto("/");
+  await ready(page);
+  await page.getByRole("button", { name: "Dabei", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
+  await page.waitForTimeout(2700);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("button", { name: "Meldung schliessen" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("point drafts block refresh without clearing the inputs", async ({ page }) => {
+  const state = await mockApp(page);
+  state.games = [{ _id: "64b000000000000000000030", gameId: { _id: pollId, name: "Codenames" },
+    scores: [{ userId: user._id, userName: "Lena", points: 3 }] }];
+  await page.goto(`/abende/${eveningId}`);
+  await ready(page);
+  await page.getByRole("button", { name: "Punkte bearbeiten", exact: true }).click();
+  const input = page.getByRole("spinbutton", { name: "Punkte für Lena" });
+  await input.fill("19");
+  const count = state.reads.length;
+  await refresh(page);
+  await expect(input).toHaveValue("19");
+  expect(state.reads).toHaveLength(count);
+});
+
+test("dialogs lock the new scroll container and retain entered values", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  await page.getByRole("button", { name: "Neuer Abend" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".refresh-scroll")).toHaveCSS("overflow-y", "hidden");
+  const count = state.reads.length;
+  await pull(page, [170]);
+  expect(state.reads).toHaveLength(count);
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.locator(".refresh-scroll")).toHaveCSS("overflow-y", "auto");
+});
+
+test("error toast stays visible and can be dismissed", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/einstellungen");
+  await ready(page);
+  await page.getByRole("button", { name: "Benachrichtigungsarten", exact: false }).click();
+  const preference = page.getByRole("checkbox").first();
+  await expect(preference).toBeEnabled();
+  state.fail = "/notifications/preferences";
+  await page.getByText("Als Spielleiter eingeteilt", { exact: true }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Verbindung unterbrochen.");
+  await page.waitForTimeout(2700);
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Meldung schliessen" }).click();
+  await expect(toast).toHaveCount(0);
+});
+
+test("session timeout ends the initial loader and retry restores the session", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (duration) => timeout(duration === 12_000 ? 200 : duration);
+  });
+  state.hold = "/auth/refresh";
+  await page.goto("/abende");
+  await expect(page.getByRole("alert")).toContainText("Sitzung konnte nicht geprüft werden");
+  await expect(page.locator(".page-loader")).toHaveCount(0);
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await page.getByRole("button", { name: "Erneut laden" }).click();
+  await ready(page);
+});
+
+test("navigation cancels refresh without stale errors or a second session restore", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  state.hold = "/evenings";
+  await refresh(page);
+  await expect.poll(() => state.releases.length).toBe(1);
+  await page.getByRole("link", { name: "Umfragen", exact: true }).click();
+  await expect(page.getByRole("checkbox")).toBeVisible();
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(state.sessionReads).toBe(1);
+});
+
+test("detail connection errors remain distinct from a missing evening", async ({ page }) => {
+  const state = await mockApp(page, { fail: `/evenings/${eveningId}` });
+  await page.goto(`/abende/${eveningId}`);
+  await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
+  await expect(page.getByText("Abend nicht gefunden.")).toHaveCount(0);
+  state.fail = "";
+  await page.getByRole("button", { name: "Erneut laden" }).click();
+  await expect(page.getByText("Spielkeller")).toBeVisible();
+});
+
+test("refresh keeps profile metrics visible until the response is committed", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  await ready(page);
+  const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
+  await expect(points).toContainText("123");
+  state.hold = `/stats/user/${user._id}?year=2026`;
+  state.points = 999;
+  await refresh(page);
+  await expect.poll(() => state.releases.length).toBe(1);
+  await expect(points).toContainText("123");
+  // Editing during an in-flight refresh cannot race the arriving response.
+  await expect(page.getByRole("combobox", { name: "Spieljahr", exact: true })).toBeDisabled();
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(points).toContainText("999");
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("refresh chooses an available profile year when the selected year was removed", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  await ready(page);
+  state.years = [{ year: 2025, status: "closed" }];
+  await refresh(page);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByRole("combobox", { name: "Spieljahr", exact: true })).toHaveValue("2025");
+  expect(state.reads).toContain(`/stats/user/${user._id}?year=2025`);
+  state.years = [];
+  await refresh(page);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByText("Noch keine Spieljahre vorhanden.")).toBeVisible();
+  await expect(page.locator(".profile-metric-grid--primary")).toHaveCount(0);
+});
+
+async function pauseAnimationClock(page) {
+  await page.clock.install({ time: new Date("2026-12-04T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-04T12:00:01Z"));
+}
+
+test("fast refresh visibly rotates before its short success pose", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
+  await expect(points).toContainText("123");
+  await pauseAnimationClock(page);
+  state.points = 999;
+  await pull(page, [140]);
+  const initialPose = await refreshLogo(page).evaluate((element) => element.parts.board.getAttribute("transform"));
+  await expect(points).toContainText("999");
+  await page.clock.runFor(600);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "loading");
+  const rotatedPose = await refreshLogo(page).evaluate((element) => element.parts.board.getAttribute("transform"));
+  expect(rotatedPose).not.toBe(initialPose);
+  await page.clock.runFor(100);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "complete");
+  await page.clock.runFor(200);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("slow refresh consumes the minimum while the real request is pending", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/");
+  await ready(page);
+  await pauseAnimationClock(page);
+  state.hold = "/evenings";
+  state.location = "Neuer Spielort";
+  await pull(page, [140]);
+  await expect.poll(() => state.releases.length).toBe(1);
+  await page.clock.runFor(900);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "loading");
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.getByText("Neuer Spielort")).toBeVisible();
+  await page.clock.runFor(50);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "complete");
+  await page.clock.runFor(200);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("refresh errors bypass the minimum animation time", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/");
+  await ready(page);
+  await pauseAnimationClock(page);
+  state.fail = "/evenings";
+  await pull(page, [140]);
+  await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("reduced motion avoids the extra animation wait", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/profil");
+  const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
+  await expect(points).toContainText("123");
+  await pauseAnimationClock(page);
+  state.points = 999;
+  await pull(page, [140]);
+  await expect(points).toContainText("999");
+  await page.clock.runFor(220);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("navigation cancels the remaining minimum animation time", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
+  await expect(points).toContainText("123");
+  await pauseAnimationClock(page);
+  state.points = 999;
+  await pull(page, [140]);
+  await expect(points).toContainText("999");
+  await page.clock.runFor(100);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "loading");
+  await page.getByRole("link", { name: "Abende", exact: true }).click();
+  await expect(page).toHaveURL(/\/abende$/);
+  await page.clock.runFor(1000);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

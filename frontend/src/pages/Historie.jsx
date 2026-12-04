@@ -1,3 +1,6 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import {
@@ -31,39 +34,10 @@ export default function Historie() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
   const summaryRequestRef = useRef(0);
-
-  const fetchArchived = useCallback(async ({ showLoader = false } = {}) => {
-    if (showLoader) setLoading(true);
-    setLoadError("");
-
-    try {
-      const response = await API.get("/evenings/archived");
-      const nextGroupedEvenings = response.data.reduce((grouped, evening) => {
-        const year = Number(evening.spieljahr);
-        if (!grouped[year]) grouped[year] = [];
-        grouped[year].push(evening);
-        return grouped;
-      }, {});
-      const sortedYears = Object.keys(nextGroupedEvenings)
-        .map(Number)
-        .sort((a, b) => b - a);
-
-      setGroupedEvenings(nextGroupedEvenings);
-      setSelectedYear((currentYear) =>
-        sortedYears.includes(currentYear) ? currentYear : sortedYears[0] || null,
-      );
-    } catch (error) {
-      console.error("Fehler beim Laden der Historie:", error);
-      setLoadError("Die Historie konnte nicht geladen werden.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    setTitle("Historie");
-    fetchArchived();
-  }, [fetchArchived, setTitle]);
+  const selectedYearRef = useRef(null);
+  useEffect(() => { selectedYearRef.current = selectedYear; }, [selectedYear]);
+  const startArchiveRequest = useDataRequest();
+  const startSummaryRequest = useDataRequest();
 
   const years = useMemo(
     () =>
@@ -79,55 +53,79 @@ export default function Historie() {
   );
 
   const loadYearStats = useCallback(
-    async (year) => {
+    async (year, { signal, keepData = false } = {}) => {
+      const request = startSummaryRequest(signal);
       const requestId = ++summaryRequestRef.current;
-      setSummary(null);
-      setSummaryError("");
-      setSummaryLoading(true);
+      if (!keepData) setSummary(null);
+      if (!keepData) setSummaryLoading(true);
 
       try {
         const [leaderResponse, eveningResponse] = await Promise.all([
-          API.get(`/stats/leaderboard?year=${year}`),
-          API.get(`/stats/evenings?year=${year}`),
+          API.get(`/stats/leaderboard?year=${year}`, { signal: request.signal }),
+          API.get(`/stats/evenings?year=${year}`, { signal: request.signal }),
         ]);
-        if (requestId !== summaryRequestRef.current) return;
+        if (requestId !== summaryRequestRef.current || !request.isCurrent()) return false;
         const result = getYearResultSummary(
           leaderResponse.data, eveningResponse.data.isFinal === true,
         );
-        const gameLeaderCount = new Set(
-          (groupedEvenings[year] || [])
-            .map((evening) => evening.spielleiterRef?._id)
-            .filter(Boolean)
-            .map(String),
-        ).size;
-
+        setSummaryError("");
         setSummary({
           result,
           totalEvenings: eveningResponse.data.totalEvenings ?? 0,
           avgParticipants: eveningResponse.data.avgParticipants ?? 0,
-          gameLeaderCount,
         });
       } catch (error) {
-        if (requestId !== summaryRequestRef.current) return;
+        if (requestId !== summaryRequestRef.current || !request.isCurrent()) return false;
         console.error("Fehler beim Laden der Jahresstatistik:", error);
         setSummaryError("Die Jahresübersicht konnte nicht geladen werden.");
+        return false;
       } finally {
-        if (requestId === summaryRequestRef.current) setSummaryLoading(false);
+        if (requestId === summaryRequestRef.current && request.isCurrent()) setSummaryLoading(false);
+        request.finish();
       }
+      return true;
     },
-    [groupedEvenings],
+    [startSummaryRequest],
   );
 
-  useEffect(() => {
-    if (!selectedYear) {
-      summaryRequestRef.current += 1;
-      setSummary(null);
-      return;
-    }
+  const fetchArchived = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startArchiveRequest(signal);
+    if (showLoader) setLoading(true);
 
-    loadYearStats(selectedYear);
-    return () => { summaryRequestRef.current += 1; };
-  }, [loadYearStats, selectedYear]);
+    try {
+      const response = await API.get("/evenings/archived", { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      const nextGroupedEvenings = response.data.reduce((grouped, evening) => {
+        const year = Number(evening.spieljahr);
+        if (!grouped[year]) grouped[year] = [];
+        grouped[year].push(evening);
+        return grouped;
+      }, {});
+      const sortedYears = Object.keys(nextGroupedEvenings)
+        .map(Number)
+        .sort((a, b) => b - a);
+
+      setLoadError("");
+      setGroupedEvenings(nextGroupedEvenings);
+      const nextYear = sortedYears.includes(selectedYearRef.current)
+        ? selectedYearRef.current : sortedYears[0] || null;
+      setSelectedYear(nextYear);
+      if (nextYear) return await loadYearStats(nextYear, { signal, keepData: nextYear === selectedYearRef.current });
+      setSummary(null);
+      return true;
+    } catch (error) {
+      if (!request.isCurrent()) return false;
+      console.error("Fehler beim Laden der Historie:", error);
+      setLoadError("Die Historie konnte nicht geladen werden.");
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
+    }
+  }, [startArchiveRequest, loadYearStats]);
+
+  usePageRefresh(fetchArchived);
+  useEffect(() => { setTitle("Historie"); fetchArchived(); }, [fetchArchived, setTitle]);
 
   if (loading) {
     return (
@@ -143,22 +141,10 @@ export default function Historie() {
 
   return (
     <div className="page-shell page-shell--compact historie-page">
-      {loadError ? (
-        <Card as="section" className="historie-empty-state" variant="muted">
-          <span className="historie-empty-state__icon" aria-hidden="true">
-            <RefreshCw size={23} />
-          </span>
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError}</p>
-          <Button
-            leadingIcon={<RefreshCw size={18} />}
-            onClick={() => fetchArchived({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+      {loadError && years.length > 0 && <Feedback message={loadError} onRetry={() => fetchArchived()} />}
+      {summaryError && summary && <Feedback message={summaryError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
+      {loadError && years.length === 0 ? (
+        <Feedback message={loadError} onRetry={() => fetchArchived()} />
       ) : years.length === 0 ? (
         <Card as="section" className="historie-empty-state" variant="muted">
           <span className="historie-empty-state__icon" aria-hidden="true">
@@ -172,7 +158,7 @@ export default function Historie() {
           <SegmentedControl
             ariaLabel="Spieljahr auswählen"
             className="historie-year-selector"
-            onChange={setSelectedYear}
+            onChange={(year) => { setSelectedYear(year); loadYearStats(year); }}
             options={years.map((year) => ({
               label: String(year),
               value: year,
@@ -192,7 +178,7 @@ export default function Historie() {
             <Card className="historie-summary" padding="md">
               {summaryLoading ? (
                 <HistorySummarySkeleton />
-              ) : summaryError ? (
+              ) : summaryError && !summary ? (
                 <div className="historie-summary-error">
                   <p>{summaryError}</p>
                   <Button
@@ -239,7 +225,7 @@ export default function Historie() {
                       <SummaryMetric
                         icon={<UserRoundCheck size={18} />}
                         label="Spielleiter"
-                        value={summary.gameLeaderCount}
+                        value={new Set((groupedEvenings[selectedYear] || []).map((evening) => evening.spielleiterRef?._id).filter(Boolean).map(String)).size}
                       />
                     </div>
                   </>

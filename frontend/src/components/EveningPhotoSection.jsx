@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -31,6 +32,7 @@ export default function EveningPhotoSection({
   const [deleting, setDeleting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
+  usePageRefresh(() => true, { blocked: uploading || deleting || downloading || Boolean(pendingReplacement) });
 
   const hasPhoto = Boolean(evening.groupPhotoUrl);
 

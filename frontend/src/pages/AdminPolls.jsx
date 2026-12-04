@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useOutletContext } from "react-router-dom";
 import {
@@ -7,7 +10,6 @@ import {
   Clock3,
   ExternalLink,
   LockKeyhole,
-  RefreshCw,
   RotateCcw,
   Trash2,
   Users,
@@ -106,15 +108,17 @@ export default function AdminPolls() {
   const [actionBusy, setActionBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
-  const fetchPolls = useCallback(async ({ showLoader = false } = {}) => {
+  const startRequest = useDataRequest();
+  const fetchPolls = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
     if (showLoader) setLoading(true);
-    setLoadError("");
 
     try {
       const [pollsResponse, eveningsResponse] = await Promise.all([
-        API.get("/polls"),
-        API.get("/evenings"),
+        API.get("/polls", { signal: request.signal }),
+        API.get("/evenings", { signal: request.signal }),
       ]);
+      if (!request.isCurrent()) return false;
       const loadedPolls = pollsResponse.data;
       const pollEveningIds = new Set(
         loadedPolls.map(getEveningId).filter(Boolean).map(String),
@@ -136,15 +140,21 @@ export default function AdminPolls() {
 
       setPolls(loadedPolls);
       setEveningsWithoutPoll(missingPollEvenings);
+      setLoadError("");
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Umfragen:", error);
       setLoadError(
         error.response?.data?.error || "Umfragen konnten nicht geladen werden.",
       );
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, []);
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchPolls, { blocked: actionBusy });
 
   useEffect(() => {
     setTitle("Umfragenverwaltung");
@@ -227,22 +237,11 @@ export default function AdminPolls() {
         <Toast message={toastMessage} onClose={() => setToastMessage("")} />
       )}
 
+      {loadError && polls.length > 0 && <Feedback message={loadError} onRetry={() => fetchPolls()} />}
       {loading ? (
         <AdminPollsSkeleton />
-      ) : loadError ? (
-        <Card className="admin-polls-state" variant="muted">
-          <RefreshCw size={23} aria-hidden="true" />
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError}</p>
-          <Button
-            leadingIcon={<RefreshCw size={17} />}
-            onClick={() => fetchPolls({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+      ) : loadError && !polls.length ? (
+        <Feedback message={loadError} onRetry={() => fetchPolls()} />
       ) : (
         <>
           <PollSection

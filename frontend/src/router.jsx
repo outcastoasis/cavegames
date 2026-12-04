@@ -18,9 +18,11 @@ import Polls from "./pages/Polls";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
 import Historie from "./pages/Historie";
+import NotFound from "./pages/NotFound";
+import RouteError from "./pages/RouteError";
 
 const router = createBrowserRouter(createRoutesFromElements(
-      <Route element={<PendingChangesGuard />}>
+      <Route element={<PendingChangesGuard />} errorElement={<RouteError standalone />}>
         {/* Öffentliche Seiten */}
         <Route path="/login" element={<Login />} />
 
@@ -33,6 +35,7 @@ const router = createBrowserRouter(createRoutesFromElements(
             </ProtectedRoute>
           }
         >
+          <Route errorElement={<RouteError />}>
           {/* Standardseite */}
           <Route index element={<Home />} />
           {/* Admin-Unterseiten */}
@@ -49,6 +52,8 @@ const router = createBrowserRouter(createRoutesFromElements(
           <Route path="/profil" element={<Profile />} />
           <Route path="/einstellungen" element={<Settings />} />
           <Route path="/historie" element={<Historie />} />
+          <Route path="*" element={<NotFound />} handle={{ notFound: true }} />
+          </Route>
         </Route>
       </Route>
 ));

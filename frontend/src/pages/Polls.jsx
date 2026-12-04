@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { ChevronDown, History, LockKeyhole, RefreshCw, Vote, X } from "lucide-react";
@@ -34,13 +37,14 @@ export default function Polls() {
   const [historyVersions, setHistoryVersions] = useState({});
   const requestId = useRef(0);
   const finalizingRef = useRef(false);
+  const startRequest = useDataRequest();
 
-  const fetchPolls = useCallback(async () => {
+  const fetchPolls = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     const current = ++requestId.current;
-    setLoadError("");
     try {
-      const response = await API.get("/polls/player", { params: targetId ? { poll: targetId } : {} });
-      if (current !== requestId.current) return null;
+      const response = await API.get("/polls/player", { params: targetId ? { poll: targetId } : {}, signal: request.signal });
+      if (current !== requestId.current || !request.isCurrent()) return null;
       setData((previous) => {
         const removedDrafts = previous.polls.filter((poll) =>
           !response.data.polls.some((entry) => entry._id === poll._id) &&
@@ -54,14 +58,17 @@ export default function Polls() {
             : `${removedDrafts.length} Umfragen sind nicht mehr offen. Deine ungespeicherten Auswahlen dazu wurden automatisch entfernt.`
           : previous.notice || "" };
       });
+      setLoadError("");
       return response.data;
     } catch (error) {
-      if (current === requestId.current) setLoadError(error.response?.data?.error || "Umfragen konnten nicht geladen werden.");
+      if (current === requestId.current && request.isCurrent()) setLoadError(error.response?.data?.error || "Umfragen konnten nicht geladen werden.");
       return null;
     } finally {
-      if (current === requestId.current) setLoading(false);
+      if (current === requestId.current && request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, [targetId]);
+  }, [targetId, startRequest]);
+  usePageRefresh(fetchPolls, { blocked: finalizing });
 
   useEffect(() => {
     setTitle("Umfragen");
@@ -104,10 +111,7 @@ export default function Polls() {
 
   return <div className="page-shell page-shell--compact polls-page">
     {loading ? <PageLoader compact title="Umfragen werden geladen" /> : <>
-      {loadError && <Card className="polls-feedback polls-feedback--error" role="alert">
-        <p>{loadError}</p>
-        <Button variant="secondary" leadingIcon={<RefreshCw size={18} />} onClick={fetchPolls}>Erneut laden</Button>
-      </Card>}
+      <Feedback message={loadError} onRetry={() => fetchPolls()} />
       {notice && <Card className="polls-notice" variant="muted" role="status">
         <span>{notice}</span>
         <Button iconOnly variant="ghost" aria-label="Hinweis schliessen" onClick={() => setNotice("")}><X size={18} /></Button>
@@ -143,7 +147,6 @@ function PollHistory({ year, status, user, version, targetId }) {
   const [result, setResult] = useState({ polls: [], version: -1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const [lastTarget, setLastTarget] = useState(targetId);
   // Same-page links can target history after the overview has already mounted.
   if (targetId !== lastTarget) {
@@ -151,24 +154,32 @@ function PollHistory({ year, status, user, version, targetId }) {
     if (targetId) setExpanded(true);
   }
 
+  const startRequest = useDataRequest();
+  const loadHistory = useCallback(async ({ signal, keepData = false } = {}) => {
+    const request = startRequest(signal);
+    if (!keepData) setLoading(true);
+    try {
+      const response = await API.get("/polls/player", { params: { view: "history", year }, signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setError("");
+      setResult({ polls: response.data.polls, version });
+      return true;
+    } catch (failure) {
+      if (request.isCurrent()) setError(failure.response?.data?.error || "Verlauf konnte nicht geladen werden.");
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
+    }
+  }, [startRequest, year, version]);
+  usePageRefresh((options) => {
+    if (expanded) return loadHistory({ ...options, keepData: true });
+    setResult((previous) => ({ ...previous, version: -1 }));
+    return true;
+  });
   useEffect(() => {
-    if (!expanded || result.version === version) return undefined;
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    API.get("/polls/player", { params: { view: "history", year }, signal: controller.signal })
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          setResult({ polls: response.data.polls, version });
-          setLoading(false);
-        }
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) setError(failure.response?.data?.error || "Verlauf konnte nicht geladen werden.");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [expanded, year, version, attempt, result.version]);
+    if (expanded && result.version !== version) loadHistory();
+  }, [expanded, result.version, version, loadHistory]);
 
   useEffect(() => {
     if (expanded && !loading && result.polls.some((poll) => String(poll._id) === targetId)) focusPoll(targetId);
@@ -182,12 +193,11 @@ function PollHistory({ year, status, user, version, targetId }) {
       Fixierte Umfragen · {year}{status === "planned" ? " · Geplant" : ""}
     </Button></h2>
     <div id={`poll-history-${year}`} role="region" aria-labelledby={`poll-history-toggle-${year}`} hidden={!expanded}>
-      {loading ? <PageLoader compact title="Verlauf wird geladen" /> : error ?
-        <Card className="polls-feedback polls-feedback--error" role="alert"><p>{error}</p>
-          <Button variant="secondary" leadingIcon={<RefreshCw size={18} />} onClick={() => setAttempt((previous) => previous + 1)}>Erneut laden</Button>
-        </Card> : <div className="polls-history">
+      <Feedback message={error} onRetry={() => loadHistory({ keepData: true })} />
+      {loading && result.version < 0 ? <PageLoader compact title="Verlauf wird geladen" /> :
+        <div className="polls-history">
           {result.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user} readOnly />)}
-          {result.version === version && !result.polls.length && <p className="polls-target-notice">Keine fixierten Umfragen.</p>}
+          {!error && result.version === version && !result.polls.length && <p className="polls-target-notice">Keine fixierten Umfragen.</p>}
         </div>}
     </div>
   </section>;
