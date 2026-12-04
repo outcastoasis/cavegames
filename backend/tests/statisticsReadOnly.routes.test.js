@@ -124,15 +124,26 @@ test("summary-only imported years remain available without being erased", async 
   assert.deepEqual(f.writes, []);
 });
 
-test("missing statistics return empty results or 404 without the old write fallback", async (t) => {
+test("existing profiles without statistics return successful empty results without writes", async (t) => {
   const f = await readOnlyStatisticsFixture(t, { cached: false });
   f.db.evenings = [];
   const before = JSON.stringify(f.db);
   const board = await f.request("/stats/leaderboard?year=2026");
   assert.equal(board.status, 200);
   assert.deepEqual(board.data, []);
-  assert.equal((await f.request(`/stats/user/${ids[0]}?year=2026`)).status, 404);
-  assert.equal((await f.request(`/stats/user/${ids[0]}/all`)).status, 404);
+  for (const userId of ids.slice(0, 2)) {
+    const annual = await f.request(`/stats/user/${userId}?year=2026`);
+    assert.deepEqual(annual, { status: 200, data: null });
+    const multi = await f.request(`/stats/user/${userId}/all`);
+    assert.equal(multi.status, 200);
+    assert.deepEqual(multi.data.years, []);
+    assert.deepEqual(multi.data.byYear, {});
+    assert.equal(multi.data.global.avgPlacement, null);
+  }
+  const unknown = "64b000000000000000000099";
+  assert.equal((await f.request(`/stats/user/${unknown}?year=2026`)).status, 404);
+  assert.equal((await f.request(`/stats/user/${unknown}/all`)).status, 404);
+  assert.equal((await f.request(`/stats/user/${ids[0]}?year=2020`)).status, 404);
   const total = await f.request("/stats/evenings?year=2026");
   assert.equal(total.data.maxPoints, 0);
   assert.equal(total.data.mostParticipants, 0);

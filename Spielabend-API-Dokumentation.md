@@ -315,6 +315,11 @@ als spätere Erweiterung vorgesehen.
 | GET     | `/api/stats/evenings?year=2025`     | Zusammenfassung der gewerteten Abende |
 | GET     | `/api/stats/games?year=2025`        | Spielstatistik          |
 
+Liegt für ein vorhandenes Profil und Spieljahr noch keine Benutzerstatistik vor,
+liefert die Jahresabfrage HTTP 200 mit dem JSON-Wert `null`. Die Abfrage über
+alle Jahre liefert bei leerer Statistik ebenfalls HTTP 200 mit `years: []`
+und `byYear: {}`.
+
 Platzierungen werden für alle Spieler berechnet. Bei gleicher Punktzahl teilen
 sich Spieler den Platz; der nächste Platz berücksichtigt die Zahl der bereits
 platzierten Spieler (`1, 1, 3`). Siege und Teilnahmen lösen keinen Punktegleichstand

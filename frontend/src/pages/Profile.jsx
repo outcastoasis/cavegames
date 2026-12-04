@@ -142,11 +142,7 @@ export default function Profile() {
       } catch (error) {
         if (!request.isCurrent()) return false;
         console.error("Fehler beim Laden der Jahresstatistik:", error);
-        setYearError(
-          error?.response?.status === 404
-            ? "Für dieses Jahr ist noch keine Statistik vorhanden."
-            : "Die Jahresstatistik konnte nicht geladen werden.",
-        );
+        setYearError("Die Jahresstatistik konnte nicht geladen werden.");
         return false;
       } finally {
         if (request.isCurrent()) setLoadingYear(false);
@@ -215,11 +211,7 @@ export default function Profile() {
     } catch (error) {
       if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Gesamtstatistik:", error);
-      setMultiError(
-        error?.response?.status === 404
-          ? "Es ist noch keine Gesamtstatistik vorhanden."
-          : "Die Gesamtstatistik konnte nicht geladen werden.",
-      );
+      setMultiError("Die Gesamtstatistik konnte nicht geladen werden.");
       return false;
     } finally {
       if (request.isCurrent()) setLoadingMulti(false);
@@ -451,13 +443,12 @@ export default function Profile() {
               message={yearError}
               onRetry={() => loadYearStats(selectedYear)}
             />
-          ) : !selectedYear ? (
+          ) : !yearStats ? (
             <Card className="profile-state" variant="muted">
               <CalendarDays size={22} aria-hidden="true" />
-              <p>Noch keine Spieljahre vorhanden.</p>
+              <p>{selectedYear ? "Für dieses Spieljahr hast du noch keine Statistik." : "Noch keine Spieljahre vorhanden."}</p>
             </Card>
           ) : (
-            yearStats && (
               <>
                 <div className="profile-metric-grid profile-metric-grid--primary">
                   <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(yearStats.totalPoints)} />
@@ -581,7 +572,6 @@ export default function Profile() {
                   )}
                 </section>
               </>
-            )
           )}
         </section>
       )}
@@ -593,8 +583,12 @@ export default function Profile() {
             <ProfileStatsSkeleton />
           ) : multiError && !multiStats ? (
             <Feedback message={multiError} onRetry={loadMultiYearStats} />
+          ) : !multiStats?.years.length ? (
+            <Card className="profile-state" variant="muted">
+              <BarChart3 size={22} aria-hidden="true" />
+              <p>Du hast noch keine Statistik über deine Spieljahre.</p>
+            </Card>
           ) : (
-            multiStats && (
               <>
                 <div className="profile-metric-grid profile-metric-grid--global">
                   <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(multiStats.global.totalPoints)} />
@@ -647,7 +641,6 @@ export default function Profile() {
                   </div>
                 </section>
               </>
-            )
           )}
         </section>
       )}

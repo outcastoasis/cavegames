@@ -1,4 +1,5 @@
 // backend/controllers/statsController.js
+const { isObjectIdOrHexString } = require("mongoose");
 const Evening = require("../models/Evening");
 const User = require("../models/User");
 const Year = require("../models/Year");
@@ -8,6 +9,13 @@ const { readStatistics } = require("../services/readStatisticsService");
 const { rankByPoints, averagePlacement } = require("../utils/ranking");
 const { getYearStatus, YEAR_STATUSES } = require("../utils/yearLifecycle");
 const { scopedFilter } = require("../utils/testMode");
+
+async function hasStatsProfile(req) {
+  const { userId } = req.params;
+  if (String(req.user._id) === userId) return true;
+  if (!isObjectIdOrHexString(userId)) return false;
+  return Boolean(await User.findOne(scopedFilter(req, { _id: userId })).select("_id"));
+}
 
 /**
  * 🔢 Leaderboard für ein Jahr
@@ -66,7 +74,11 @@ exports.getUserStats = async (req, res) => {
       Year.findOne(scopedFilter(req, { year })),
     ]);
     const stat = stats.find((entry) => String(entry.userId) === userId);
-    if (!stat) return res.status(404).json({ error: "Keine Statistik gefunden" });
+    if (!stat) {
+      if (!yearDoc) return res.status(404).json({ error: "Spieljahr nicht gefunden" });
+      if (!(await hasStatsProfile(req))) return res.status(404).json({ error: "Benutzer nicht gefunden" });
+      return res.json(null);
+    }
 
     const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
     res.json({ ...stat, yearStatus, isFinal: yearStatus === YEAR_STATUSES.CLOSED });
@@ -187,8 +199,8 @@ exports.getUserStatsAllYears = async (req, res) => {
     const stats = (await readStatistics({ isTestData: req.isTestMode }))
       .filter((entry) => String(entry.userId) === userId);
 
-    if (!stats.length) {
-      return res.status(404).json({ error: "Keine Statistiken vorhanden" });
+    if (!stats.length && !(await hasStatsProfile(req))) {
+      return res.status(404).json({ error: "Benutzer nicht gefunden" });
     }
 
     // Liste aller Jahre

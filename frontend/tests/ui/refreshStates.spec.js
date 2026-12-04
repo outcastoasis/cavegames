@@ -61,7 +61,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === "/backups/status") return json({ enabled: false, mode: "ready" });
     if (path === "/photo-cleanup") return json({ pending: 0, recent: [] });
     if (path === "/notifications/preferences") return json({ pollAssignment: true });
-    if (path === `/stats/user/${user._id}`) return json(stats(capturedPoints));
+    if (path === `/stats/user/${user._id}`) return json(capturedPoints === null ? null : stats(capturedPoints));
     if (path === `/stats/user/${user._id}/all`) return json({ global: {}, years: [], byYear: {} });
     if (path === "/stats/leaderboard") return json([]);
     if (path === "/stats/evenings") return json({ isFinal: true, totalEvenings: 1 });
@@ -512,6 +512,36 @@ test("detail connection errors remain distinct from a missing evening", async ({
   state.fail = "";
   await page.getByRole("button", { name: "Erneut laden" }).click();
   await expect(page.getByText("Spielkeller")).toBeVisible();
+});
+
+test("profiles without statistics show neutral states and recover from a real read failure", async ({ page }) => {
+  const state = await mockApp(page);
+  state.points = null;
+  await page.goto("/profil");
+  const emptyYear = page.getByText("Für dieses Spieljahr hast du noch keine Statistik.");
+  await expect(emptyYear).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Erneut laden" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Alle Jahre", exact: true }).click();
+  await expect(page.getByText("Du hast noch keine Statistik über deine Spieljahre.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "Jahresstatistik" }).click();
+  state.fail = `/stats/user/${user._id}?year=2026`;
+  await refresh(page);
+  await expect(page.getByRole("alert")).toContainText("Die Jahresstatistik konnte nicht geladen werden.");
+  state.fail = "";
+  await page.getByRole("button", { name: "Erneut laden" }).click();
+  await expect(emptyYear).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  state.points = 0;
+  await refresh(page);
+  await expect(page.locator(".profile-metric-grid--primary")).toBeVisible();
+  await expect(emptyYear).toHaveCount(0);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  state.points = null;
+  await refresh(page);
+  await expect(emptyYear).toBeVisible();
+  await expect(page.locator(".profile-metric-grid--primary")).toHaveCount(0);
 });
 
 test("refresh keeps profile metrics visible until the response is committed", async ({ page }) => {
