@@ -1,284 +1,204 @@
-import { useEffect, useState } from "react";
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
+import { ChevronDown, History, LockKeyhole, RefreshCw, Vote, X } from "lucide-react";
 import API from "../services/api";
-import { useAuth } from "../context/AuthContext";
-import { useOutletContext } from "react-router-dom";
-import { CalendarDays, CheckCircle2, Lock } from "lucide-react";
+import { getPendingChanges } from "../services/pendingChanges";
+import { useAuth } from "../context/authState";
+import PollCard from "../components/polls/PollCard";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import PageLoader from "../components/ui/PageLoader";
+import { formatSwissDate, formatSwissTime } from "../utils/swissDateTime";
 import "../styles/pages/Polls.css";
-import Toast from "../components/ui/Toast";
-import {
-  formatSwissDate,
-  formatSwissDateTime,
-} from "../utils/swissDateTime";
+
+const focusPoll = (id) => {
+  const card = document.getElementById(`poll-${id}`);
+  if (!card) return;
+  card.scrollIntoView({ block: "start" });
+  card.focus({ preventScroll: true });
+};
 
 export default function Polls() {
   const { user } = useAuth();
   const { setTitle } = useOutletContext();
-  const [polls, setPolls] = useState([]);
-  const [selectedDates, setSelectedDates] = useState([]);
+  const [searchParams] = useSearchParams();
+  const targetId = searchParams.get("poll") || "";
+  const [data, setData] = useState({ polls: [], historyYears: [], targetHistoryYear: null });
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [pendingFinalize, setPendingFinalize] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
+  const notice = data.notice || "";
+  const setNotice = (message) => setData((previous) => ({ ...previous, notice: message }));
+  const [historyVersions, setHistoryVersions] = useState({});
+  const requestId = useRef(0);
+  const finalizingRef = useRef(false);
+  const startRequest = useDataRequest();
+
+  const fetchPolls = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
+    const current = ++requestId.current;
+    try {
+      const response = await API.get("/polls/player", { params: targetId ? { poll: targetId } : {}, signal: request.signal });
+      if (current !== requestId.current || !request.isCurrent()) return null;
+      setData((previous) => {
+        const removedDrafts = previous.polls.filter((poll) =>
+          !response.data.polls.some((entry) => entry._id === poll._id) &&
+          getPendingChanges(`poll:${poll._id}`)?.dirty);
+        // A successful overview is authoritative: an unavailable poll can no
+        // longer accept this draft. Unmount it and clear its navigation guard.
+        // Subsequent refreshes cannot repeat the notice for the removed card.
+        return { ...response.data, notice: removedDrafts.length
+          ? removedDrafts.length === 1
+            ? "Eine Umfrage ist nicht mehr offen. Deine ungespeicherte Auswahl dazu wurde automatisch entfernt."
+            : `${removedDrafts.length} Umfragen sind nicht mehr offen. Deine ungespeicherten Auswahlen dazu wurden automatisch entfernt.`
+          : previous.notice || "" };
+      });
+      setLoadError("");
+      return response.data;
+    } catch (error) {
+      if (current === requestId.current && request.isCurrent()) setLoadError(error.response?.data?.error || "Umfragen konnten nicht geladen werden.");
+      return null;
+    } finally {
+      if (current === requestId.current && request.isCurrent()) setLoading(false);
+      request.finish();
+    }
+  }, [targetId, startRequest]);
+  usePageRefresh(fetchPolls, { blocked: finalizing });
 
   useEffect(() => {
     setTitle("Umfragen");
     fetchPolls();
-  }, []);
+    return () => { requestId.current += 1; };
+  }, [fetchPolls, setTitle]);
 
-  const fetchPolls = async () => {
-    try {
-      const res = await API.get("/polls");
-      setPolls(res.data);
-    } catch (err) {
-      console.error("Fehler beim Laden der Umfragen:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const targetedOpenPoll = data.polls.some((poll) => String(poll._id) === targetId);
+  useEffect(() => {
+    if (!loading && targetedOpenPoll) focusPoll(targetId);
+  }, [loading, targetId, targetedOpenPoll]);
 
-  const handleToggle = (date) => {
-    setSelectedDates((prev) =>
-      prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date],
-    );
-  };
-
-  const handleVote = async (pollId) => {
-    if (selectedDates.length === 0) return;
-    setSubmitting(true);
-    try {
-      await API.patch(`/polls/${pollId}/vote`, { optionDates: selectedDates });
-      await fetchPolls();
-      showToast("Deine Stimme wurde gespeichert.");
-      setSelectedDates([]);
-    } catch (err) {
-      showToast(
-        "Fehler beim Abstimmen: " + (err.response?.data?.error || err.message),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleFinalize = async (pollId, date) => {
-    if (
-      !confirm(
-        "Termin wirklich fixieren? Danach ist keine Abstimmung mehr möglich.",
-      )
-    )
-      return;
-
+  const finalize = async () => {
+    if (!pendingFinalize || finalizingRef.current) return;
+    finalizingRef.current = true;
     setFinalizing(true);
+    const { poll, date } = pendingFinalize;
     try {
-      await API.patch(`/polls/${pollId}/finalize`, { finalizedDate: date });
+      await API.patch(`/polls/${poll._id}/finalize`, { finalizedDate: date });
+      setData((previous) => ({
+        ...previous,
+        polls: previous.polls.filter((entry) => entry._id !== poll._id),
+        historyYears: previous.historyYears.some((entry) => entry.year === poll.eveningId.spieljahr)
+          ? previous.historyYears : [...previous.historyYears, { year: poll.eveningId.spieljahr, status: poll.yearStatus }],
+      }));
+      setHistoryVersions((previous) => ({
+        ...previous, [poll.eveningId.spieljahr]: (previous[poll.eveningId.spieljahr] || 0) + 1,
+      }));
+      setNotice(`Spieljahr ${poll.eveningId.spieljahr}: Termin fixiert.${pendingFinalize.dirty ? " Deine ungespeicherte Auswahl wurde automatisch entfernt." : ""}`);
       await fetchPolls();
-      showToast("Termin erfolgreich fixiert.");
-    } catch (err) {
-      showToast(
-        "Fehler beim Finalisieren: " +
-          (err.response?.data?.error || err.message),
-      );
+    } catch (error) {
+      setNotice(error.response?.data?.error || "Termin konnte nicht fixiert werden.");
+      if ([404, 409].includes(error.response?.status)) await fetchPolls();
     } finally {
       setFinalizing(false);
+      finalizingRef.current = false;
+      setPendingFinalize(null);
     }
   };
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(""), 2500);
-  };
-
-  // Hilfsfunktion: voter Namen aus opt.votes (populated) extrahieren
-  const getVoterNames = (opt) => {
-    const raw = opt?.votes || [];
-    const names = raw
-      .map((v) => (typeof v === "string" ? v : v?.displayName))
-      .filter(Boolean);
-    // Duplikate entfernen (safety)
-    return Array.from(new Set(names));
-  };
-
-  const sortByDateAsc = (a, b) => new Date(a.date) - new Date(b.date);
-
-  const formatPollDate = (dateValue) =>
-    formatSwissDateTime(dateValue, {
-      weekday: "short",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-  const formatFinalizedDate = (dateValue) =>
-    formatSwissDate(dateValue, {
-      weekday: "long",
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    });
-
-  if (loading) return <p className="text-center">Lade Umfragen...</p>;
-
-  const activePoll = polls.find((p) => !p.finalizedOption);
-  const pastPolls = polls
-    .filter((p) => p.finalizedOption)
-    .sort((a, b) => new Date(b.finalizedOption) - new Date(a.finalizedOption));
-
-  return (
-    <div className="polls-page">
-      {/* === Aktive Umfrage === */}
-      {activePoll ? (
-        <div className="poll-card poll-active">
-          <h3>Wann soll der nächste Abend stattfinden?</h3>
-
-          <div className="poll-options">
-            {(() => {
-              // ✅ Progress-Bar Normalisierung: max Stimmen im Poll = 100%
-              const maxVotesInPoll = Math.max(
-                0,
-                ...(activePoll.options?.map((o) => o.votes?.length || 0) || []),
-              );
-
-              return [...(activePoll.options || [])].sort(sortByDateAsc).map((opt, idx) => {
-                const iso = new Date(opt.date).toISOString();
-                const isSelected = selectedDates.includes(iso);
-
-                const votesCount = opt.votes?.length || 0;
-                const voterNames = getVoterNames(opt);
-                const percentage = maxVotesInPoll
-                  ? Math.round((votesCount / maxVotesInPoll) * 100)
-                  : 0;
-
-                return (
-                  <div
-                    key={idx}
-                    className={`poll-option ${isSelected ? "selected" : ""}`}
-                    onClick={() => handleToggle(iso)}
-                  >
-                    <div className="option-date">
-                      <CalendarDays size={16} />
-                      {formatPollDate(opt.date)}
-                    </div>
-
-                    <div className="option-progress">
-                      <div
-                        className="progress-bar"
-                        style={{ width: `${percentage}%` }}
-                      ></div>
-                    </div>
-
-                    <div className="option-votes">
-                      {votesCount} Stimme{votesCount !== 1 && "n"}
-                      {/* ✅ Namen anzeigen */}
-                      {voterNames.length > 0 && (
-                        <div className="option-voters">
-                          <span>{voterNames.join(", ")}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Nur Spielleiter darf fixieren */}
-                    {user?._id === activePoll.eveningId?.spielleiterId && (
-                      <button
-                        className="button accent finalize-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleFinalize(activePoll._id, opt.date);
-                        }}
-                        disabled={finalizing}
-                      >
-                        <Lock size={14} />
-                        Termin fixieren
-                      </button>
-                    )}
-                  </div>
-                );
-              });
-            })()}
-          </div>
-
-          {user && (
-            <button
-              className="button primary vote-btn"
-              onClick={() => handleVote(activePoll._id)}
-              disabled={submitting || selectedDates.length === 0}
-            >
-              {submitting ? "Speichern..." : "Abstimmen"}
-            </button>
-          )}
+  return <div className="page-shell page-shell--compact polls-page">
+    {loading ? <PageLoader compact title="Umfragen werden geladen" /> : <>
+      <Feedback message={loadError} onRetry={() => fetchPolls()} />
+      {notice && <Card className="polls-notice" variant="muted" role="status">
+        <span>{notice}</span>
+        <Button iconOnly variant="ghost" aria-label="Hinweis schliessen" onClick={() => setNotice("")}><X size={18} /></Button>
+      </Card>}
+      {!loadError && targetId && !targetedOpenPoll && !data.targetHistoryYear &&
+        <p className="polls-target-notice" role="status">Diese Umfrage ist nicht mehr verfügbar.</p>}
+      <section className="polls-section" aria-labelledby="open-polls-title">
+        <div className="polls-section-heading"><h2 id="open-polls-title">Offene Umfragen</h2><span>{data.polls.length}</span></div>
+        <div className="polls-list">
+          {data.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user}
+            busy={pendingFinalize?.poll._id === poll._id} onRefresh={fetchPolls} onFinalize={setPendingFinalize} />)}
+          {!data.polls.length && !loadError && <Card className="polls-empty-state" variant="muted">
+            <span className="polls-empty-state__icon" aria-hidden="true"><Vote size={23} /></span>
+            <h3>Keine offenen Umfragen</h3>
+          </Card>}
         </div>
-      ) : (
-        <div className="no-poll">
-          <p>Aktuell ist keine aktive Umfrage vorhanden.</p>
-        </div>
-      )}
+      </section>
+      {data.historyYears.map(({ year, status }) => <PollHistory key={year} year={year} status={status} user={user}
+        version={historyVersions[year] || 0} targetId={data.targetHistoryYear === year ? targetId : ""} />)}
+    </>}
+    <ConfirmDialog open={Boolean(pendingFinalize)} busy={finalizing} busyLabel="Wird fixiert…"
+      title={`Termin fixieren${pendingFinalize ? ` · ${pendingFinalize.poll.eveningId.spieljahr}` : ""}?`}
+      confirmLabel="Termin fixieren" icon={<LockKeyhole size={24} />}
+      onCancel={() => setPendingFinalize(null)} onConfirm={finalize}>
+      {pendingFinalize && <p>{formatSwissDate(pendingFinalize.date, { day: "2-digit", month: "long", year: "numeric" })}, {formatSwissTime(pendingFinalize.date)} Uhr</p>}
+      <p>Danach ist keine weitere Abstimmung möglich.</p>
+    </ConfirmDialog>
+  </div>;
+}
 
-      {/* === Vergangene / fixierte Umfragen === */}
-      {pastPolls.length > 0 && (
-        <div className="past-polls">
-          <h3>Abgeschlossene Umfragen</h3>
+function PollHistory({ year, status, user, version, targetId }) {
+  const [expanded, setExpanded] = useState(Boolean(targetId));
+  const [result, setResult] = useState({ polls: [], version: -1 });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [lastTarget, setLastTarget] = useState(targetId);
+  // Same-page links can target history after the overview has already mounted.
+  if (targetId !== lastTarget) {
+    setLastTarget(targetId);
+    if (targetId) setExpanded(true);
+  }
 
-          {pastPolls.map((poll) => (
-            <div className="poll-card poll-finalized" key={poll._id}>
-              <h4>
-                Fixierter Termin:
-                <br />
-                <span className="finalized-date">
-                  {formatFinalizedDate(poll.finalizedOption)}
-                </span>
-              </h4>
+  const startRequest = useDataRequest();
+  const loadHistory = useCallback(async ({ signal, keepData = false } = {}) => {
+    const request = startRequest(signal);
+    if (!keepData) setLoading(true);
+    try {
+      const response = await API.get("/polls/player", { params: { view: "history", year }, signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setError("");
+      setResult({ polls: response.data.polls, version });
+      return true;
+    } catch (failure) {
+      if (request.isCurrent()) setError(failure.response?.data?.error || "Verlauf konnte nicht geladen werden.");
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
+    }
+  }, [startRequest, year, version]);
+  usePageRefresh((options) => {
+    if (expanded) return loadHistory({ ...options, keepData: true });
+    setResult((previous) => ({ ...previous, version: -1 }));
+    return true;
+  });
+  useEffect(() => {
+    if (expanded && result.version !== version) loadHistory();
+  }, [expanded, result.version, version, loadHistory]);
 
-              <div className="poll-options">
-                {[...(poll.options || [])].sort(sortByDateAsc).map((opt, idx) => {
-                  const iso = new Date(opt.date).toISOString();
-                  const isFinal =
-                    new Date(opt.date).toISOString() ===
-                    new Date(poll.finalizedOption).toISOString();
+  useEffect(() => {
+    if (expanded && !loading && result.polls.some((poll) => String(poll._id) === targetId)) focusPoll(targetId);
+  }, [expanded, loading, result.polls, targetId]);
 
-                  const votesCount = opt.votes?.length || 0;
-                  const voterNames = getVoterNames(opt);
-
-                  return (
-                    <div
-                      key={idx}
-                      className={`poll-option finalized ${
-                        isFinal ? "chosen" : ""
-                      }`}
-                    >
-                      <div className="option-date">
-                        <CalendarDays size={16} />
-                        {formatPollDate(opt.date)}
-                      </div>
-
-                      <div className="option-votes">
-                        {isFinal ? (
-                          <>
-                            Gewählt mit {votesCount} Stimme
-                            {votesCount !== 1 && "n"} <CheckCircle2 size={14} />
-                          </>
-                        ) : (
-                          `${votesCount} Stimmen`
-                        )}
-
-                        {/* ✅ Namen anzeigen */}
-                        {voterNames.length > 0 && (
-                          <div className="option-voters">
-                            <span>{voterNames.join(", ")}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+  return <section className="polls-section polls-section--history">
+    <h2 className="polls-history-heading"><Button id={`poll-history-toggle-${year}`} variant="secondary" fullWidth
+      className="polls-history-toggle" aria-expanded={expanded} aria-controls={`poll-history-${year}`}
+      leadingIcon={<History size={20} />} trailingIcon={<ChevronDown size={20} />}
+      onClick={() => setExpanded((previous) => !previous)}>
+      Fixierte Umfragen · {year}{status === "planned" ? " · Geplant" : ""}
+    </Button></h2>
+    <div id={`poll-history-${year}`} role="region" aria-labelledby={`poll-history-toggle-${year}`} hidden={!expanded}>
+      <Feedback message={error} onRetry={() => loadHistory({ keepData: true })} />
+      {loading && result.version < 0 ? <PageLoader compact title="Verlauf wird geladen" /> :
+        <div className="polls-history">
+          {result.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user} readOnly />)}
+          {!error && result.version === version && !result.polls.length && <p className="polls-target-notice">Keine fixierten Umfragen.</p>}
+        </div>}
     </div>
-  );
+  </section>;
 }

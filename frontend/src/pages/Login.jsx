@@ -1,24 +1,26 @@
 // frontend/src/pages/Login.jsx
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/authState";
 import "../styles/pages/Login.css";
 import logo from "../assets/images/icon-512.png";
 import { LogIn, User, Lock } from "lucide-react";
-import { Link } from "react-router-dom";
 import Spinner from "../components/ui/Spinner";
+import Toast from "../components/ui/Toast";
 
 export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [restored, setRestored] = useState(() => sessionStorage.getItem("cavegames:restored") === "true");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [backendWaiting, setBackendWaiting] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(null);
 
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     let active = true;
@@ -82,6 +84,7 @@ export default function Login() {
         `${import.meta.env.VITE_API_BASE_URL}/auth/login`,
         {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password }),
           signal: controller.signal,
@@ -94,7 +97,13 @@ export default function Login() {
 
       setBackendAvailable(true);
       login(data.user, data.token);
-      navigate("/");
+      const returnTarget = location.state?.from;
+      navigate(
+        typeof returnTarget === "string" && returnTarget.startsWith("/")
+          ? returnTarget
+          : "/",
+        { replace: true },
+      );
     } catch (err) {
       if (err.name === "AbortError") {
         setError(
@@ -117,6 +126,7 @@ export default function Login() {
 
   return (
     <div className="login-wrapper">
+      {restored && <Toast message="Backup wiederhergestellt. Bitte erneut anmelden." onClose={() => { sessionStorage.removeItem("cavegames:restored"); setRestored(false); }} />}
       <div className="login-header">
         <img src={logo} alt="Logo" />
       </div>
@@ -169,12 +179,6 @@ export default function Login() {
             </div>
           )}
           {error && <p className="login-error">{error}</p>}
-          <p className="text-small">
-            Noch keinen Account? <br />
-            <Link to="/register" className="register-link">
-              Jetzt registrieren
-            </Link>
-          </p>
         </form>
       </div>
     </div>

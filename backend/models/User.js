@@ -20,6 +20,13 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // Assigned only on an explicitly confirmed restore. No default/migration.
+    authEpoch: String,
     role: {
       type: String,
       enum: ["admin", "spieler"],

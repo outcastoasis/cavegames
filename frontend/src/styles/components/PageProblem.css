@@ -1,0 +1,24 @@
+.page-problem {
+  display: grid;
+  place-items: center;
+  min-height: min(65dvh, 30rem);
+  padding-block: var(--space-8);
+}
+.page-problem--standalone {
+  min-height: 100dvh;
+  padding-top: max(var(--space-6), var(--safe-area-top));
+  padding-bottom: max(var(--space-6), var(--safe-area-bottom));
+}
+.page-problem__card { width: 100%; max-width: 32rem; text-align: center; }
+.page-problem__icon {
+  display: grid; place-items: center; width: 3.5rem; height: 3.5rem;
+  margin: 0 auto var(--space-3); border-radius: var(--radius-full);
+  background: var(--color-primary-soft); color: var(--color-primary);
+}
+.page-problem__code { color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.page-problem h1 { margin: var(--space-2) 0; font-size: var(--font-size-xl); line-height: var(--line-height-heading); }
+/* The heading receives focus for announcements, but is not an input control. */
+.page-problem h1:focus { outline: none; }
+.page-problem p { color: var(--color-text-secondary); margin: 0 0 var(--space-6); }
+.page-problem__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; }
+@media (max-width: 400px) { .page-problem__actions > button { width: 100%; } }

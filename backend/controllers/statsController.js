@@ -1,9 +1,12 @@
 // backend/controllers/statsController.js
 const Evening = require("../models/Evening");
 const User = require("../models/User");
+const Year = require("../models/Year");
 const Game = require("../models/Game");
-const UserStat = require("../models/UserStat");
-const { rebuildUserStatsForYear } = require("../utils/stats");
+const { calculateRecordedEveningStats } = require("../utils/stats");
+const { readStatistics } = require("../services/readStatisticsService");
+const { rankByPoints, averagePlacement } = require("../utils/ranking");
+const { getYearStatus, YEAR_STATUSES } = require("../utils/yearLifecycle");
 const { scopedFilter } = require("../utils/testMode");
 
 /**
@@ -15,22 +18,17 @@ exports.getLeaderboard = async (req, res) => {
     const year = parseInt(req.query.year);
     if (!year) return res.status(400).json({ error: "Year erforderlich" });
 
-    let stats = await UserStat.find(scopedFilter(req, { spieljahr: year }))
-      .populate("userId", "displayName")
-      .sort({ totalPoints: -1 });
-
-    // Falls noch keine Stats existieren → neu aufbauen
-    if (!stats.length) {
-      await rebuildUserStatsForYear(year, { isTestData: req.isTestMode });
-      stats = await UserStat.find(scopedFilter(req, { spieljahr: year }))
-        .populate("userId", "displayName")
-        .sort({ totalPoints: -1 });
-    }
-
-    const result = stats.map((s, index) => ({
-      rank: index + 1,
-      userId: s.userId._id,
-      name: s.userId.displayName,
+    const [stats, yearDoc] = await Promise.all([
+      readStatistics({ year, isTestData: req.isTestMode }),
+      Year.findOne(scopedFilter(req, { year })),
+    ]);
+    const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
+    const users = await User.find({ _id: { $in: stats.map((stat) => stat.userId) } })
+      .select("displayName");
+    const names = new Map(users.map((user) => [String(user._id), user.displayName]));
+    const result = rankByPoints(stats.map((s) => ({
+      userId: s.userId,
+      name: names.get(String(s.userId)) || "Gelöschter Spieler",
       totalPoints: s.totalPoints,
       totalWins: s.totalWins,
       eveningsAttended: s.eveningsAttended,
@@ -39,6 +37,11 @@ exports.getLeaderboard = async (req, res) => {
         s.totalWins && s.eveningsAttended
           ? Math.round((s.totalWins / s.eveningsAttended) * 100)
           : 0,
+    })), "totalPoints").map((entry) => ({
+      ...entry,
+      yearStatus,
+      isLeading: entry.rank === 1,
+      isYearWinner: yearStatus === YEAR_STATUSES.CLOSED && entry.rank === 1,
     }));
 
     res.json(result);
@@ -58,17 +61,15 @@ exports.getUserStats = async (req, res) => {
     const year = parseInt(req.query.year);
     if (!year) return res.status(400).json({ error: "Jahr erforderlich" });
 
-    let stat = await UserStat.findOne(scopedFilter(req, { userId, spieljahr: year }));
+    const [stats, yearDoc] = await Promise.all([
+      readStatistics({ year, isTestData: req.isTestMode }),
+      Year.findOne(scopedFilter(req, { year })),
+    ]);
+    const stat = stats.find((entry) => String(entry.userId) === userId);
+    if (!stat) return res.status(404).json({ error: "Keine Statistik gefunden" });
 
-    // Falls noch nichts existiert → Stats für Jahr aufbauen und erneut versuchen
-    if (!stat) {
-      await rebuildUserStatsForYear(year, { isTestData: req.isTestMode });
-      stat = await UserStat.findOne(scopedFilter(req, { userId, spieljahr: year }));
-      if (!stat)
-        return res.status(404).json({ error: "Keine Statistik gefunden" });
-    }
-
-    res.json(stat);
+    const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
+    res.json({ ...stat, yearStatus, isFinal: yearStatus === YEAR_STATUSES.CLOSED });
   } catch (err) {
     console.error("❌ Fehler in getUserStats:", err.message);
     res.status(500).json({ error: "Fehler beim Abrufen der Statistik" });
@@ -84,22 +85,28 @@ exports.getEveningStats = async (req, res) => {
     const year = parseInt(req.query.year);
     if (!year) return res.status(400).json({ error: "Jahr erforderlich" });
 
-    const evenings = await Evening.find(scopedFilter(req, {
-      spieljahr: year,
-      status: "gesperrt",
-    }));
+    const [evenings, yearDoc] = await Promise.all([
+      Evening.find(scopedFilter(req, {
+        spieljahr: year,
+        status: { $in: ["abgeschlossen", "gesperrt"] },
+      })),
+      Year.findOne(scopedFilter(req, { year })),
+    ]);
+    const calculated = evenings.map(calculateRecordedEveningStats);
+    const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
 
     const totalEvenings = evenings.length;
     const totalParticipants = evenings.reduce(
       (sum, e) => sum + (e.participantIds?.length || 0),
       0
     );
-    const totalPoints = evenings.reduce(
+    const totalPoints = calculated.reduce(
       (sum, e) => sum + (e.totalPoints || 0),
       0
     );
-    const maxPoints = Math.max(...evenings.map((e) => e.maxPoints || 0));
+    const maxPoints = Math.max(0, ...calculated.map((e) => e.maxPoints || 0));
     const mostParticipants = Math.max(
+      0,
       ...evenings.map((e) => e.participantIds?.length || 0)
     );
 
@@ -110,6 +117,8 @@ exports.getEveningStats = async (req, res) => {
     });
 
     res.json({
+      yearStatus,
+      isFinal: yearStatus === YEAR_STATUSES.CLOSED,
       totalEvenings,
       avgParticipants: totalEvenings
         ? Math.round(totalParticipants / totalEvenings)
@@ -136,7 +145,9 @@ exports.getGameStats = async (req, res) => {
     const evenings = await Evening.find(
       scopedFilter(
         req,
-        year ? { spieljahr: year, status: "gesperrt" } : { status: "gesperrt" }
+        year
+          ? { spieljahr: year, status: { $in: ["abgeschlossen", "gesperrt"] } }
+          : { status: { $in: ["abgeschlossen", "gesperrt"] } }
       )
     );
 
@@ -151,11 +162,12 @@ exports.getGameStats = async (req, res) => {
     const gameIds = Object.keys(gameCountMap);
     const gameDocs = await Game.find({ _id: { $in: gameIds } });
 
-    const stats = gameDocs.map((g) => ({
-      gameId: g._id,
-      name: g.name,
-      category: g.category,
-      timesPlayed: gameCountMap[g._id.toString()] || 0,
+    const gamesById = new Map(gameDocs.map((game) => [String(game._id), game]));
+    const stats = gameIds.map((gameId) => ({
+      gameId,
+      name: gamesById.get(gameId)?.name || "Gelöschtes Spiel",
+      category: gamesById.get(gameId)?.category,
+      timesPlayed: gameCountMap[gameId],
     }));
 
     stats.sort((a, b) => b.timesPlayed - a.timesPlayed);
@@ -172,7 +184,8 @@ exports.getUserStatsAllYears = async (req, res) => {
     const { userId } = req.params;
 
     // Alle Statistiken dieses Users laden
-    const stats = await UserStat.find(scopedFilter(req, { userId })).sort({ spieljahr: 1 });
+    const stats = (await readStatistics({ isTestData: req.isTestMode }))
+      .filter((entry) => String(entry.userId) === userId);
 
     if (!stats.length) {
       return res.status(404).json({ error: "Keine Statistiken vorhanden" });
@@ -202,14 +215,7 @@ exports.getUserStatsAllYears = async (req, res) => {
       ? Math.round((totalWins / totalEvenings) * 100)
       : 0;
 
-    // Durchschnitt über alle Jahrgänge
-    const avgPlacement = (() => {
-      const list = stats
-        .map((x) => x.averagePlacement)
-        .filter((x) => x != null);
-      if (!list.length) return null;
-      return Math.round(list.reduce((s, x) => s + x, 0) / list.length);
-    })();
+    const avgPlacement = averagePlacement(stats);
 
     // Jahr für Jahr
     const byYear = {};

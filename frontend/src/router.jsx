@@ -1,11 +1,12 @@
 // frontend/src/router.jsx
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route } from "react-router-dom";
+import PendingChangesGuard from "./components/PendingChangesGuard";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
-import Register from "./pages/Register";
 import ProtectedRoute from "./components/ProtectedRoute";
 import DashboardLayout from "./layouts/DashboardLayout";
 import AdminUsers from "./pages/AdminUsers";
+import AdminBackups from "./pages/AdminBackups";
 import AdminYears from "./pages/AdminYears";
 import AdminGames from "./pages/AdminGames";
 import AdminPolls from "./pages/AdminPolls";
@@ -15,15 +16,15 @@ import Abende from "./pages/Abende";
 import AbendDetail from "./pages/AbendDetail";
 import Polls from "./pages/Polls";
 import Profile from "./pages/Profile";
+import Settings from "./pages/Settings";
 import Historie from "./pages/Historie";
+import NotFound from "./pages/NotFound";
+import RouteError from "./pages/RouteError";
 
-export default function AppRouter() {
-  return (
-    <BrowserRouter>
-      <Routes>
+const router = createBrowserRouter(createRoutesFromElements(
+      <Route element={<PendingChangesGuard />} errorElement={<RouteError standalone />}>
         {/* Öffentliche Seiten */}
         <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
 
         {/* Geschützte Seiten mit Layout */}
         <Route
@@ -34,10 +35,12 @@ export default function AppRouter() {
             </ProtectedRoute>
           }
         >
+          <Route errorElement={<RouteError />}>
           {/* Standardseite */}
           <Route index element={<Home />} />
           {/* Admin-Unterseiten */}
           <Route path="admin/users" element={<AdminUsers />} />
+          <Route path="admin/backups" element={<AdminBackups />} />
           <Route path="admin/games" element={<AdminGames />} />
           <Route path="admin/polls" element={<AdminPolls />} />
           <Route path="admin/test-mode" element={<AdminTestMode />} />
@@ -47,9 +50,14 @@ export default function AppRouter() {
           <Route path="abende/:id" element={<AbendDetail />} />
           <Route path="umfragen" element={<Polls />} />
           <Route path="/profil" element={<Profile />} />
+          <Route path="/einstellungen" element={<Settings />} />
           <Route path="/historie" element={<Historie />} />
+          <Route path="*" element={<NotFound />} handle={{ notFound: true }} />
+          </Route>
         </Route>
-      </Routes>
-    </BrowserRouter>
-  );
+      </Route>
+));
+
+export default function AppRouter() {
+  return <RouterProvider router={router} />;
 }

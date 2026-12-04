@@ -1,13 +1,33 @@
 // frontend/src/components/ui/Toast.jsx
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import "../../styles/components/Toast.css";
 
-export default function Toast({ message, onClose }) {
+export default function Toast({ message, onClose, duration = 0 }) {
+  const onCloseRef = useRef(onClose);
+
   useEffect(() => {
-    const timer = setTimeout(onClose, 2500);
-    return () => clearTimeout(timer);
+    onCloseRef.current = onClose;
   }, [onClose]);
 
-  return <div className="toast">{message}</div>;
+  useEffect(() => {
+    if (!duration) return undefined;
+    const timer = setTimeout(() => onCloseRef.current?.(), duration);
+    return () => clearTimeout(timer);
+  }, [message, duration]);
+
+  return createPortal(
+    <div
+      className="toast"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <span>{message}</span>
+      {onClose && <button type="button" className="toast-close" aria-label="Meldung schliessen" onClick={onClose}><X size={18} /></button>}
+    </div>,
+    document.body,
+  );
 }

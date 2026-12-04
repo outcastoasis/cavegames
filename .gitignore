@@ -24,11 +24,15 @@ backend/dist/
 out/
 .vite/
 coverage/
+test-results/
+playwright-report/
+cavegames*.json.gz
 *.tsbuildinfo
 
 # Local env files
 .env
-.env.*       # z.B. .env.production, .env.local
+# z.B. .env.production, .env.local, .env.old
+.env.*
 *.local
 
 # OS / Editor files
@@ -44,6 +48,5 @@ Thumbs.db
 *.sw?
 
 # Lockfiles (optional je nach Tool)
-package-lock.json
 yarn.lock
 pnpm-lock.yaml

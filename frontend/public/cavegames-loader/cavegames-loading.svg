@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 400" fill="none" role="img" aria-labelledby="title">
+<title id="title">Cavegames Ladeanimation</title><style>
+  [data-part="mug"] {transform-origin:142px 333px;animation:cheers 1.6s ease-in-out infinite}
+  [data-part="meeple"] {animation:hop 1.6s ease-in-out .38s infinite}
+  [data-part="pawn"] {animation:hop 1.6s ease-in-out .76s infinite}
+  [data-part="board"] {transform-origin:414px 244px;animation:spin 1.6s linear infinite}
+  [data-part="sun"] {transform-origin:256px 344px;animation:breathe 1.6s ease-in-out infinite}
+  [data-part="bubbles"] {opacity:1}
+  [data-bubble] {animation:bubble 1.6s linear infinite}
+  [data-bubble="1"] {animation-delay:-.533s}
+  [data-bubble="2"] {animation-delay:-1.067s}
+  @keyframes spin {to{transform:rotate(360deg)}}
+  @keyframes hop {0%,50%,100%{transform:translateY(0)}25%{transform:translateY(-17px)}}
+  @keyframes cheers {0%,50%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-17px) rotate(4deg)}75%{transform:rotate(-4deg)}}
+  @keyframes breathe {25%{transform:scale(1.025)}75%{transform:scale(.975)}}
+  @keyframes bubble {0%{opacity:0;transform:translateY(0)}50%{opacity:1}100%{opacity:0;transform:translateY(-34px)}}
+  @media (prefers-reduced-motion: reduce) {g,circle{animation:none!important}[data-part="bubbles"]{opacity:0}}
+</style>
+  <g stroke="#1c3540" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <g data-part="cave">
+      <path fill="#87579b" d="M37 343 57 268Q66 210 100 169L133 106Q146 79 179 67L222 43Q254 23 282 40L322 57Q354 69 369 99L390 119Q413 139 419 177L441 239 459 344Z"/>
+      <path fill="#1c3540" d="M118 342Q132 267 167 211Q192 158 236 135Q257 119 279 130Q326 148 347 195Q373 252 393 343Z"/>
+      <path d="m126 171 35-63m45-23 27-21m48 23q26 10 40 29m11 29q26 13 30 37M202 118l13-10" stroke="#573d71" stroke-width="5"/>
+    </g>
+    <g data-part="sun"><path fill="#f6cf36" stroke="none" d="M166 343Q164 253 183 210Q200 169 248 163Q291 151 315 186Q351 237 364 343Z"/></g>
+    <g data-part="mug">
+      <path fill="#f2cc36" d="M108 254H97Q79 254 80 274V296Q80 316 108 315V298Q96 298 96 291V277H109Z"/>
+      <path fill="#f5d13d" d="M109 244H173L180 326Q180 334 169 334H115Q106 334 107 324Z"/>
+      <path d="M124 270v42m19-48v48m18-40 2 37" stroke="#e69b39" stroke-width="6"/>
+      <path fill="#f5eed1" d="M109 247Q95 246 100 231Q105 217 120 221Q128 208 139 220Q153 207 166 219Q179 217 182 230Q187 243 174 252V270Q174 280 164 279Q153 279 153 268V248Z"/>
+    </g>
+    <g data-part="meeple"><path fill="#42c8bd" d="M245 244Q237 236 242 226Q245 215 256 215Q270 215 272 228Q273 237 267 244L291 255Q307 261 303 270Q301 280 279 278L291 319Q295 330 284 332H273L255 304 238 332H221Q211 331 215 320L230 278Q207 282 204 271Q201 260 217 254Z"/></g>
+    <g data-part="pawn">
+      <path fill="#df3534" d="M320 250Q316 283 302 303Q292 317 296 326Q300 334 330 334Q359 334 365 326Q369 317 360 302Q345 277 345 249Z"/>
+      <circle fill="#e33635" cx="332" cy="223" r="22"/>
+    </g>
+    <g data-part="board"><g transform="rotate(13 414 244)">
+      <rect fill="#e53736" x="357" y="181" width="113" height="125" rx="8"/>
+      <path fill="#e23835" d="M371 195H412V240H371Z"/>
+      <path fill="#278249" d="M412 195H456V240H412Z"/>
+      <path fill="#f4ce36" d="M371 240H412V291H371Z"/>
+      <path fill="#43c8bd" d="M412 240H456V291H412Z"/>
+    </g></g>
+    <g data-part="ground"><path fill="#805195" d="M27 340Q66 327 128 335Q202 333 249 336Q329 332 394 337Q469 334 484 346Q490 355 470 359L367 368Q283 377 206 370L66 362Q13 360 27 340Z"/>
+      <path d="m62 350 16 1m75 1 30 2m83 6 16-2m78-7 13 2m-65-9h12" stroke="#573d71" stroke-width="6"/>
+    </g>
+    <g data-part="bubbles" opacity="0" fill="#f5eed1" stroke-width="3"><circle data-bubble="0" cx="117" cy="202" r="5"/><circle data-bubble="1" cx="146" cy="192" r="7"/><circle data-bubble="2" cx="167" cy="202" r="4"/></g>
+    <g data-part="check" opacity="0" stroke="#42c8bd" stroke-width="12"><path d="m221 191 24 23 48-53"/></g>
+  </g>
+</svg>

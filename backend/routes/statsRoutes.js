@@ -1,6 +1,5 @@
 // backend/routes/statsRoutes.js
-const express = require("express");
-const router = express.Router();
+const router = require("../utils/appRouter")();
 const {
   getLeaderboard,
   getUserStats,
@@ -8,10 +7,9 @@ const {
   getGameStats,
   getUserStatsAllYears,
 } = require("../controllers/statsController");
+const checkAuth = require("../middleware/checkAuth");
 
-// Optional: Middleware (z. B. checkAuth) einfügen
-// const checkAuth = require("../middleware/checkAuth");
-// router.use(checkAuth);
+router.use(checkAuth);
 
 router.get("/leaderboard", getLeaderboard);
 router.get("/user/:userId", getUserStats);

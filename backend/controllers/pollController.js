@@ -1,8 +1,20 @@
 // backend/controllers/pollController.js
 
 const Poll = require("../models/Poll");
-const Evening = require("../models/Evening");
+const { loadPlayerPolls } = require("../services/playerPollService");
 const { scopedFilter } = require("../utils/testMode");
+const { referenceUser } = require("../services/historyProtectionService");
+const {
+  PlanningError,
+  parsePlanningDate,
+  assertOpenPoll,
+  withPlanning,
+  sendPlanningError,
+} = require("../services/eveningPlanningService");
+const {
+  sendPollCreatedNotification,
+  sendPollFinalizedNotification,
+} = require("../services/pushNotificationService");
 
 // 🟢 Umfrage erstellen
 exports.createPoll = async (req, res) => {
@@ -18,27 +30,52 @@ exports.createPoll = async (req, res) => {
   }
 
   try {
-    const existing = await Poll.findOne(scopedFilter(req, { eveningId }));
-    if (existing) {
-      return res.status(409).json({
-        error: "Umfrage bereits vorhanden",
-        details: "Für diesen Abend existiert bereits eine Umfrage.",
-      });
+    if (!Array.isArray(options) || options.length < 2 || options.length > 5) {
+      throw new PlanningError(400, "Zwei bis fünf Terminvorschläge sind erforderlich.");
     }
-
-    const poll = await Poll.create({
-      eveningId,
-      options,
-      createdBy: userId,
-      isTestData: req.isTestMode,
-    });
-
-    await Evening.findOneAndUpdate(scopedFilter(req, { _id: eveningId }), {
-      pollId: poll._id,
-    });
-
+    const dates = options.map((option) => parsePlanningDate(option?.date));
+    if (dates.some((date) => !date) || new Set(dates.map(Number)).size !== dates.length) {
+      throw new PlanningError(400, "Terminvorschläge müssen gültig und unterschiedlich sein.");
+    }
+    const { poll, spieljahr } = await withPlanning(
+      req, { eveningId, manage: true }, async ({ evening, session }) => {
+        assertOpenPoll(evening);
+        const existing = await Poll.findOne(scopedFilter(req, { eveningId })).session(session);
+        if (existing || evening.pollId) {
+          throw new PlanningError(409, "Für diesen Abend existiert bereits eine Umfrage.");
+        }
+        await referenceUser(req, userId, session, { account: true });
+        const poll = new Poll({
+          eveningId,
+          options: dates.map((date) => ({ date, votes: [] })),
+          createdBy: userId,
+          isTestData: req.isTestMode,
+        });
+        await poll.save({ session });
+        evening.pollId = poll._id;
+        return { poll, spieljahr: evening.spieljahr };
+      },
+    );
     res.status(201).json(poll);
+
+    setImmediate(() => {
+      sendPollCreatedNotification({
+        pollId: poll._id,
+        creatorId: userId,
+        spieljahr,
+        isTestData: req.isTestMode,
+      }).catch((error) => {
+        console.error(
+          "Push-Versand für neue Umfrage fehlgeschlagen:",
+          error.message,
+        );
+      });
+    });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: "Umfrage bereits vorhanden" });
+    }
     console.error("❌ Poll Create Error:", err);
     res.status(500).json({
       error: "Umfrage konnte nicht erstellt werden",
@@ -52,7 +89,7 @@ exports.getPoll = async (req, res) => {
   try {
     const poll = await Poll.findOne(
       scopedFilter(req, { _id: req.params.id }),
-    ).populate("options.votes", "displayName");
+    ).populate("options.votes", "displayName profileImageUrl");
 
     if (!poll) {
       return res.status(404).json({
@@ -76,29 +113,26 @@ exports.votePoll = async (req, res) => {
   const { optionDates } = req.body;
 
   try {
-    const poll = await Poll.findOne(scopedFilter(req, { _id: req.params.id }));
-    if (!poll) {
-      return res.status(404).json({
-        error: "Umfrage nicht gefunden",
-        details: "Es existiert keine Umfrage mit dieser ID.",
-      });
+    if (!Array.isArray(optionDates) || optionDates.some((date) => !parsePlanningDate(date))) {
+      throw new PlanningError(400, "Ungültige Terminauswahl");
     }
-
-    // Bisherige Stimmen entfernen
-    poll.options.forEach((opt) => {
-      opt.votes = opt.votes.filter((v) => v.toString() !== userId.toString());
-    });
-
-    // Neue Stimmen hinzufügen
-    poll.options.forEach((opt) => {
-      if (optionDates.includes(opt.date.toISOString())) {
-        opt.votes.push(userId);
+    const selected = new Set(optionDates.map((date) => parsePlanningDate(date).toISOString()));
+    await withPlanning(req, { pollId: req.params.id }, async ({ evening, poll, session }) => {
+      assertOpenPoll(evening, poll);
+      await referenceUser(req, userId, session, { account: true });
+      const available = new Set(poll.options.map((option) => option.date.toISOString()));
+      if ([...selected].some((date) => !available.has(date))) {
+        throw new PlanningError(400, "Die Auswahl enthält einen unbekannten Termin.");
       }
+      poll.options.forEach((option) => {
+        option.votes = option.votes.filter((id) => String(id) !== String(userId));
+        if (selected.has(option.date.toISOString())) option.votes.push(userId);
+      });
+      await poll.save({ session });
     });
-
-    await poll.save();
     res.json({ message: "Abstimmung erfolgreich gespeichert" });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Abstimmung fehlgeschlagen",
       details: err.message,
@@ -109,29 +143,47 @@ exports.votePoll = async (req, res) => {
 // 🏁 Umfrage finalisieren
 exports.finalizePoll = async (req, res) => {
   const { finalizedDate } = req.body;
+  const finalizedDateValue = parsePlanningDate(finalizedDate);
+
+  if (!finalizedDateValue) {
+    return res.status(400).json({ error: "Ungültiger Termin" });
+  }
 
   try {
-    const poll = await Poll.findOne(scopedFilter(req, { _id: req.params.id }));
-    if (!poll) {
-      return res.status(404).json({
-        error: "Umfrage nicht gefunden",
-        details: "Finalisierung nicht möglich.",
-      });
-    }
-
-    poll.finalizedOption = finalizedDate;
-    await poll.save();
-
-    await Evening.findOneAndUpdate(scopedFilter(req, { _id: poll.eveningId }), {
-      date: finalizedDate,
-      status: "fixiert",
-    });
+    const poll = await withPlanning(
+      req, { pollId: req.params.id, manage: true }, async ({ evening, poll, session }) => {
+        assertOpenPoll(evening, poll);
+        if (!poll.options.some((option) => option.date.getTime() === finalizedDateValue.getTime())) {
+          throw new PlanningError(400, "Bitte einen vorhandenen Terminvorschlag auswählen.");
+        }
+        poll.finalizedOption = finalizedDateValue;
+        evening.date = finalizedDateValue;
+        evening.status = "fixiert";
+        await poll.save({ session });
+        return poll;
+      },
+    );
 
     res.json({
       message: "Termin wurde erfolgreich fixiert",
-      finalizedDate,
+      finalizedDate: finalizedDateValue,
+    });
+
+    setImmediate(() => {
+      sendPollFinalizedNotification({
+        pollId: poll._id,
+        actorId: req.user._id,
+        date: finalizedDateValue,
+        isTestData: req.isTestMode,
+      }).catch((error) => {
+        console.error(
+          "Push-Versand für fixierten Termin fehlgeschlagen:",
+          error.message,
+        );
+      });
     });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Finalisierung fehlgeschlagen",
       details: err.message,
@@ -142,22 +194,14 @@ exports.finalizePoll = async (req, res) => {
 // ❌ Umfrage löschen
 exports.deletePoll = async (req, res) => {
   try {
-    const poll = await Poll.findOneAndDelete(
-      scopedFilter(req, { _id: req.params.id }),
-    );
-    if (!poll) {
-      return res.status(404).json({
-        error: "Umfrage nicht gefunden",
-        details: "Löschen nicht möglich.",
-      });
-    }
-
-    await Evening.findOneAndUpdate(scopedFilter(req, { _id: poll.eveningId }), {
-      pollId: null,
+    await withPlanning(req, { pollId: req.params.id, manage: true }, async ({ evening, poll, session }) => {
+      await Poll.deleteOne(scopedFilter(req, { _id: poll._id }), { session });
+      evening.pollId = null;
     });
 
     res.json({ message: "Umfrage wurde gelöscht" });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Löschen der Umfrage",
       details: err.message,
@@ -167,36 +211,19 @@ exports.deletePoll = async (req, res) => {
 
 exports.reopenPoll = async (req, res) => {
   try {
-    const poll = await Poll.findOne(scopedFilter(req, { _id: req.params.id }));
-    if (!poll) {
-      return res.status(404).json({
-        error: "Umfrage nicht gefunden",
-        details: "Öffnen nicht möglich.",
-      });
-    }
-
-    const evening = await Evening.findOne(
-      scopedFilter(req, { _id: poll.eveningId }),
-    );
-    if (!evening) {
-      return res.status(404).json({ error: "Abend nicht gefunden" });
-    }
-    if (evening.games.length > 0) {
-      return res.status(400).json({
-        error:
-          "Umfrage kann nicht neu geöffnet werden, solange Spiele erfasst sind.",
-      });
-    }
-
-    poll.finalizedOption = undefined;
-    await poll.save();
-
-    evening.date = null;
-    evening.status = "offen";
-    await evening.save();
+    await withPlanning(req, { pollId: req.params.id, manage: true }, async ({ evening, poll, session }) => {
+      if (!["offen", "fixiert"].includes(evening.status) || evening.games.length > 0) {
+        throw new PlanningError(409, "Umfrage kann nur vor der Spieleerfassung neu geöffnet werden.");
+      }
+      poll.finalizedOption = undefined;
+      evening.date = null;
+      evening.status = "offen";
+      await poll.save({ session });
+    });
 
     res.json({ message: "Umfrage wurde neu geöffnet" });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Öffnen der Umfrage",
       details: err.message,
@@ -204,13 +231,28 @@ exports.reopenPoll = async (req, res) => {
   }
 };
 
-// 📋 Alle Umfragen abrufen
+// Player overview and explicitly requested history, excluding closed years.
+exports.getPlayerPolls = async (req, res) => {
+  const { view = "open", year } = req.query;
+  if (!["open", "history"].includes(view) || (view === "history" &&
+    (typeof year !== "string" || !/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > 2200))) {
+    return res.status(400).json({ error: "Ungültige Umfrageansicht oder ungültiges Spieljahr." });
+  }
+  try {
+    res.json(await loadPlayerPolls(req));
+  } catch (err) {
+    console.error("Fehler beim Laden der Spielerumfragen:", err.message);
+    res.status(500).json({ error: "Umfragen konnten nicht geladen werden." });
+  }
+};
+
+// Administrative overview retains access to all polls.
 exports.getAllPolls = async (req, res) => {
   try {
     const polls = await Poll.find(scopedFilter(req))
       .populate("eveningId", "date status spielleiterId spieljahr games")
       .populate("createdBy", "displayName role") // Ersteller der Umfrage
-      .populate("options.votes", "displayName"); // Stimmenanzeige (Namen)
+      .populate("options.votes", "displayName profileImageUrl");
 
     res.json(polls);
   } catch (err) {

@@ -1,25 +1,27 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
+import { requestMessage, saveMessage } from "../services/requestState";
 // frontend/src/pages/Home.jsx
-import { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/authState";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import API from "../services/api";
+import { pollLink } from "../utils/pollLink";
 import {
-  AlertTriangle,
-  Calendar,
-  CalendarDays,
-  Clock,
-  Gamepad2,
-  Info,
-  MapPinHouse,
+  Lightbulb,
+  Megaphone,
+  UserRound,
+  UserRoundCheck,
+  Vote,
   Trophy,
-  Users,
 } from "lucide-react";
 import "../styles/pages/Home.css";
-import "../styles/pages/Abende.css"; // Re-use Abende badge/toggle styles
+import EveningCard from "../components/evenings/EveningCard";
+import ParticipationControl from "../components/evenings/ParticipationControl";
 import { EveningListSkeleton } from "../components/ui/Skeleton";
+import ActionNotice from "../components/ui/ActionNotice";
 import {
-  formatSwissDate,
-  formatSwissTime,
   getSwissCalendarDayDiff,
   getSwissDateKey,
 } from "../utils/swissDateTime";
@@ -98,48 +100,104 @@ export default function Home() {
   const [nextEvening, setNextEvening] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const startRequest = useDataRequest();
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [hasData, setHasData] = useState(false);
   const [todayEvening, setTodayEvening] = useState(null);
   const [lastEvening, setLastEvening] = useState(null);
   const [notificationList, setNotificationList] = useState([]);
   const [dashboardStats, setDashboardStats] = useState({
     hostedEvenings: 0,
-    lastPoints: null,
     myEvenings: 0,
   });
   const [sayingSeed] = useState(() => Math.random());
 
-  useEffect(() => {
-    setTitle("Cavegames");
-    fetchNextEvening();
-  }, []);
-
-  const buildDashboardStats = (evenings) => {
+  const buildDashboardStats = useCallback((evenings) => {
     const myEvenings = evenings.filter((e) =>
       e.participantRefs?.some((p) => p._id === user._id),
     );
     const hostedEvenings = evenings.filter(
       (e) => e.spielleiterRef?._id === user._id,
     ).length;
-    const lastPlayedEvening = myEvenings
-      .filter((e) => e.status === "abgeschlossen" && e.date)
-      .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
-    const lastPoints =
-      lastPlayedEvening?.playerPoints?.find((p) => p.userId === user._id)
-        ?.points ?? null;
-
     return {
       hostedEvenings,
-      lastPoints,
       myEvenings: myEvenings.length,
     };
-  };
+  }, [user._id]);
 
-  const fetchNextEvening = async () => {
+  const fetchNotifications = useCallback(async (activeEvenings, request) => {
+    const notes = [];
+
+    activeEvenings.forEach((e) => {
+      const isLeader =
+        String(e.spielleiterRef?._id) === String(user._id);
+
+      if (isLeader && e.status === "offen" && !e.date && !e.pollId) {
+        notes.push({
+          type: "leader",
+          title: "Du bist Spielleiter!",
+          description: "Bitte erstelle eine Termin-Umfrage.",
+          target: "/abende",
+        });
+      }
+    });
+
+    for (const e of activeEvenings) {
+      if (e.status === "offen" && e.pollId && !e.date &&
+          ["active", "planned"].includes(e.yearStatus)) {
+        const pollId =
+          typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
+
+        if (!pollId) continue;
+
+        const pollRes = await API.get(`/polls/${pollId}`, { signal: request.signal });
+        const poll = pollRes.data;
+
+        let hasVoted = false;
+
+        if (Array.isArray(poll.options)) {
+          for (const option of poll.options) {
+            const optionVotes = Array.isArray(option.votes)
+              ? option.votes
+              : [];
+
+            if (
+              optionVotes.some(
+                (v) => String(v?._id ?? v) === String(user._id),
+              )
+            ) {
+              hasVoted = true;
+              break;
+            }
+          }
+        }
+
+        if (!hasVoted) {
+          notes.push({
+            type: "poll",
+            title: "Offene Umfrage",
+            description: `Spieljahr ${e.spieljahr}`,
+            target: pollLink(pollId),
+          });
+        }
+
+      }
+    }
+
+    if (request.isCurrent()) setNotificationList(notes);
+  }, [user._id]);
+
+  const fetchNextEvening = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     let active = [];
 
     try {
-      const res = await API.get("/evenings");
-      active = res.data.filter((e) => e.status !== "gesperrt");
+      const res = await API.get("/evenings", { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      const allEvenings = res.data;
+      active = allEvenings.filter((e) => e.status !== "gesperrt");
 
       const now = new Date();
       const todayStr = getSwissDateKey(now);
@@ -157,7 +215,15 @@ export default function Home() {
           today = e;
         } else if (eDate > now) {
           future.push(e);
-        } else {
+        }
+      });
+
+      allEvenings.forEach((e) => {
+        if (
+          e.date &&
+          new Date(e.date) < now &&
+          ["abgeschlossen", "gesperrt"].includes(e.status)
+        ) {
           past.push(e);
         }
       });
@@ -165,36 +231,58 @@ export default function Home() {
       future.sort((a, b) => new Date(a.date) - new Date(b.date));
       past.sort((a, b) => new Date(b.date) - new Date(a.date));
 
+      setHasData(true);
       setTodayEvening(today);
       setNextEvening(future[0] || null);
       setLastEvening(past[0] || null);
-      setDashboardStats(buildDashboardStats(active));
+      setDashboardStats(buildDashboardStats(allEvenings));
+      await fetchNotifications(active, request);
+      setLoadError("");
     } catch (err) {
-      console.error("Fehler beim Laden:", err);
+      if (!request.isCurrent()) return false;
+      setLoadError(requestMessage(err, "Home konnte nicht vollständig geladen werden."));
+      return false;
     } finally {
-      await fetchNotifications(active);
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  };
+    return true;
+  }, [buildDashboardStats, fetchNotifications, startRequest]);
+  usePageRefresh(fetchNextEvening, { blocked: busy });
+
+  useEffect(() => {
+    setTitle("Cavegames");
+    fetchNextEvening();
+  }, [fetchNextEvening, setTitle]);
 
   const handleJoin = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.post(`/evenings/${eveningId}/participants`);
-      fetchNextEvening();
+      await fetchNextEvening();
+    } catch (error) {
+      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleLeave = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.delete(`/evenings/${eveningId}/participants/${user._id}`);
-      fetchNextEvening();
+      await fetchNextEvening();
+    } catch (error) {
+      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -202,81 +290,6 @@ export default function Home() {
   const calculateDaysLeft = (dateStr) => {
     return getSwissCalendarDayDiff(dateStr);
   };
-
-  const fetchNotifications = async (activeEvenings) => {
-    const notes = [];
-
-    activeEvenings.forEach((e) => {
-      const isLeader = e.spielleiterRef?._id === user._id;
-
-      if (isLeader && e.status === "offen" && !e.date && !e.pollId) {
-        notes.push({
-          type: "info",
-          text: "Du wurdest als Spielleiter eingeteilt. \nBitte erstelle eine Umfrage.",
-          target: "/abende",
-        });
-      }
-    });
-
-    for (const e of activeEvenings) {
-      if (e.status === "offen" && e.pollId && !e.date) {
-        try {
-          const pollId =
-            typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
-
-          if (!pollId) continue;
-
-          const pollRes = await API.get(`/polls/${pollId}`);
-          const poll = pollRes.data;
-
-          let hasVoted = false;
-
-          if (Array.isArray(poll.options)) {
-            for (const option of poll.options) {
-              const optionVotes = Array.isArray(option.votes)
-                ? option.votes
-                : [];
-
-              if (optionVotes.some((v) => v._id?.toString() === user._id)) {
-                hasVoted = true;
-                break;
-              }
-            }
-          }
-
-          if (!hasVoted) {
-            notes.push({
-              type: "warning",
-              text: "Neue Termin-Umfrage. \nBitte abstimmen!",
-              target: "/umfragen",
-            });
-          }
-        } catch (err) {
-          console.error("Fehler beim Laden der Umfrage:", err);
-        }
-      }
-    }
-
-    setNotificationList(notes);
-  };
-
-  const formatEveningDate = (date) =>
-    date
-      ? formatSwissDate(date, {
-          weekday: "short",
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        })
-      : "Datum offen";
-
-  const formatEveningTime = (date) =>
-    date
-      ? formatSwissTime(date, {
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : null;
 
   const getHomeSaying = () => {
     let pool = homeSayings.facts;
@@ -294,208 +307,158 @@ export default function Home() {
     return pool[Math.floor(sayingSeed * pool.length)];
   };
 
+  const getCountdownLabel = (date) => {
+    const days = calculateDaysLeft(date);
+
+    if (days === 1) return "morgen";
+    return `in ${days} Tagen`;
+  };
+
   const renderEveningCard = (abend, variant = "default") => {
     const isFixiert = abend.status === "fixiert";
-    const isTeilnehmer = abend.participantRefs?.some((p) => p._id === user._id);
+    const isTeilnehmer = abend.participantRefs?.some(
+      (participant) => String(participant._id) === String(user._id),
+    );
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
-    const winnerNames = (abend.winnerIds || [])
-      .map((id) => abend.participantRefs?.find((p) => p._id === id)?.displayName)
-      .filter(Boolean);
+    const hasRecordedGames = (abend.games?.length || 0) > 0;
+    const openEvening = () =>
+      navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`);
+    const participationControl = isFixiert && !hasRecordedGames ? (
+      <ParticipationControl
+        busy={busy}
+        isParticipating={isTeilnehmer}
+        onJoin={() => handleJoin(abend._id)}
+        onLeave={() => handleLeave(abend._id)}
+      />
+    ) : null;
 
     return (
-      <div
+      <EveningCard
         key={abend._id}
-        className={`home-evening-card home-evening-card--${variant} home-evening-card-status-${abend.status}`}
-        onClick={(event) => {
-          if (event.target.closest(".home-evening-actions")) return;
-
-          if (hasOpenPoll) {
-            navigate("/umfragen");
-            return;
-          }
-
-          navigate(`/abende/${abend._id}`);
-        }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") navigate(`/abende/${abend._id}`);
-        }}
-      >
-        <div className="home-evening-header">
-          <div className="home-evening-schedule">
-            <div className="home-evening-date">
-              <CalendarDays size={18} />
-              <span>{formatEveningDate(abend.date)}</span>
-            </div>
-          </div>
-
-          <span className={`badge-abende status-${abend.status}`}>
-            {abend.status.toUpperCase()}
-          </span>
-        </div>
-
-        <div className="home-evening-meta">
-          <div className="home-evening-host">
-            {formatEveningTime(abend.date) && (
-              <span className="home-evening-time">
-                <Clock size={14} />
-                <span>{formatEveningTime(abend.date)} Uhr</span>
-              </span>
-            )}
-            <MapPinHouse size={16} />
-            <span>{abend.spielleiterRef?.displayName || "-"}</span>
-          </div>
-          <div className="home-evening-facts">
-            <span>
-              <Users size={14} />
-              {abend.participantRefs?.length ?? 0}
-            </span>
-            <span>
-              <Gamepad2 size={14} />
-              {abend.games?.length ?? 0}
-            </span>
-            <span>
-              <Calendar size={14} />
-              {abend.spieljahr}
-            </span>
-          </div>
-        </div>
-
-        {variant === "last" && winnerNames.length > 0 && (
-          <div className="home-evening-result">
-            <Trophy size={16} />
-            <span>Tagessieger: {winnerNames.join(", ")}</span>
-          </div>
-        )}
-
-        {isFixiert && (
-          <div
-            className="home-evening-actions"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="home-participation">
-              <span className="home-participation-label">Teilnahme</span>
-              <label className="toggle-label small">
-                <input
-                  type="checkbox"
-                  checked={isTeilnehmer}
-                  onChange={(event) =>
-                    event.target.checked
-                      ? handleJoin(abend._id)
-                    : handleLeave(abend._id)
-                  }
-                />
-                <span className="toggle-text">
-                  {isTeilnehmer ? "Dabei" : "Nicht dabei"}
-                </span>
-                <span className="toggle-slider" />
-              </label>
-            </div>
-          </div>
-        )}
-      </div>
+        actionLabel={variant === "last" ? "Abend ansehen" : undefined}
+        className="home-evening-card"
+        currentUserId={user._id}
+        emphasis={variant === "primary"}
+        evening={abend}
+        footer={participationControl}
+        onOpen={openEvening}
+        showPersonalWinBadge={variant === "last"}
+        showPhoto={variant === "last"}
+        showResult={variant === "last"}
+      />
     );
   };
 
   return (
-    <div className="abende-page home-page">
-      <div className="welcome-box home-welcome">
-        <div className="welcome-title">
-          Willkommen zurück, {user.displayName}!
+    <div className="page-shell home-page">
+      <Feedback message={loadError} onRetry={() => fetchNextEvening()} />
+      <Feedback message={actionError} onClose={() => setActionError("")} />
+      <section className="home-welcome" aria-labelledby="home-greeting">
+        <span className="home-welcome-avatar" aria-hidden="true">
+          {user.profileImageUrl ? (
+            <img src={user.profileImageUrl} alt="" />
+          ) : (
+            <UserRound size={25} />
+          )}
+        </span>
+        <div className="home-welcome-copy">
+          <h1 id="home-greeting">Hallo, {user.displayName?.split(" ")[0]}!</h1>
+          <p>Spielabende, Hinweise und Highlights auf einen Blick.</p>
         </div>
-      </div>
+      </section>
 
       {loading && <EveningListSkeleton count={2} />}
 
-      {!loading && notificationList.length > 0 && (
-        <div className="home-alerts">
+      {!loading && hasData && notificationList.length > 0 && (
+        <section className="home-alerts" aria-label="Offene Aufgaben">
           {notificationList.map((n, i) => (
-            <div
+            <ActionNotice
               key={i}
-              className={`dashboard-alert ${n.type}`}
+              tone={n.type === "leader" ? "warning" : "primary"}
+              icon={
+                n.type === "leader" ? (
+                  <Megaphone size={21} />
+                ) : (
+                  <Vote size={21} />
+                )
+              }
+              title={n.title}
               onClick={() => navigate(n.target)}
             >
-              {n.type === "info" && <Info size={20} />}
-              {n.type === "warning" && <AlertTriangle size={20} />}
-
-              <span style={{ flex: 1 }}>{n.text}</span>
-
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="2"
-              >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-            </div>
+              {n.description}
+            </ActionNotice>
           ))}
-        </div>
+        </section>
       )}
 
-      {!loading && todayEvening && (
+      {!loading && hasData && todayEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
-            <h3>Heute Abend</h3>
+            <h2>Heute Abend</h2>
           </div>
           {renderEveningCard(todayEvening, "primary")}
         </section>
       )}
 
-      {!loading && !todayEvening && nextEvening && (
+      {!loading && hasData && !todayEvening && nextEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
-            <h3>Nächster Spieleabend</h3>
-            <span>in {calculateDaysLeft(nextEvening.date)} Tagen</span>
+            <h2>Nächster Abend</h2>
+            <span>{getCountdownLabel(nextEvening.date)}</span>
           </div>
           {renderEveningCard(nextEvening, "primary")}
         </section>
       )}
 
-      {!loading && lastEvening && (
+      {!loading && hasData && lastEvening && (
         <section className="home-section">
           <div className="home-section-heading">
-            <h3>Letzter Spieleabend</h3>
+            <h2>Zuletzt gespielt</h2>
           </div>
           {renderEveningCard(lastEvening, "last")}
         </section>
       )}
 
-      {!loading && (
+      {!loading && hasData && (
         <section className="home-section">
           <div className="home-section-heading">
-            <h3>Deine Übersicht</h3>
+            <h2>Deine Highlights</h2>
           </div>
           <div className="home-stats-grid">
             <div className="home-stat-card">
-              <span>Deine Teilnahmen</span>
+              <span className="home-stat-icon home-stat-icon--games" aria-hidden="true">
+                <UserRoundCheck size={20} />
+              </span>
               <strong>{dashboardStats.myEvenings}</strong>
+              <span>Deine Teilnahmen</span>
             </div>
             <div className="home-stat-card">
-              <span>Als Spielleiter</span>
+              <span className="home-stat-icon home-stat-icon--host" aria-hidden="true">
+                <Megaphone size={20} />
+              </span>
               <strong>{dashboardStats.hostedEvenings}</strong>
-            </div>
-            <div className="home-stat-card">
-              <span>Letzte Punkte</span>
-              <strong>{dashboardStats.lastPoints ?? "-"}</strong>
+              <span>Mal Spielleiter</span>
             </div>
           </div>
         </section>
       )}
 
-      {!loading && (
+      {!loading && hasData && (
         <section className="home-funfact" aria-label="Cavegames Spruch">
-          <span className="home-funfact-label">Cavegames meint</span>
-          <p>{getHomeSaying()}</p>
+          <span className="home-funfact-icon" aria-hidden="true">
+            <Lightbulb size={22} />
+          </span>
+          <div>
+            <h2>Wusstest du schon?</h2>
+            <p>{getHomeSaying()}</p>
+          </div>
         </section>
       )}
 
-      {!loading && !todayEvening && !nextEvening && !lastEvening && (
-        <p>Derzeit ist kein kommender Abend geplant.</p>
+      {!loading && hasData && !todayEvening && !nextEvening && !lastEvening && (
+        <p className="home-empty-state">Derzeit ist kein kommender Abend geplant.</p>
       )}
+
     </div>
   );
 }

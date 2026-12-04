@@ -1,6 +1,5 @@
 // routes/pollRoutes.js
-const express = require("express");
-const router = express.Router();
+const router = require("../utils/appRouter")();
 const checkAuth = require("../middleware/checkAuth");
 const checkRole = require("../middleware/checkRole");
 
@@ -8,6 +7,7 @@ const {
   createPoll,
   getPoll,
   getAllPolls,
+  getPlayerPolls,
   votePoll,
   finalizePoll,
   deletePoll,
@@ -22,7 +22,8 @@ const {
 router.use(checkAuth);
 
 // Routen
-router.post("/", checkEveningRole(["spielleiter", "admin"]), createPoll); // Umfrage anlegen
+router.post("/", checkEveningRole(["spielleiter", "admin"], { fromBody: true }), createPoll); // Umfrage anlegen
+router.get("/player", getPlayerPolls);
 router.get("/:id", getPoll); // Umfrage anzeigen
 router.patch("/:id/vote", votePoll); // Stimme abgeben
 router.patch("/:id/finalize", checkPollRole("spielleiter"), finalizePoll);

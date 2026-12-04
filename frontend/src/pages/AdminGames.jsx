@@ -1,45 +1,66 @@
-import { useEffect, useMemo, useState } from "react";
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Navigate, useOutletContext } from "react-router-dom";
-import { Gamepad2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
-import { useTestMode } from "../context/TestModeContext";
-import API from "../services/api";
+import {
+  Gamepad2,
+  Archive,
+  ArchiveRestore,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import GameFormModal from "../components/forms/GameFormModal";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import { SkeletonBlock } from "../components/ui/Skeleton";
+import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import { useAuth } from "../context/authState";
+import { useTestMode } from "../context/testMode";
+import API from "../services/api";
 import "../styles/pages/AdminGames.css";
 
-const emptyForm = {
-  name: "",
-  category: "",
-  description: "",
-  imageUrl: "",
+const actionLabels = {
+  delete: { title: "Spiel endgültig löschen?", confirm: "Endgültig löschen" },
+  archive: { title: "Spiel archivieren?", confirm: "Archivieren" },
+  restore: { title: "Spiel wiederherstellen?", confirm: "Wiederherstellen" },
 };
 
-function GameImage({ imageUrl, name, className = "", onPreview }) {
-  const hasImage = Boolean(imageUrl);
-  const Component = hasImage ? "button" : "span";
+function GameImage({ imageUrl, name, onPreview }) {
+  if (!imageUrl) {
+    return (
+      <span className="admin-game-image" aria-hidden="true">
+        <Gamepad2 size={23} />
+      </span>
+    );
+  }
 
   return (
-    <Component
-      className={`game-image ${hasImage ? "game-image--clickable" : ""} ${className}`}
-      type={hasImage ? "button" : undefined}
-      aria-label={hasImage ? `${name} Bild vergrössern` : undefined}
-      aria-hidden={!hasImage}
-      onClick={hasImage ? onPreview : undefined}
+    <button
+      aria-label={`Bild von ${name} vergrössern`}
+      className="admin-game-image admin-game-image--interactive"
+      onClick={onPreview}
+      type="button"
     >
-      <Gamepad2 size={22} />
-      {hasImage && (
-        <img
-          src={imageUrl}
-          alt={name ? `${name} Bild` : ""}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
-      )}
-    </Component>
+      <Gamepad2 size={23} aria-hidden="true" />
+      <img
+        key={imageUrl}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        src={imageUrl}
+        onError={(event) => {
+          event.currentTarget.style.display = "none";
+        }}
+      />
+    </button>
   );
 }
 
@@ -48,349 +69,331 @@ export default function AdminGames() {
   const { testMode } = useTestMode();
   const { setTitle } = useOutletContext();
   const [games, setGames] = useState([]);
-  const [form, setForm] = useState(emptyForm);
-  const [editingId, setEditingId] = useState(null);
-  const [editingForm, setEditingForm] = useState(emptyForm);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [formGame, setFormGame] = useState(undefined);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [statusFilter, setStatusFilter] = useState("available");
+  const [actionBusy, setActionBusy] = useState(false);
   const [previewGame, setPreviewGame] = useState(null);
   const [toast, setToast] = useState("");
-  const [error, setError] = useState("");
+
+  const startRequest = useDataRequest();
+  const fetchGames = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
+    if (showLoader) setLoading(true);
+
+    try {
+      const response = await API.get("/games", { params: { includeArchived: true }, signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setGames(response.data);
+      setLoadError("");
+    } catch (error) {
+      if (!request.isCurrent()) return false;
+      console.error("Fehler beim Laden der Spiele:", error);
+      setLoadError(
+        error.response?.data?.error || "Spiele konnten nicht geladen werden.",
+      );
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
+    }
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchGames, { blocked: actionBusy });
 
   useEffect(() => {
     setTitle("Spieleverwaltung");
     fetchGames();
-  }, [setTitle]);
+  }, [fetchGames, setTitle]);
 
   const filteredGames = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return games;
-    return games.filter((game) =>
-      `${game.name} ${game.category || ""} ${game.description || ""}`
+    return games.filter((game) => {
+      if (statusFilter === "available" && game.archived === true) return false;
+      if (statusFilter === "archived" && game.archived !== true) return false;
+      return `${game.name} ${game.category || ""} ${game.description || ""}`
         .toLowerCase()
-        .includes(needle),
-    );
-  }, [games, search]);
-
-  const fetchGames = async () => {
-    setLoading(true);
-    try {
-      const res = await API.get("/games");
-      setGames(res.data);
-      setError("");
-    } catch (err) {
-      setError(
-        err.response?.data?.error || "Spiele konnten nicht geladen werden",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const updateForm = (key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const updateEditingForm = (key, value) => {
-    setEditingForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleCreate = async (event) => {
-    event.preventDefault();
-    if (!form.name.trim()) {
-      setError("Spielname ist erforderlich");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      await API.post("/games", {
-        ...form,
-        name: form.name.trim(),
-        category: form.category.trim(),
-      });
-      setForm(emptyForm);
-      setToast("Spiel erstellt");
-      await fetchGames();
-    } catch (err) {
-      setError(
-        err.response?.data?.error || "Spiel konnte nicht erstellt werden",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const startEdit = (game) => {
-    setEditingId(game._id);
-    setEditingForm({
-      name: game.name || "",
-      category: game.category || "",
-      description: game.description || "",
-      imageUrl: game.imageUrl || "",
+        .includes(needle);
     });
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditingForm(emptyForm);
-  };
-
-  const handleUpdate = async (gameId) => {
-    if (!editingForm.name.trim()) {
-      setError("Spielname ist erforderlich");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      await API.patch(`/games/${gameId}`, {
-        ...editingForm,
-        name: editingForm.name.trim(),
-        category: editingForm.category.trim(),
-      });
-      cancelEdit();
-      setToast("Spiel aktualisiert");
-      await fetchGames();
-    } catch (err) {
-      setError(
-        err.response?.data?.error || "Spiel konnte nicht aktualisiert werden",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (game) => {
-    const ok = window.confirm(`Spiel "${game.name}" wirklich löschen?`);
-    if (!ok) return;
-
-    try {
-      await API.delete(`/games/${game._id}`);
-      setToast("Spiel gelöscht");
-      await fetchGames();
-    } catch (err) {
-      setError(
-        err.response?.data?.error || "Spiel konnte nicht gelöscht werden",
-      );
-    }
-  };
+  }, [games, search, statusFilter]);
 
   if (!user || user.role !== "admin") {
     return <Navigate to="/" replace />;
   }
 
+  const handleConfirmedAction = async () => {
+    if (!confirmAction || actionBusy) return;
+    const { type, game } = confirmAction;
+    setActionBusy(true);
+
+    try {
+      if (type === "delete") {
+        const response = await API.delete(`/games/${game._id}`);
+        setGames((current) => current.filter((item) => item._id !== game._id));
+        setToast(response.data.warning || "Spiel endgültig gelöscht");
+      } else {
+        const response = await API.patch(`/games/${game._id}`, {
+          archived: type === "archive",
+        });
+        setGames((current) => current.map((item) =>
+          item._id === game._id ? { ...item, ...response.data } : item,
+        ));
+        setToast(type === "archive" ? "Spiel archiviert" : "Spiel wiederhergestellt");
+      }
+      setConfirmAction(null);
+    } catch (error) {
+      setToast(
+        error.response?.data?.error || "Die Aktion konnte nicht gespeichert werden.",
+      );
+      if (error.response?.status === 409) {
+        setConfirmAction(null);
+        await fetchGames();
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   return (
-    <div className="admin-games-page">
-      <div className="admin-games-header">
-        <div className="title-with-icon">
-          <Gamepad2 size={20} />
-          <span>Spiele</span>
+    <div className="page-shell admin-games-page">
+      {toast && <Toast message={toast} onClose={() => setToast("")} />}
+
+      <div className="admin-games-toolbar">
+        <div className="admin-games-count">
+          <Gamepad2 size={19} aria-hidden="true" />
+          <span>
+            {filteredGames.length} {filteredGames.length === 1 ? "Spiel" : "Spiele"}
+          </span>
         </div>
+        <Button
+          leadingIcon={<Plus size={18} />}
+          onClick={() => setFormGame(null)}
+          size="sm"
+        >
+          Neues Spiel
+        </Button>
       </div>
 
-      <form className="admin-games-create card" onSubmit={handleCreate}>
-        <div className="admin-games-create-title">
-          <Plus size={18} />
-          <span>Neues Spiel</span>
-        </div>
-        <div className="admin-games-form-grid">
+      <Card as="section" className="admin-games-controls" padding="md">
+        <label className="admin-games-search">
+          <span className="admin-games-visually-hidden">Spiele suchen</span>
+          <Search size={18} aria-hidden="true" />
           <input
-            className="input"
-            placeholder="Name"
-            value={form.name}
-            onChange={(event) => updateForm("name", event.target.value)}
+            type="search"
+            placeholder="Name, Kategorie oder Beschreibung"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
           />
-          <input
-            className="input"
-            placeholder="Kategorie"
-            value={form.category}
-            onChange={(event) => updateForm("category", event.target.value)}
-          />
-          <input
-            className="input"
-            placeholder="Bild-URL"
-            value={form.imageUrl}
-            onChange={(event) => updateForm("imageUrl", event.target.value)}
-          />
-          <input
-            className="input"
-            placeholder="Beschreibung"
-            value={form.description}
-            onChange={(event) => updateForm("description", event.target.value)}
-          />
-        </div>
-        <div className="admin-games-form-actions">
-          <button className="button primary" type="submit" disabled={saving}>
-            <Save size={16} />
-            {saving ? "Speichert..." : "Speichern"}
-          </button>
-        </div>
-      </form>
+        </label>
+        <SegmentedControl
+          ariaLabel="Spiele nach Archivstatus filtern"
+          options={[
+            { value: "available", label: "Verfügbar" },
+            { value: "archived", label: "Archiviert" },
+            { value: "all", label: "Alle" },
+          ]}
+          value={statusFilter}
+          onChange={setStatusFilter}
+        />
+      </Card>
 
-      <input
-        type="text"
-        className="input admin-games-search"
-        placeholder="Spiele suchen..."
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-      />
-
+      {loadError && games.length > 0 && <Feedback message={loadError} onRetry={() => fetchGames()} />}
       {loading ? (
-        <p>Lade Spiele...</p>
+        <GameListSkeleton />
+      ) : loadError && !games.length ? (
+        <Feedback message={loadError} onRetry={() => fetchGames()} />
       ) : filteredGames.length === 0 ? (
-        <p>Keine Spiele gefunden.</p>
+        <Card className="admin-games-state" variant="muted">
+          <Gamepad2 size={23} aria-hidden="true" />
+          <h2>Keine Spiele gefunden</h2>
+          <p>Suchbegriff anpassen oder ein neues Spiel erfassen.</p>
+        </Card>
       ) : (
         <div className="admin-games-list">
           {filteredGames.map((game) => {
-            const isEditing = editingId === game._id;
             const isLiveReadonly = testMode && !game.isTestData;
+
             return (
-              <div key={game._id} className="card admin-game-card">
-                {isEditing ? (
-                  <div className="admin-games-form-grid">
-                    <input
-                      className="input"
-                      placeholder="Name"
-                      value={editingForm.name}
-                      onChange={(event) =>
-                        updateEditingForm("name", event.target.value)
-                      }
-                    />
-                    <input
-                      className="input"
-                      placeholder="Kategorie"
-                      value={editingForm.category}
-                      onChange={(event) =>
-                        updateEditingForm("category", event.target.value)
-                      }
-                    />
-                    <input
-                      className="input"
-                      placeholder="Bild-URL"
-                      value={editingForm.imageUrl}
-                      onChange={(event) =>
-                        updateEditingForm("imageUrl", event.target.value)
-                      }
-                    />
-                    <input
-                      className="input"
-                      placeholder="Beschreibung"
-                      value={editingForm.description}
-                      onChange={(event) =>
-                        updateEditingForm("description", event.target.value)
-                      }
-                    />
+              <Card
+                as="article"
+                className="admin-game-card"
+                key={game._id}
+                padding="md"
+              >
+                <div className="admin-game-card__identity">
+                  <GameImage
+                    imageUrl={game.imageUrl}
+                    name={game.name}
+                    onPreview={() => setPreviewGame(game)}
+                  />
+                  <div className="admin-game-card__copy">
+                    <strong>{game.name}</strong>
+                    <span>{game.category || "Ohne Kategorie"}</span>
                   </div>
-                ) : (
-                  <div className="admin-game-info">
-                    <div className="admin-game-title-row">
-                      <GameImage
-                        imageUrl={game.imageUrl}
-                        name={game.name}
-                        onPreview={() =>
-                          setPreviewGame({
-                            name: game.name,
-                            imageUrl: game.imageUrl,
-                          })
-                        }
-                      />
-                      <strong>{game.name}</strong>
-                    </div>
-                    <div className="admin-game-meta">
-                      {game.category || "Keine Kategorie"}
-                      {isLiveReadonly && (
-                        <span className="admin-game-badge">Live-Katalog</span>
-                      )}
-                    </div>
-                    {game.description && (
-                      <div className="admin-game-description">
-                        {game.description}
-                      </div>
+                </div>
+
+                {(isLiveReadonly || game.isTestData || game.archived) && (
+                  <div className="admin-game-card__badges">
+                    {isLiveReadonly && (
+                      <StatusBadge label="Live-Katalog" tone="neutral" />
                     )}
+                    {game.isTestData && (
+                      <StatusBadge label="Test" tone="warning" />
+                    )}
+                    {game.archived && <StatusBadge label="Archiviert" tone="neutral" />}
                   </div>
                 )}
 
-                <div className="admin-game-actions">
-                  {isEditing ? (
-                    <>
-                      <button
-                        type="button"
-                        className="button neutral small admin-game-action-button"
-                        onClick={() => handleUpdate(game._id)}
-                        disabled={saving}
-                        title="Speichern"
-                      >
-                        <Save size={18} />
-                      </button>
-                      <button
-                        type="button"
-                        className="button neutral small admin-game-action-button"
-                        onClick={cancelEdit}
-                        disabled={saving}
-                        title="Abbrechen"
-                      >
-                        <X size={18} />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="button neutral small admin-game-action-button"
-                        onClick={() => startEdit(game)}
-                        disabled={isLiveReadonly}
-                        title="Bearbeiten"
-                      >
-                        <Pencil size={18} />
-                      </button>
-                      <button
-                        type="button"
-                        className="button danger small admin-game-action-button"
-                        onClick={() => handleDelete(game)}
-                        disabled={isLiveReadonly}
-                        title="Löschen"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </>
+                {game.description && (
+                  <p className="admin-game-card__description">
+                    {game.description}
+                  </p>
+                )}
+
+                <div className="admin-game-card__actions">
+                  <Button
+                    aria-label={`${game.name} ${game.archived ? "wiederherstellen" : "archivieren"}`}
+                    disabled={isLiveReadonly || actionBusy}
+                    iconOnly
+                    onClick={() => setConfirmAction({
+                      type: game.archived ? "restore" : "archive", game,
+                    })}
+                    size="sm"
+                    title={game.archived ? "Wiederherstellen" : "Archivieren"}
+                    variant="secondary"
+                  >
+                    {game.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}
+                  </Button>
+                  <Button
+                    aria-label={`${game.name} bearbeiten`}
+                    disabled={isLiveReadonly}
+                    iconOnly
+                    onClick={() => setFormGame(game)}
+                    size="sm"
+                    title={
+                      isLiveReadonly
+                        ? "Live-Spiele sind im Testmodus schreibgeschützt"
+                        : "Bearbeiten"
+                    }
+                    variant="secondary"
+                  >
+                    <Pencil size={18} />
+                  </Button>
+                  {game.canDelete === true && (
+                    <Button
+                      aria-label={`${game.name} löschen`}
+                      disabled={isLiveReadonly || actionBusy}
+                      iconOnly
+                      onClick={() => setConfirmAction({ type: "delete", game })}
+                      size="sm"
+                      title={
+                        isLiveReadonly
+                          ? "Live-Spiele sind im Testmodus schreibgeschützt"
+                          : "Löschen"
+                      }
+                      variant="danger-ghost"
+                    >
+                      <Trash2 size={18} />
+                    </Button>
                   )}
                 </div>
-              </div>
+              </Card>
             );
           })}
         </div>
       )}
 
-      {error && <Toast message={error} onClose={() => setError("")} />}
-      {toast && <Toast message={toast} onClose={() => setToast("")} />}
-      {previewGame &&
-        createPortal(
-          <div
-            className="game-image-preview-overlay"
-            onClick={() => setPreviewGame(null)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" || event.key === "Enter") {
-                setPreviewGame(null);
-              }
-            }}
-          >
-            <div
-              className="game-image-preview"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <img
-                src={previewGame.imageUrl}
-                alt={previewGame.name ? `${previewGame.name} Bild` : ""}
-              />
-              <strong>{previewGame.name}</strong>
-            </div>
-          </div>,
-          document.body,
-        )}
+      {formGame !== undefined && (
+        <GameFormModal
+          game={formGame}
+          onClose={() => setFormGame(undefined)}
+          onSuccess={async (message) => {
+            await fetchGames();
+            setToast(message);
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        busy={actionBusy}
+        busyLabel="Wird gespeichert …"
+        confirmLabel={actionLabels[confirmAction?.type]?.confirm}
+        danger={confirmAction?.type === "delete"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmedAction}
+        open={Boolean(confirmAction)}
+        title={actionLabels[confirmAction?.type]?.title}
+      >
+        <p>
+          {confirmAction?.type === "delete"
+            ? `„${confirmAction.game.name}“ wird endgültig gelöscht. Das ist nur ohne bestehende Verknüpfungen möglich.`
+            : confirmAction?.type === "archive"
+              ? `„${confirmAction.game.name}“ bleibt in vergangenen Abenden erhalten und steht für neue Spieleinträge nicht mehr zur Auswahl.`
+              : `„${confirmAction?.game.name || "Das Spiel"}“ steht wieder für neue Spieleinträge zur Verfügung.`}
+        </p>
+      </ConfirmDialog>
+
+      {previewGame && (
+        <GameImagePreview
+          game={previewGame}
+          onClose={() => setPreviewGame(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function GameImagePreview({ game, onClose }) {
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="admin-game-preview-overlay">
+      <div
+        aria-label={`Bildvorschau von ${game.name}`}
+        aria-modal="true"
+        className="admin-game-preview"
+        role="dialog"
+      >
+        <Button
+          aria-label="Bildvorschau schliessen"
+          className="admin-game-preview__close"
+          iconOnly
+          onClick={onClose}
+          size="sm"
+          variant="secondary"
+        >
+          <X size={18} />
+        </Button>
+        <img src={game.imageUrl} alt={game.name ? `${game.name} Bild` : ""} />
+        <strong>{game.name}</strong>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function GameListSkeleton() {
+  return (
+    <div className="admin-games-list" aria-label="Spiele werden geladen">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <Card className="admin-game-skeleton" key={index} padding="md">
+          <SkeletonBlock className="admin-game-skeleton__image" />
+          <div>
+            <SkeletonBlock className="admin-game-skeleton__name" />
+            <SkeletonBlock className="admin-game-skeleton__meta" />
+          </div>
+          <SkeletonBlock className="admin-game-skeleton__actions" />
+        </Card>
+      ))}
     </div>
   );
 }

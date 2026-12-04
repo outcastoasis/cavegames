@@ -8,12 +8,23 @@ const connectDB = require("./config/db");
 const userRoutes = require("./routes/userRoutes");
 const authRoutes = require("./routes/auth");
 const pollRoutes = require("./routes/pollRoutes");
-const uploadRoutes = require("./routes/uploads");
 const multer = require("multer");
+const { operationMiddleware } = require("./services/appOperationService");
 const { testModeMiddleware } = require("./utils/testMode");
+const {
+  startNotificationScheduler,
+} = require("./services/notificationScheduler");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+if (process.env.TRUST_PROXY_HOPS) {
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1) {
+    throw new Error("TRUST_PROXY_HOPS must be a positive integer");
+  }
+  app.set("trust proxy", trustProxyHops);
+}
 
 // Middleware
 app.use(
@@ -21,14 +32,16 @@ app.use(
     origin: process.env.CLIENT_ORIGIN,
     credentials: true, // <— WICHTIG!
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Test-Mode"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Test-Mode", "X-Backup-Ticket"],
+    exposedHeaders: ["Content-Disposition", "X-Backup-Ticket"],
   })
 );
 app.use(express.json());
 app.use(testModeMiddleware);
+app.use("/api", operationMiddleware);
 
 // MongoDB verbinden
-connectDB();
+connectDB().then(() => startNotificationScheduler());
 
 // Test-Route
 app.get("/api/test", (req, res) => {
@@ -49,20 +62,33 @@ app.use("/api/years", require("./routes/yearRoutes"));
 //User Routen
 app.use("/api/evenings", require("./routes/eveningRoutes"));
 app.use("/api/polls", pollRoutes);
+app.use("/api/notifications", require("./routes/notificationRoutes"));
 
 app.use("/api/games", require("./routes/gameRoutes"));
 
 app.use("/api/stats", require("./routes/statsRoutes"));
 
-app.use("/api/uploads", uploadRoutes);
 app.use("/api/test-mode", require("./routes/testModeRoutes"));
+app.use("/api/backups", require("./routes/backupRoutes"));
+app.use("/api/photo-cleanup", require("./routes/photoCleanupRoutes"));
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    return res.status(400).json({ error: err.message });
+    const isEveningPhotoUpload = req.originalUrl?.includes("/group-photo");
+    const message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? `Das Bild darf maximal ${isEveningPhotoUpload ? 10 : 8} MB gross sein.`
+        : err.message;
+    return res.status(400).json({ error: message });
   }
-  if (err.message === "Only JPG/PNG are allowed") {
-    return res.status(400).json({ error: err.message });
+  if (
+    err.message === "Only JPG/PNG are allowed" ||
+    err.message === "Unsupported image type" ||
+    err.message === "UNSUPPORTED_IMAGE_TYPE"
+  ) {
+    return res.status(400).json({
+      error: "Unterstützt werden JPEG, PNG, WebP, HEIC/HEIF und AVIF.",
+    });
   }
   next(err);
 });

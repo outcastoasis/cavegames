@@ -1,500 +1,669 @@
-// frontend/src/pages/Profile.jsx
-
-import { useEffect, useState, useRef } from "react";
-import { useParams, useNavigate, useOutletContext } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import {
+  Award,
+  BarChart3,
+  CalendarCheck2,
+  CalendarDays,
+  Camera,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FlaskConical,
+  Gauge,
+  Medal,
+  Percent,
+  Shield,
+  Trophy,
+  UserRoundCheck,
+} from "lucide-react";
+import { useAuth } from "../context/authState";
+import { useTestMode } from "../context/testMode";
 import API from "../services/api";
-import ChartWrapper from "../components/charts/ChartWrapper";
+import ActivityHeatmap from "../components/charts/ActivityHeatmap";
+import BarYearComparison from "../components/charts/BarYearComparison";
 import ChartPlaceholder from "../components/charts/ChartPlaceholder";
+import ChartWrapper from "../components/charts/ChartWrapper";
 import LinePointsChart from "../components/charts/LinePointsChart";
-import PiePlacementChart from "../components/charts/PiePlacementChart";
 import MultiYearPointsChart from "../components/charts/MultiYearPointsChart";
 import MultiYearWinRateChart from "../components/charts/MultiYearWinRateChart";
-import BarYearComparison from "../components/charts/BarYearComparison";
-import ActivityHeatmap from "../components/charts/ActivityHeatmap";
+import PiePlacementChart from "../components/charts/PiePlacementChart";
 import defaultAvatar from "../assets/images/avatar.jpg";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import { SkeletonBlock } from "../components/ui/Skeleton";
+import Switch from "../components/ui/Switch";
 import Toast from "../components/ui/Toast";
 import { formatSwissDate } from "../utils/swissDateTime";
-
+import { YEAR_STATUSES, getYearStatus } from "../utils/yearLifecycle";
 import "../styles/pages/Profile.css";
+
+const YEAR_CHART_OPTIONS = [
+  { value: "placements", label: "Plätze" },
+  { value: "points", label: "Punkte" },
+  { value: "activity", label: "Aktivität" },
+];
+
+const MULTI_CHART_OPTIONS = [
+  { value: "points", label: "Punkte" },
+  { value: "winRate", label: "Siege" },
+  { value: "placements", label: "Plätze" },
+  { value: "activity", label: "Aktivität" },
+];
+
+function MetricCard({ icon, label, value, wide = false }) {
+  return (
+    <Card
+      className={`profile-metric${wide ? " profile-metric--wide" : ""}`}
+      padding="sm"
+    >
+      <span className="profile-metric__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="profile-metric__label">{label}</span>
+      <strong className="profile-metric__value">{value}</strong>
+    </Card>
+  );
+}
+
+function SectionHeading({ count, eyebrow, title }) {
+  return (
+    <div className="profile-section-heading">
+      <div>
+        {eyebrow && <span>{eyebrow}</span>}
+        <h2>{title}</h2>
+      </div>
+      {count != null && <strong>{count}</strong>}
+    </div>
+  );
+}
+
+const formatProfileNumber = (value, maximumFractionDigits = 0) => {
+  if (value == null || value === "") return "–";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "–";
+
+  return new Intl.NumberFormat("de-CH", {
+    maximumFractionDigits,
+  }).format(number);
+};
+
+const formatProfilePercent = (value) => {
+  const formattedValue = formatProfileNumber(value, 1);
+  return formattedValue === "–" ? "–" : `${formattedValue}%`;
+};
 
 export default function Profile() {
   const { setTitle } = useOutletContext();
   const { user, setUser } = useAuth();
-  const { id } = useParams(); // Profil anderer möglich: /profile/:id
+  const { testMode, setTestMode } = useTestMode();
   const navigate = useNavigate();
-
-  const userId = id || user?._id;
+  const userId = user?._id;
 
   const [yearList, setYearList] = useState([]);
   const [selectedYear, setSelectedYear] = useState(null);
-
-  const [yearStats, setYearStats] = useState(null); // Jahresansicht
-  const [multiStats, setMultiStats] = useState(null); // Alle Jahre
-
+  const [yearStats, setYearStats] = useState(null);
+  const [multiStats, setMultiStats] = useState(null);
+  const [loadingYears, setLoadingYears] = useState(true);
   const [loadingYear, setLoadingYear] = useState(false);
   const [loadingMulti, setLoadingMulti] = useState(false);
-
-  const [viewAllYears, setViewAllYears] = useState(false); // Toggle Ansicht
-
+  const [yearListError, setYearListError] = useState("");
+  const [yearError, setYearError] = useState("");
+  const [multiError, setMultiError] = useState("");
+  const [viewAllYears, setViewAllYears] = useState(false);
+  const [showMoreYearStats, setShowMoreYearStats] = useState(false);
+  const [activeYearChart, setActiveYearChart] = useState("placements");
+  const [activeMultiChart, setActiveMultiChart] = useState("points");
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [toast, setToast] = useState(null);
-  const toastTimer = useRef(null);
+  const avatarInputRef = useRef(null);
+  const selectedYearRef = useRef(null);
+  useEffect(() => { selectedYearRef.current = selectedYear; }, [selectedYear]);
+  const startYearRequest = useDataRequest();
+  const startYearsRequest = useDataRequest();
+  const startMultiRequest = useDataRequest();
+
+  const loadYearStats = useCallback(
+    async (year, { signal, keepData = false } = {}) => {
+      if (!year || !userId) return true;
+      const request = startYearRequest(signal);
+      if (!keepData) setLoadingYear(true);
+      if (!keepData) setYearStats(null);
+
+      try {
+        const response = await API.get(`/stats/user/${userId}?year=${year}`, { signal: request.signal });
+        if (!request.isCurrent()) return false;
+        setYearError("");
+        setYearStats(response.data);
+      } catch (error) {
+        if (!request.isCurrent()) return false;
+        console.error("Fehler beim Laden der Jahresstatistik:", error);
+        setYearError(
+          error?.response?.status === 404
+            ? "Für dieses Jahr ist noch keine Statistik vorhanden."
+            : "Die Jahresstatistik konnte nicht geladen werden.",
+        );
+        return false;
+      } finally {
+        if (request.isCurrent()) setLoadingYear(false);
+        request.finish();
+      }
+      return true;
+    },
+    [userId, startYearRequest],
+  );
+
+  const loadAvailableYears = useCallback(async ({ signal, preserveSelection = false, loadStats = true } = {}) => {
+    if (!userId) return true;
+    const request = startYearsRequest(signal);
+    if (!preserveSelection) setLoadingYears(true);
+
+    try {
+      const response = await API.get("/years", { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      const statisticalYears = response.data.filter(
+        (item) => getYearStatus(item) !== YEAR_STATUSES.PLANNED,
+      );
+      const years = statisticalYears
+        .map((item) => item.year)
+        .sort((a, b) => b - a);
+      const activeYear = statisticalYears.find(
+        (item) => getYearStatus(item) === YEAR_STATUSES.ACTIVE,
+      );
+      const initialYear = activeYear?.year || years[0] || null;
+
+      setYearListError("");
+      setYearList(years);
+      const nextYear = preserveSelection && years.includes(selectedYearRef.current)
+        ? selectedYearRef.current : initialYear;
+      setSelectedYear(nextYear);
+      if (!nextYear) {
+        startYearRequest(signal).finish();
+        setYearStats(null);
+        setYearError("");
+        setLoadingYear(false);
+      }
+      if (loadStats && nextYear) return await loadYearStats(nextYear, {
+        signal: request.signal, keepData: preserveSelection && nextYear === selectedYearRef.current,
+      });
+      return { year: nextYear };
+    } catch (error) {
+      if (!request.isCurrent()) return false;
+      console.error("Fehler beim Laden der Jahre:", error);
+      setYearListError("Die Spieljahre konnten nicht geladen werden.");
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoadingYears(false);
+      request.finish();
+    }
+  }, [loadYearStats, userId, startYearsRequest, startYearRequest]);
+
+  const loadMultiYearStats = useCallback(async ({ signal, keepData = false } = {}) => {
+    if (!userId) return true;
+    const request = startMultiRequest(signal);
+    if (!keepData) setLoadingMulti(true);
+
+    try {
+      const response = await API.get(`/stats/user/${userId}/all`, { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setMultiError("");
+      setMultiStats(response.data);
+    } catch (error) {
+      if (!request.isCurrent()) return false;
+      console.error("Fehler beim Laden der Gesamtstatistik:", error);
+      setMultiError(
+        error?.response?.status === 404
+          ? "Es ist noch keine Gesamtstatistik vorhanden."
+          : "Die Gesamtstatistik konnte nicht geladen werden.",
+      );
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoadingMulti(false);
+      request.finish();
+    }
+    return true;
+  }, [userId, startMultiRequest]);
+  usePageRefresh(async (options) => {
+    const years = await loadAvailableYears({ ...options, preserveSelection: true, loadStats: false });
+    if (years === false) return false;
+    return viewAllYears ? loadMultiYearStats({ ...options, keepData: true })
+      : loadYearStats(years.year, { ...options, keepData: years.year === selectedYear });
+  }, { blocked: avatarUploading });
 
   useEffect(() => {
     setTitle("Profil");
     loadAvailableYears();
-  }, []);
+  }, [loadAvailableYears, setTitle]);
 
-  async function loadAvailableYears() {
-    try {
-      const res = await API.get("/years");
-      const yrs = res.data.map((y) => y.year).sort((a, b) => b - a);
+  const selectedYearIndex = yearList.indexOf(selectedYear);
+  const previousYear =
+    selectedYearIndex >= 0 ? yearList[selectedYearIndex + 1] : null;
+  const nextYear = selectedYearIndex > 0 ? yearList[selectedYearIndex - 1] : null;
 
-      setYearList(yrs);
-      setSelectedYear(yrs[0]);
-      loadYearStats(yrs[0]);
-    } catch (err) {
-      console.error("Fehler beim Laden der Jahre:", err);
-    }
-  }
-
-  async function loadYearStats(year) {
-    if (!year) return;
-    setLoadingYear(true);
-    try {
-      const res = await API.get(`/stats/user/${userId}?year=${year}`);
-      setYearStats(res.data);
-    } catch (err) {
-      console.error("Fehler beim Laden der Jahresstatistik:", err);
-    }
-    setLoadingYear(false);
-  }
-
-  async function loadMultiYearStats() {
-    setLoadingMulti(true);
-    try {
-      const res = await API.get(`/stats/user/${userId}/all`);
-      setMultiStats(res.data);
-    } catch (err) {
-      console.error("Fehler Multi-Year:", err);
-    }
-    setLoadingMulti(false);
-  }
-
-  // Toggle zwischen Jahresansicht und globaler Ansicht
-  function toggleViewAll() {
-    const next = !viewAllYears;
-    setViewAllYears(next);
-    if (next && !multiStats) loadMultiYearStats();
-  }
-
-  // Hilfsfunktion für KPI
-  function KpiCard({ title, value }) {
-    return (
-      <div className="kpi-card">
-        <div className="kpi-title">{title}</div>
-        <div className="kpi-value">{value}</div>
-      </div>
+  const topThreeRate = useMemo(() => {
+    if (!yearStats?.eveningsAttended) return 0;
+    return Math.round(
+      ((yearStats.firstPlaces + yearStats.secondPlaces + yearStats.thirdPlaces) /
+        yearStats.eveningsAttended) *
+        100,
     );
-  }
+  }, [yearStats]);
 
-  function showToast(message) {
-    // Falls noch ein Timer läuft → löschen
-    if (toastTimer.current) {
-      clearTimeout(toastTimer.current);
-    }
+  const placementsByEvening = useMemo(
+    () =>
+      new Map(
+        (yearStats?.placementTrend || []).map((entry) => [
+          String(entry.eveningId),
+          entry.place,
+        ]),
+      ),
+    [yearStats],
+  );
 
-    setToast(message);
+  const showToast = useCallback((message) => setToast(message), []);
 
-    // Neuer Timer für 2.5s
-    toastTimer.current = setTimeout(() => {
-      setToast(null);
-      toastTimer.current = null;
-    }, 2500);
-  }
+  const handleAvatarChange = async (event) => {
+    const file = event.target.files[0];
+    if (!file || avatarUploading) return;
 
-  async function handleAvatarChange(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    showToast("Profilbild wird hochgeladen...");
+    setAvatarUploading(true);
+    showToast("Profilbild wird hochgeladen …");
 
     try {
       const formData = new FormData();
       formData.append("file", file);
-
-      const res = await API.patch(`/users/${userId}/avatar`, formData, {
+      const response = await API.patch(`/users/${userId}/avatar`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      if (res.data.url) {
-        setUser((prev) => ({
-          ...prev,
-          profileImageUrl: res.data.url,
+      if (response.data.url) {
+        setUser((currentUser) => ({
+          ...currentUser,
+          profileImageUrl: response.data.url,
         }));
-
-        localStorage.setItem(
-          "user",
-          JSON.stringify({
-            ...user,
-            profileImageUrl: res.data.url,
-          }),
-        );
-
-        showToast("Profilbild erfolgreich aktualisiert!");
+        showToast(response.data.warning || "Profilbild aktualisiert");
       }
-    } catch (err) {
-      const status = err?.response?.status;
-      const apiMsg = err?.response?.data?.error;
+    } catch (error) {
+      const status = error?.response?.status;
+      const apiMessage = error?.response?.data?.error;
 
-      if (status === 413) showToast(apiMsg || "Bild ist zu gross");
+      if (status === 413) showToast(apiMessage || "Bild ist zu gross");
       else if (status === 415)
-        showToast(apiMsg || "Bildformat nicht unterstützt");
-      else showToast(apiMsg || "Fehler beim Hochladen des Profilbildes");
+        showToast(apiMessage || "Bildformat wird nicht unterstützt");
+      else showToast(apiMessage || "Profilbild konnte nicht hochgeladen werden");
     } finally {
-      // erlaubt, dieselbe Datei erneut auszuwählen
-      e.target.value = "";
+      setAvatarUploading(false);
+      event.target.value = "";
     }
-  }
+  };
+
+  const handleViewChange = (view) => {
+    const showAllYears = view === "all";
+    setViewAllYears(showAllYears);
+    if (showAllYears && !multiStats && !loadingMulti) loadMultiYearStats();
+  };
+
+  const handleYearChange = (year) => {
+    if (!year || year === selectedYear) return;
+    setSelectedYear(year);
+    setShowMoreYearStats(false);
+    loadYearStats(year);
+  };
 
   return (
-    <div className="profile-page">
+    <div className="page-shell profile-page">
+      {yearListError && yearList.length > 0 && <Feedback message={yearListError} onRetry={() => loadAvailableYears({ preserveSelection: true })} />}
+      {!viewAllYears && yearError && yearStats && <Feedback message={yearError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
+      {viewAllYears && multiError && multiStats && <Feedback message={multiError} onRetry={() => loadMultiYearStats({ keepData: true })} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
-      {/* ==== PROFILKARTE ==== */}
-      <div className="profile-card-modern">
-        {/* Avatar mit Klick zum Ändern */}
-        <div className="profile-avatar-section">
-          <input
-            type="file"
-            id="avatarInput"
-            accept="image/*"
-            hidden
-            onChange={handleAvatarChange}
-          />
 
-          <div
-            className="avatar-click-area"
-            onClick={() => document.getElementById("avatarInput").click()}
-          >
-            <img
-              src={user?.profileImageUrl || defaultAvatar}
-              alt="Profilbild"
-              className="avatar-img"
+      <div className="profile-header-grid">
+        <Card as="section" className="profile-identity" padding="md">
+          <div className="profile-avatar-section">
+            <input
+              type="file"
+              ref={avatarInputRef}
+              accept="image/*"
+              hidden
+              onChange={handleAvatarChange}
             />
+            <button
+              type="button"
+              className="profile-avatar-button"
+              onClick={() => avatarInputRef.current?.click()}
+              aria-label="Profilbild ändern"
+              disabled={avatarUploading}
+            >
+              <img
+                src={user?.profileImageUrl || defaultAvatar}
+                alt=""
+                className="profile-avatar-image"
+              />
+              <span className="profile-avatar-edit" aria-hidden="true">
+                <Camera size={16} />
+              </span>
+            </button>
           </div>
-        </div>
 
-        {/* Name */}
-        <h2 className="profile-name-center">{user?.displayName}</h2>
-
-        {/* Info Rows */}
-        <div className="profile-info-list">
-          <div className="info-row">
-            <span className="info-label">Benutzername</span>
-            <span className="info-value">{user?.username}</span>
+          <div className="profile-identity__copy">
+            <span className="profile-identity__eyebrow">Dein Profil</span>
+            <h1>{user?.displayName || "Spieler"}</h1>
+            <p>@{user?.username || "–"}</p>
+            {user?.role === "admin" && (
+              <span className="profile-role-badge">
+                <Shield size={14} aria-hidden="true" />
+                Admin
+              </span>
+            )}
           </div>
+        </Card>
 
-          <div className="info-row">
-            <span className="info-label">Rolle</span>
-            <span className="info-value">
-              {user?.role === "admin" ? "Admin" : "Spieler"}
+        {user?.role === "admin" && (
+          <Card
+            as="section"
+            className="profile-mode-card"
+            padding="md"
+            variant={testMode ? "accent" : "muted"}
+          >
+            <span className="profile-mode-card__icon" aria-hidden="true">
+              <FlaskConical size={20} />
             </span>
-          </div>
-        </div>
-
-        {/* Logout unten */}
-        <button
-          className="button danger logout-btn"
-          onClick={() => {
-            localStorage.removeItem("token");
-            navigate("/login");
-          }}
-        >
-          Logout
-        </button>
+            <Switch
+              checked={testMode}
+              description="Testdaten getrennt von Live-Daten verwenden."
+              label={testMode ? "Testmodus aktiv" : "Live-Modus aktiv"}
+              onChange={setTestMode}
+            />
+          </Card>
+        )}
       </div>
 
-      {/* ==== ANSICHTSWECHSEL ==== */}
-      <div className="view-switch">
-        <button
-          className={`button ${!viewAllYears ? "primary" : "neutral"}`}
-          onClick={() => {
-            setViewAllYears(false);
-            loadYearStats(selectedYear);
-          }}
-        >
-          Jahresstatistik
-        </button>
+      <SegmentedControl
+        ariaLabel="Statistikzeitraum auswählen"
+        className="profile-view-control"
+        onChange={handleViewChange}
+        options={[
+          { label: "Jahresstatistik", value: "year" },
+          { label: "Alle Jahre", value: "all" },
+        ]}
+        value={viewAllYears ? "all" : "year"}
+      />
 
-        <button
-          className={`button ${viewAllYears ? "primary" : "neutral"}`}
-          onClick={toggleViewAll}
-        >
-          Alle Jahre
-        </button>
-      </div>
-
-      {/* ===========================================================
-                    J A H R E S   S T A T I S T I K
-          =========================================================== */}
       {!viewAllYears && (
-        <div>
-          {/* Jahr-Steuerung */}
-          <div className="year-controls">
-            <select
-              className="year-select"
-              value={selectedYear || ""}
-              onChange={(e) => {
-                const y = Number(e.target.value);
-                setSelectedYear(y);
-                loadYearStats(y);
-              }}
-            >
-              {yearList.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+        <section className="profile-view" aria-labelledby="profile-year-title">
+          <div className="profile-year-heading">
+            <SectionHeading
+              eyebrow={yearStats?.isFinal === false ? "Spieljahr · Zwischenstand" : "Spieljahr"}
+              title={selectedYear || "Statistik"}
+            />
 
-            <button
-              className="button"
-              disabled={!yearList.includes(selectedYear + 1)}
-              onClick={() => {
-                const next = selectedYear + 1;
-                setSelectedYear(next);
-                loadYearStats(next);
-              }}
-            >
-              Nächstes Jahr →
-            </button>
+            {yearList.length > 0 && (
+              <div className="profile-year-controls">
+                <Button
+                  aria-label="Vorheriges Jahr anzeigen"
+                  disabled={!previousYear || loadingYear}
+                  iconOnly
+                  onClick={() => handleYearChange(previousYear)}
+                  size="sm"
+                  variant="secondary"
+                >
+                  <ChevronLeft size={19} />
+                </Button>
 
-            <button
-              className="button"
-              disabled={!yearList.includes(selectedYear - 1)}
-              onClick={() => {
-                const prev = selectedYear - 1;
-                setSelectedYear(prev);
-                loadYearStats(prev);
-              }}
-            >
-              ← Vorjahr
-            </button>
+                <select
+                  aria-label="Spieljahr"
+                  className="profile-year-select"
+                  value={selectedYear || ""}
+                  onChange={(event) => handleYearChange(Number(event.target.value))}
+                  disabled={loadingYear}
+                >
+                  {yearList.map((year) => (
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
+                  ))}
+                </select>
+
+                <Button
+                  aria-label="Nächstes Jahr anzeigen"
+                  disabled={!nextYear || loadingYear}
+                  iconOnly
+                  onClick={() => handleYearChange(nextYear)}
+                  size="sm"
+                  variant="secondary"
+                >
+                  <ChevronRight size={19} />
+                </Button>
+              </div>
+            )}
           </div>
 
-          {loadingYear && <p>Lade Jahresstatistik...</p>}
+          {loadingYears || loadingYear ? (
+            <ProfileStatsSkeleton />
+          ) : yearListError && !yearList.length ? (
+            <Feedback message={yearListError} onRetry={loadAvailableYears} />
+          ) : yearError && !yearStats ? (
+            <Feedback
+              message={yearError}
+              onRetry={() => loadYearStats(selectedYear)}
+            />
+          ) : !selectedYear ? (
+            <Card className="profile-state" variant="muted">
+              <CalendarDays size={22} aria-hidden="true" />
+              <p>Noch keine Spieljahre vorhanden.</p>
+            </Card>
+          ) : (
+            yearStats && (
+              <>
+                <div className="profile-metric-grid profile-metric-grid--primary">
+                  <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(yearStats.totalPoints)} />
+                  <MetricCard icon={<CalendarCheck2 size={19} />} label="Teilnahmen" value={formatProfileNumber(yearStats.eveningsAttended)} />
+                  <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />
+                  <MetricCard icon={<Medal size={19} />} label="Ø Platz" value={formatProfileNumber(yearStats.averagePlacement, 1)} />
+                </div>
 
-          {yearStats && (
-            <div>
-              {/* KPIs */}
-              <div className="kpi-grid">
-                <KpiCard title="Gesamtpunkte" value={yearStats.totalPoints} />
-                <KpiCard
-                  title="Durchschnitt"
-                  value={yearStats.avgPoints.toFixed(1)}
-                />
-                <KpiCard
-                  title="Teilnahmen"
-                  value={yearStats.eveningsAttended}
-                />
-                <KpiCard
-                  title="Teilnahmequote"
-                  value={`${yearStats.attendanceRate}%`}
-                />
-                <KpiCard title="Gewinnrate" value={`${yearStats.winRate}%`} />
-                <KpiCard
-                  title="Top-3 Quote"
-                  value={`${
-                    Math.round(
-                      ((yearStats.firstPlaces +
-                        yearStats.secondPlaces +
-                        yearStats.thirdPlaces) /
-                        yearStats.eveningsAttended) *
-                        100,
-                    ) || 0
-                  }%`}
-                />
-                <KpiCard
-                  title="Spielleiter"
-                  value={`${yearStats.spielleiterCount}×`}
-                />
-                <KpiCard
-                  title="Ø Platzierung"
-                  value={yearStats.averagePlacement || "-"}
-                />
-                <KpiCard
-                  title="Beste Punkte"
-                  value={yearStats.bestEveningPoints}
-                />
-                <KpiCard
-                  title="Schlechteste Punkte"
-                  value={yearStats.worstEveningPoints}
-                />
-                <KpiCard
-                  title="Peak-Performance"
-                  value={yearStats.peakPerformance}
-                />
-              </div>
+                <Button
+                  className="profile-more-button"
+                  fullWidth
+                  onClick={() => setShowMoreYearStats((expanded) => !expanded)}
+                  trailingIcon={<ChevronDown className={showMoreYearStats ? "is-expanded" : ""} size={18} />}
+                  variant="ghost"
+                  aria-expanded={showMoreYearStats}
+                >
+                  {showMoreYearStats ? "Weniger Kennzahlen" : "Mehr Kennzahlen"}
+                </Button>
 
-              <ChartWrapper title="Platzierungsverteilung">
-                {yearStats.firstPlaces +
-                  yearStats.secondPlaces +
-                  yearStats.thirdPlaces >
-                0 ? (
-                  <PiePlacementChart data={yearStats} />
-                ) : (
-                  <ChartPlaceholder text="Keine Platzierungen vorhanden" />
+                {showMoreYearStats && (
+                  <div className="profile-metric-grid profile-metric-grid--secondary">
+                    <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(yearStats.avgPoints, 1)} />
+                    <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(yearStats.attendanceRate)} />
+                    <MetricCard icon={<Award size={19} />} label="Top 3" value={`${topThreeRate}%`} />
+                    <MetricCard icon={<Shield size={19} />} label="Spielleiter" value={`${formatProfileNumber(yearStats.spielleiterCount)}×`} />
+                    <MetricCard icon={<BarChart3 size={19} />} label="Bester Abend" value={formatProfileNumber(yearStats.bestEveningPoints)} />
+                    <MetricCard icon={<BarChart3 size={19} />} label="Tiefster Abend" value={formatProfileNumber(yearStats.worstEveningPoints)} />
+                    <MetricCard icon={<Trophy size={19} />} label="Top-3-Schnitt" value={formatProfileNumber(yearStats.peakPerformance, 1)} />
+                  </div>
                 )}
-              </ChartWrapper>
 
-              <ChartWrapper title="Punktetrend">
-                {yearStats.scoreTrend?.length ? (
-                  <LinePointsChart data={yearStats.scoreTrend} />
-                ) : (
-                  <ChartPlaceholder text="Noch keine Daten" />
-                )}
-              </ChartWrapper>
+                <section className="profile-section">
+                  <SectionHeading eyebrow="Auswertung" title="Dein Jahr" />
+                  <SegmentedControl
+                    ariaLabel="Jahresdiagramm auswählen"
+                    className="profile-chart-control profile-chart-control--scroll"
+                    onChange={setActiveYearChart}
+                    options={YEAR_CHART_OPTIONS}
+                    value={activeYearChart}
+                  />
 
-              {/* Tabelle der Abende */}
-              <h2 className="section-title">Alle Abende</h2>
-              <table className="profile-table">
-                <thead>
-                  <tr>
-                    <th>Datum</th>
-                    <th>Punkte</th>
-                    <th>Platz</th>
-                    <th></th>
-                  </tr>
-                </thead>
+                  {activeYearChart === "placements" && (
+                    <ChartWrapper title="Platzierungen">
+                      {yearStats.firstPlaces + yearStats.secondPlaces + yearStats.thirdPlaces + yearStats.otherPlaces > 0 ? (
+                        <PiePlacementChart data={yearStats} />
+                      ) : (
+                        <ChartPlaceholder text="Keine Platzierungen vorhanden" />
+                      )}
+                    </ChartWrapper>
+                  )}
 
-                <tbody>
-                  {yearStats.scoreTrend.map((entry, i) => (
-                    <tr key={i}>
-                      <td>
-                        {formatSwissDate(entry.date)}
-                      </td>
-                      <td>{entry.points}</td>
-                      <td>{yearStats.placementTrend?.[i]?.place || "-"}</td>
-                      <td>
-                        <button
-                          className="table-btn"
-                          onClick={() => navigate(`/abende/${entry.eveningId}`)}
-                        >
-                          Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  {activeYearChart === "points" && (
+                    <ChartWrapper title="Punkteverlauf">
+                      {yearStats.scoreTrend?.length ? (
+                        <LinePointsChart data={yearStats.scoreTrend} />
+                      ) : (
+                        <ChartPlaceholder text="Noch keine Punkte vorhanden" />
+                      )}
+                    </ChartWrapper>
+                  )}
+
+                  {activeYearChart === "activity" && (
+                    <ChartWrapper title={`Teilnahmen ${selectedYear}`}>
+                      <ActivityHeatmap
+                        years={[selectedYear]}
+                        showYearLabel={false}
+                        byYear={{
+                          [selectedYear]: {
+                            totalPossibleEvenings: yearStats.totalPossibleEvenings,
+                            eveningsAttended: yearStats.eveningsAttended,
+                          },
+                        }}
+                      />
+                    </ChartWrapper>
+                  )}
+                </section>
+
+                <section className="profile-section">
+                  <SectionHeading count={yearStats.scoreTrend?.length || 0} eyebrow="Verlauf" title="Spielabende" />
+                  {yearStats.scoreTrend?.length ? (
+                    <ul className="profile-evening-list">
+                      {yearStats.scoreTrend.map((entry, index) => {
+                        const eveningId = String(entry.eveningId || "");
+                        const placement = placementsByEvening.get(eveningId) ?? yearStats.placementTrend?.[index]?.place;
+                        const formattedDate = formatSwissDate(entry.date, {
+                          weekday: "short",
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        });
+
+                        return (
+                          <Card as="li" key={eveningId || index} padding="none">
+                            <button
+                              type="button"
+                              className="profile-evening-entry"
+                              onClick={() => navigate(`/abende/${entry.eveningId}`)}
+                              aria-label={`Spieleabend vom ${formattedDate} öffnen`}
+                            >
+                              <span className="profile-evening-date">
+                                <CalendarDays size={18} aria-hidden="true" />
+                                <strong>{formattedDate}</strong>
+                              </span>
+                              <span className="profile-evening-metrics">
+                                <span><small>Punkte</small><strong>{formatProfileNumber(entry.points, 1)}</strong></span>
+                                <span><small>Platz</small><strong>{placement == null ? "–" : formatProfileNumber(placement, 1)}</strong></span>
+                              </span>
+                              <span className="profile-evening-action" aria-hidden="true">
+                                <span>Details</span><ChevronRight size={18} />
+                              </span>
+                            </button>
+                          </Card>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Card className="profile-state" variant="muted">
+                      <CalendarDays size={22} aria-hidden="true" />
+                      <p>Für dieses Jahr sind noch keine Abende vorhanden.</p>
+                    </Card>
+                  )}
+                </section>
+              </>
+            )
           )}
-        </div>
+        </section>
       )}
 
-      {/* ===========================================================
-                       A L L E   J A H R E
-          =========================================================== */}
       {viewAllYears && (
-        <div>
-          {loadingMulti && <p>Lade Gesamtstatistik...</p>}
+        <section className="profile-view">
+          <SectionHeading eyebrow="Gesamtstatistik" title="Alle Jahre" />
+          {loadingMulti ? (
+            <ProfileStatsSkeleton />
+          ) : multiError && !multiStats ? (
+            <Feedback message={multiError} onRetry={loadMultiYearStats} />
+          ) : (
+            multiStats && (
+              <>
+                <div className="profile-metric-grid profile-metric-grid--global">
+                  <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(multiStats.global.totalPoints)} />
+                  <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(multiStats.global.avgPoints, 1)} />
+                  <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(multiStats.global.attendanceRate)} />
+                  <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(multiStats.global.winRate)} />
+                  <MetricCard icon={<Medal size={19} />} label="Ø Platz" value={formatProfileNumber(multiStats.global.avgPlacement, 1)} wide />
+                </div>
 
-          {multiStats && (
-            <div>
-              {/* KPI GRID GLOBAL */}
-              <div className="kpi-grid">
-                <KpiCard
-                  title="Gesamtpunkte"
-                  value={multiStats.global.totalPoints}
-                />
-                <KpiCard
-                  title="Gesamt-Ø Punkte"
-                  value={multiStats.global.avgPoints}
-                />
-                <KpiCard
-                  title="Teilnahmequote"
-                  value={`${multiStats.global.attendanceRate}%`}
-                />
-                <KpiCard
-                  title="Gewinnrate"
-                  value={`${multiStats.global.winRate}%`}
-                />
-                <KpiCard
-                  title="Ø Platzierung"
-                  value={multiStats.global.avgPlacement || "-"}
-                />
-              </div>
+                <section className="profile-section">
+                  <SectionHeading eyebrow="Entwicklung" title="Jahresvergleich" />
+                  <SegmentedControl
+                    ariaLabel="Gesamtdiagramm auswählen"
+                    className="profile-chart-control profile-chart-control--scroll"
+                    onChange={setActiveMultiChart}
+                    options={MULTI_CHART_OPTIONS}
+                    value={activeMultiChart}
+                  />
 
-              {/* Punkte Verlauf */}
-              <div className="chart-card">
-                <h2 className="section-title">Punkteverlauf über alle Jahre</h2>
-                <MultiYearPointsChart
-                  years={multiStats.years}
-                  byYear={multiStats.byYear}
-                />
-              </div>
+                  {activeMultiChart === "points" && (
+                    <ChartWrapper title="Punkte pro Jahr"><MultiYearPointsChart years={multiStats.years} byYear={multiStats.byYear} /></ChartWrapper>
+                  )}
+                  {activeMultiChart === "winRate" && (
+                    <ChartWrapper title="Gewinnrate pro Jahr"><MultiYearWinRateChart years={multiStats.years} byYear={multiStats.byYear} /></ChartWrapper>
+                  )}
+                  {activeMultiChart === "placements" && (
+                    <ChartWrapper title="Platzierungen pro Jahr"><BarYearComparison years={multiStats.years} byYear={multiStats.byYear} /></ChartWrapper>
+                  )}
+                  {activeMultiChart === "activity" && (
+                    <ChartWrapper title="Teilnahmen pro Jahr"><ActivityHeatmap years={multiStats.years} byYear={multiStats.byYear} /></ChartWrapper>
+                  )}
+                </section>
 
-              {/* Gewinnrate Verlauf */}
-              <div className="chart-card">
-                <h2 className="section-title">Gewinnrate über alle Jahre</h2>
-                <MultiYearWinRateChart
-                  years={multiStats.years}
-                  byYear={multiStats.byYear}
-                />
-              </div>
-
-              {/* Jahresvergleich */}
-              <div className="chart-card">
-                <h2 className="section-title">Platzierungen pro Jahr</h2>
-                <BarYearComparison
-                  years={multiStats.years}
-                  byYear={multiStats.byYear}
-                />
-              </div>
-
-              <div className="chart-card">
-                <h2 className="section-title">Aktivitäts-Heatmap</h2>
-                <ActivityHeatmap
-                  years={multiStats.years}
-                  byYear={multiStats.byYear}
-                />
-              </div>
-
-              {/* Jahr-für-Jahr Vergleich */}
-              <h2 className="section-title">Jahr-für-Jahr Vergleich</h2>
-
-              <div className="year-compare-grid">
-                {multiStats.years.map((y) => {
-                  const ys = multiStats.byYear[y];
-                  return (
-                    <div className="year-card" key={y}>
-                      <h3>{y}</h3>
-
-                      <div className="year-row">
-                        <span>Punkte:</span>
-                        <span className="value">{ys.totalPoints}</span>
-                      </div>
-
-                      <div className="year-row">
-                        <span>Teilnahmen:</span>
-                        <span className="value">
-                          {ys.eveningsAttended}/
-                          {ys.totalPossibleEvenings ?? "?"}
-                        </span>
-                      </div>
-
-                      <div className="year-row">
-                        <span>Gewinnrate:</span>
-                        <span className="value">{ys.winRate}%</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                <section className="profile-section">
+                  <SectionHeading count={multiStats.years.length} eyebrow="Übersicht" title="Jahr für Jahr" />
+                  <div className="profile-year-grid">
+                    {multiStats.years.map((year) => {
+                      const stats = multiStats.byYear[year];
+                      return (
+                        <Card as="article" className="profile-year-card" key={year} padding="md">
+                          <h3>{year}</h3>
+                          <dl>
+                            <div><dt>Punkte</dt><dd>{formatProfileNumber(stats.totalPoints)}</dd></div>
+                            <div><dt>Teilnahmen</dt><dd>{stats.eveningsAttended}/{stats.totalPossibleEvenings ?? "–"}</dd></div>
+                            <div><dt>Gewinnrate</dt><dd>{formatProfilePercent(stats.winRate)}</dd></div>
+                          </dl>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                </section>
+              </>
+            )
           )}
-        </div>
+        </section>
       )}
+    </div>
+  );
+}
+
+function ProfileStatsSkeleton() {
+  return (
+    <div className="profile-skeleton" aria-label="Profilstatistik wird geladen">
+      <div className="profile-skeleton__metrics">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <SkeletonBlock key={index} />
+        ))}
+      </div>
+      <SkeletonBlock className="profile-skeleton__chart" />
     </div>
   );
 }

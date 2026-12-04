@@ -19,6 +19,7 @@ const eveningSchema = new mongoose.Schema(
     spieljahr: { type: Number, required: true },
     organizerId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     spielleiterId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    location: { type: String, trim: true, maxlength: 120, default: null },
     participantIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     pollId: { type: mongoose.Schema.Types.ObjectId, ref: "Poll" },
     status: {
@@ -27,8 +28,22 @@ const eveningSchema = new mongoose.Schema(
       default: "offen",
     },
     games: [gameSchema],
+    // Transactional receipts also survive deletion of a game entry. Repeating
+    // an acknowledged/lost request must never recreate that deleted entry.
+    gameAddRequests: { type: [new mongoose.Schema({
+      key: String,
+      actorId: mongoose.Schema.Types.ObjectId,
+      fingerprint: String,
+    }, { _id: false })], default: undefined },
     groupPhotoUrl: String,
     groupPhotoPublicId: String,
+    groupPhotoVersion: Number,
+    groupPhotoFormat: String,
+    groupPhotoWidth: Number,
+    groupPhotoHeight: Number,
+    groupPhotoBytes: Number,
+    groupPhotoOriginalFilename: String,
+    groupPhotoUploadedAt: Date,
 
     // NEU (optional, später per Aggregation setzbar):
     winnerIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],

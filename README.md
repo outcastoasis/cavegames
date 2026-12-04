@@ -13,10 +13,14 @@ Die Anwendung ist **mobiloptimiert**, **modern gestaltet**, **datenschutzfreundl
 - 📅 Planung von Spieleabenden mit Termin-Umfragen (ähnlich Doodle)
 - 🎮 Erfassen gespielter Spiele & individueller Punkte
 - 🏆 Automatische Berechnung von Tages- und Jahresgewinnern
-- 🗃️ Archivierung von Abenden mit Detailansicht & Gruppenfoto
+- 🗃️ Archivierung von Abenden mit Detailansicht & Bild des Abends
 - 🏅 Jahresrückblick & Hall of Fame
 - 🔐 Login über Benutzername & Passwort (ohne E-Mail)
 - 📱 Mobiloptimierte Oberfläche im „Friendly Play“-Stil (inspiriert von Kahoot)
+
+## Anleitungen
+
+- [Push-Benachrichtigungen aktivieren](docs/Push-Benachrichtigungen-aktivieren.md)
 
 ---
 
@@ -27,6 +31,9 @@ Die Anwendung ist **mobiloptimiert**, **modern gestaltet**, **datenschutzfreundl
 - **Datenbank:** MongoDB Atlas (Cloud)
 - **Deployment:** Frontend über Vercel, Backend über Railway/Render
 - **Bildspeicher:** Cloudinary (CDN + URL-Referenzen)
+
+Admin-Backups und Profilbild-Korrekturen: [Bedienung, Einrichtung und Recovery](docs/Backups.md).
+`ADMIN_BACKUPS_ENABLED` bleibt bis zur geprüften Datenbank-Einrichtung deaktiviert.
 
 ---
 
@@ -52,12 +59,36 @@ MONGODB_URI=mongodb+srv://...
 JWT_SECRET=dev-secret-irgendwas-langes
 CLIENT_ORIGIN=http://localhost:5173
 
+# Sitzungen: Zugriffstoken standardmässig 15 Minuten, erneuerbare Sitzung 90 Tage
+AUTH_ACCESS_TOKEN_TTL=15m
+AUTH_SESSION_DAYS=90
+# Bei getrennten HTTPS-Domains für Vercel und Railway erforderlich:
+# AUTH_COOKIE_SAME_SITE=none
+# AUTH_COOKIE_SECURE=true
+
+# Web Push (einmalig mit `npx web-push generate-vapid-keys` erzeugen)
+VAPID_PUBLIC_KEY=...
+VAPID_PRIVATE_KEY=...
+VAPID_SUBJECT=mailto:admin@example.com
+
+# Geplante Push-Erinnerungen (auf Railway aktivieren)
+NOTIFICATION_SCHEDULER_ENABLED=true
+NOTIFICATION_TIMEZONE=Europe/Zurich
+# 0 = Sonntag, 1 = Montag, ...; Standard: Montag ab 18 Uhr
+NOTIFICATION_REMINDER_WEEKDAY=1
+NOTIFICATION_REMINDER_HOUR=18
+# Optional, Standard: 60; erlaubt sind 15 bis 1440 Minuten
+NOTIFICATION_SCHEDULER_INTERVAL_MINUTES=60
+
 CLOUDINARY_CLOUD_NAME=...
 CLOUDINARY_API_KEY=...
 CLOUDINARY_API_SECRET=...
+
+# Nur bei einem Deployment hinter genau einem Reverse Proxy aktivieren:
+# TRUST_PROXY_HOPS=1
 ```
 
-`MONGODB_URI`, `JWT_SECRET` und `CLIENT_ORIGIN` werden für den lokalen Start benötigt. Die Cloudinary-Werte werden für Bild-Uploads verwendet.
+`MONGODB_URI`, `JWT_SECRET` und `CLIENT_ORIGIN` werden für den lokalen Start benötigt. Zugriffstokens sind standardmässig 15 Minuten gültig und werden über eine rotierende, in MongoDB gespeicherte 90-Tage-Sitzung automatisch erneuert. Der dauerhafte Sitzungsschlüssel wird ausschliesslich als `HttpOnly`-Cookie gespeichert. Bei getrennten Vercel- und Railway-Domains müssen auf Railway `AUTH_COOKIE_SAME_SITE=none` und `AUTH_COOKIE_SECURE=true` gesetzt werden. Für iOS/Safari sind eigene Subdomains unter derselben Hauptdomain oder ein Same-Origin-API-Proxy zuverlässiger als Drittanbieter-Cookies. Die drei `VAPID_*`-Werte aktivieren Push-Benachrichtigungen und müssen auf Railway als Service-Variablen mit denselben, dauerhaft beibehaltenen Schlüsseln gesetzt werden. `NOTIFICATION_SCHEDULER_ENABLED=true` aktiviert die wöchentlichen Erinnerungen an noch nicht beantwortete Umfragen sowie die Meldung sieben Tage vor einem Spieleabend. Die Zustellungen werden in MongoDB dedupliziert und deshalb auch bei stündlicher Prüfung nur einmal pro Zeitraum versendet. Die Cloudinary-Werte werden für Bild-Uploads verwendet. `TRUST_PROXY_HOPS` muss beim Deployment auf die tatsächliche Anzahl vertrauenswürdiger Reverse-Proxy-Hops gesetzt werden, damit das Login-Limit die echte Client-IP verwendet.
 
 ### 3. Frontend konfigurieren
 
@@ -131,7 +162,6 @@ spielabend-app/
 │   │   │   ├── Leaderboard.jsx
 │   │   │   ├── Admin.jsx
 │   │   │   ├── Login.jsx
-│   │   │   └── Register.jsx
 │   │   │
 │   │   ├── layouts/
 │   │   │   ├── DashboardLayout.jsx
@@ -176,7 +206,7 @@ spielabend-app/
 - **Startseite / Dashboard**
   - Begrüssung & aktuelles Spieljahr
   - Nächster Abend (Countdown, Details, Abstimmung)
-  - Letzter Abend (Datum, Sieger, Gruppenfoto)
+  - Letzter Abend (Datum, Sieger, Bild des Abends)
 - **Abende (Liste)** → sortiert nach Datum, mit Ort & Siegern
 - **Abend-Details** → Spiele, Punkte, Fotos, Spielleiter, Teilnehmer
 - **Punkte erfassen** → nur Spielleiter/Admin
@@ -243,10 +273,11 @@ Die Admin-Funktionen sind über ein Dropdown-Menü im Header erreichbar, nicht �
 
 ## 🔐 Authentifizierung & Autorisierung
 
-- **Token-Art:** JWT (JSON Web Token)
-- **Gültigkeit:** 12 Stunden, danach automatisches Logout
+- **Token-Art:** kurzlebiges JWT-Zugriffstoken plus rotierende, serverseitig widerrufbare Refresh-Sitzung
+- **Gültigkeit:** Zugriffstoken standardmässig 15 Minuten; aktive Sitzung rollierend 90 Tage
+- **Speicherung:** Zugriffstoken nur im Arbeitsspeicher, Refresh-Schlüssel als `HttpOnly`-/`Secure`-Cookie
 - **Middleware:** `checkAuth` prüft Token, `checkRole()` prüft Berechtigung
-- **Erstinstallation:** Der erste registrierte Benutzer wird manuell in MongoDB zu `role: "admin"` geändert.
+- **Erstinstallation:** Der erste Admin wird manuell provisioniert. Weitere Benutzer werden ausschliesslich über die Admin-Benutzerverwaltung angelegt.
 
 **Middleware-Beispiel (Express):**
 
@@ -440,13 +471,19 @@ app.patch(
 
 ## 🖼️ Upload-Handling (Bilder)
 
-- Bilder werden **nicht** in MongoDB gespeichert.
-- Speicherung erfolgt in **Cloudinary**, nur URL in der DB.
-- Maximale Dateigrösse: 2 MB (nur JPG/PNG).
+- Bilder werden **nicht** in MongoDB gespeichert. Dort liegen nur Cloudinary-ID,
+  URL und technische Metadaten.
+- Abendfotos werden als unverändertes Original in **Cloudinary** gespeichert.
+  Die App liefert daraus responsive Varianten mit 480, 960 oder 1600 Pixeln
+  sowie automatischer Format- und Qualitätsoptimierung aus.
+- Abendfotos: maximal 10 MB; JPEG, PNG, WebP, HEIC/HEIF oder AVIF. Das
+  entspricht dem aktuellen Bildlimit des Cloudinary-Free-Plans.
+- Die Abendfoto-Uploads sind bewusst vom bestehenden Profilbild-Upload-Service
+  getrennt.
 
 | Typ         | Hochgeladen von            | Zugriff               |
 | ----------- | -------------------------- | --------------------- |
-| Gruppenfoto | Spielleiter                | Alle Spieler          |
+| Abendfoto   | Spielleiter/Admin          | Teilnehmer des Abends |
 | Spielbild   | Spielleiter/Admin          | Alle Spieler          |
 | Profilbild  | Benutzer selbst (optional) | Nur eingeloggter User |
 
@@ -459,6 +496,12 @@ app.patch(
 - 🧰 Transformationen via URL
 - 🆓 Kostenloser Plan für kleine Projekte
 
+Abendfotos verwenden vorläufig den öffentlichen Cloudinary-Delivery-Typ mit
+zufälligen, nicht vorhersagbaren Asset-IDs. Sie erscheinen nur in der
+angemeldeten App, sind bei Kenntnis der CDN-URL technisch jedoch direkt
+erreichbar. Eine vollständig authentifizierte Medienauslieferung kann später im
+separaten Abendfoto-Service aktiviert werden.
+
 ---
 
 ## 📊 Sicherheit & Validierung
@@ -466,7 +509,8 @@ app.patch(
 - Nur authentifizierte Benutzer dürfen Daten ändern
 - Bildvalidierung über Backend (Grösse, Typ)
 - Passwörter mit **bcrypt** gehasht
-- JWT wird nach 12h automatisch ungültig
+- Kurzlebige JWTs werden automatisch erneuert; Refresh-Geheimnisse werden nur gehasht gespeichert und bei jeder Erneuerung rotiert
+- Passwortwechsel, Deaktivierung und Benutzerlöschung widerrufen alle Langzeitsitzungen des Users
 - Rate-Limiting für Login-Endpunkte
 
 ---
