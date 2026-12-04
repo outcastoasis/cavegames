@@ -15,6 +15,8 @@ async function mockApi(
     conflict = false,
     disabled = false,
     personalImage = false,
+    cleanupPending = 0,
+    cleanupFailure = false,
   } = {},
 ) {
   const state = {
@@ -23,6 +25,9 @@ async function mockApi(
     selected: false,
     conflict,
     downloads: 0,
+    cleanupPending,
+    cleanupFailure,
+    cleanupRetries: 0,
   };
   const admin = {
     _id: adminId,
@@ -64,6 +69,14 @@ async function mockApi(
         body: JSON.stringify(data),
       });
     if (path === "/health") return json({ status: "ok" });
+    if (path === "/photo-cleanup") return json({ pending: state.cleanupPending, recent: [] });
+    if (path === "/photo-cleanup/retry") {
+      state.cleanupRetries += 1;
+      if (state.cleanupFailure) return json({ error: "Bildspeicher ist vorübergehend nicht erreichbar." }, 503);
+      const completed = state.cleanupPending;
+      state.cleanupPending = 0;
+      return json({ pending: 0, recent: [], completed, retained: 0, failed: 0 });
+    }
     if (path === "/auth/refresh")
       return state.restored
         ? json({ error: "Neu anmelden" }, 401)
@@ -275,6 +288,34 @@ test("prepared restore can be cancelled", async ({ page }) => {
     "2Stand sichern",
   );
   expect(state.waiting).toBe(false);
+});
+
+test("pending photo cleanup can be retried and a failure leaves another attempt available", async ({ page }, testInfo) => {
+  const state = await mockApi(page, { cleanupPending: 2, cleanupFailure: true });
+  await page.goto("/admin/backups");
+  const card = page.locator(".backup-cleanup");
+  await expect(card).toContainText("2 ausstehende Bereinigungen");
+  const button = card.getByRole("button", { name: "Bereinigung erneut versuchen" });
+  await button.click();
+  await expect(card.getByRole("alert")).toContainText("vorübergehend nicht erreichbar");
+  await expect(button).toBeEnabled();
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("photo-cleanup-retry.png") });
+  state.cleanupFailure = false;
+  await button.click();
+  await expect(card.getByRole("status")).toContainText("erledigt");
+  await expect(card).toContainText("0 ausstehende Bereinigungen");
+  await expect(button).toBeDisabled();
+  expect(state.cleanupRetries).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("photo cleanup is disabled while a restore is prepared", async ({ page }) => {
+  const state = await mockApi(page, { cleanupPending: 1 });
+  state.waiting = true;
+  await page.goto("/admin/backups");
+  await expect(page.locator(".backup-cleanup").getByRole("button", { name: "Bereinigung erneut versuchen" })).toBeDisabled();
+  expect(state.cleanupRetries).toBe(0);
 });
 
 test("backup status refresh preserves the file and a reloaded preparation explains how to resume", async ({

@@ -39,6 +39,8 @@ class Query {
   session(session) { assert.equal(session.historyTest, true); return this; }
   select() { return this; }
   sort() { return this; }
+  limit() { return this; }
+  lean() { return this; }
   populate(...args) { this.populates.push(args); return this; }
   async exec() {
     const result = await this.read();
@@ -104,8 +106,8 @@ async function historyFixture(t) {
       Object.assign(raw, next);
       return read(raw);
     });
-    t.mock.method(Model, "bulkWrite", async (operations) => {
-      write("bulkWrite");
+    t.mock.method(Model, "bulkWrite", async (operations, options = {}) => {
+      write("bulkWrite", options);
       for (const { updateOne } of operations) {
         let raw = find(updateOne.filter);
         if (!raw) {
@@ -114,6 +116,13 @@ async function historyFixture(t) {
         }
         update(raw, updateOne.update);
       }
+      return { matchedCount: operations.length };
+    });
+    t.mock.method(Model, "updateMany", async (filter, change, options = {}) => {
+      write("updateMany", options);
+      const records = state.db[name].filter((doc) => matches(doc, filter));
+      records.forEach((raw) => update(raw, change));
+      return { matchedCount: records.length };
     });
     for (const method of ["deleteMany", "deleteOne"]) {
       t.mock.method(Model, method, async (filter, options = {}) => {

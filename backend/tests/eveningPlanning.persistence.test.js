@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
 const Year = require("../models/Year");
+const UserStat = require("../models/UserStat");
 const { saveEveningPlanning } = require("../services/eveningPlanningService");
 
 // Exercise real Mongoose save/query generation. The collection boundary is
@@ -15,6 +16,16 @@ for (const matchedCount of [1, 0]) {
     const session = new TestSession();
     t.mock.method(mongoose.connection, "transaction", (operation) => operation(session));
     t.mock.method(Year, "findOne", () => ({ session: async () => ({ status: "active" }) }));
+    t.mock.method(Year.collection, "updateOne", async (filter, update, options) => {
+      assert.equal(options.session, session);
+      assert.deepEqual(update, { $inc: { __v: 1 } });
+      return { matchedCount: 1 };
+    });
+    t.mock.method(Evening, "find", () => ({ sort() { return this; }, session: async () => [] }));
+    t.mock.method(UserStat.collection, "deleteMany", async (filter, options) => {
+      assert.equal(options.session, session);
+      return { deletedCount: 0 };
+    });
     let eveningWrite;
     let pollWrite;
     t.mock.method(Evening.collection, "updateOne", async (filter, update, options) => {

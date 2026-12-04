@@ -317,9 +317,17 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
 async function rebuildUserStatsForYear(year, options = {}) {
   if (!year) return;
   const isTestData = options.isTestData === true;
+  if (!options.session) {
+    const { lockYear, transactionOptions } = require("../services/yearWriteService");
+    return mongoose.connection.transaction(async (session) => {
+      await lockYear(year, { session, isTestData, allowedStatuses: ["planned", "active", "closed"] });
+      return rebuildUserStatsForYear(year, { ...options, session });
+    }, transactionOptions);
+  }
+  const { session } = options;
   const evenings = await Evening.find(modeFilter(isTestData, {
     spieljahr: year, status: { $in: ["abgeschlossen", "gesperrt"] },
-  })).sort({ date: 1, createdAt: 1 });
+  })).sort({ date: 1, createdAt: 1 }).session(session);
   const statistics = buildUserStatsForEvenings(evenings, { year, isTestData });
   const bulkOps = statistics.map(({ userId, spieljahr, ...fields }) => ({
     updateOne: {
@@ -329,11 +337,19 @@ async function rebuildUserStatsForYear(year, options = {}) {
     },
   }));
 
-  await UserStat.deleteMany(modeFilter(isTestData, { spieljahr: year }));
+  await UserStat.deleteMany(modeFilter(isTestData, { spieljahr: year }), { session });
 
   if (bulkOps.length) {
-    await UserStat.bulkWrite(bulkOps);
+    await UserStat.bulkWrite(bulkOps, { session });
   }
+}
+
+function hasGeneratedEveningStats(evening) {
+  return ["abgeschlossen", "gesperrt"].includes(evening.status) ||
+    ["totalPoints", "maxPoints", "gamesPlayedCount", "participantCount"]
+      .some((field) => evening[field] != null) ||
+    ["winnerIds", "placements", "playerPoints", "gameCount"]
+      .some((field) => evening[field]?.length > 0);
 }
 
 module.exports = {
@@ -341,4 +357,5 @@ module.exports = {
   calculateRecordedEveningStats,
   buildUserStatsForEvenings,
   rebuildUserStatsForYear,
+  hasGeneratedEveningStats,
 };

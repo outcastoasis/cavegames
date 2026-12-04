@@ -8,11 +8,12 @@ const {
 } = require("../utils/stats");
 const Year = require("../models/Year");
 const mongoose = require("mongoose");
+const { lockYear, transactionOptions, YearWriteError } = require("../services/yearWriteService");
+const photoCleanup = require("../services/photoCleanupService");
 const { unlink } = require("fs/promises");
 const {
   buildEveningPhotoPresentation,
   buildOriginalPhotoUrl,
-  deleteEveningPhoto,
   uploadEveningPhotoOriginal,
 } = require("../services/eveningPhotoService");
 const Poll = require("../models/Poll");
@@ -65,6 +66,7 @@ const {
   assertEveningTransition,
   saveEveningPlanning,
   saveEveningWithReferences,
+  saveEveningResults,
   sendPlanningError,
 } = require("../services/eveningPlanningService");
 
@@ -143,42 +145,23 @@ async function removeTemporaryUpload(file) {
   }
 }
 
-async function removeEveningPhotoAsset(publicId) {
-  if (!publicId) return;
-  try {
-    await deleteEveningPhoto(publicId);
-  } catch (error) {
-    console.error("Abendfoto konnte nicht aus Cloudinary entfernt werden:", error);
-  }
-}
-
-function hasGeneratedEveningStats(evening) {
-  return (
-    STAT_FINAL_STATUSES.has(evening.status) ||
-    evening.totalPoints != null ||
-    evening.maxPoints != null ||
-    evening.gamesPlayedCount != null ||
-    evening.participantCount != null ||
-    Boolean(evening.winnerIds?.length) ||
-    Boolean(evening.placements?.length) ||
-    Boolean(evening.playerPoints?.length) ||
-    Boolean(evening.gameCount?.length)
-  );
-}
-
-async function saveEveningAndRefreshStatsIfGenerated(evening) {
-  if (!hasGeneratedEveningStats(evening)) {
-    await evening.save();
-    return false;
-  }
-
-  const stats = calculateEveningStats(evening);
-  Object.assign(evening, stats);
-  await evening.save();
-  await rebuildUserStatsForYear(evening.spieljahr, {
-    isTestData: evening.isTestData === true,
-  });
-  return true;
+async function savePhotoChange(req, original, fields) {
+  return mongoose.connection.transaction(async (session) => {
+    const evening = await Evening.findOne(scopedFilter(req, { _id: original._id })).session(session);
+    if (!evening) throw new YearWriteError(404, "Abend nicht gefunden");
+    if (req.user.role !== "admin" && normalizeId(evening.spielleiterId) !== normalizeId(req.user._id)) {
+      throw new YearWriteError(403, "Keine Berechtigung für diese Aktion");
+    }
+    if (evening.__v !== original.__v || !["fixiert", "abgeschlossen"].includes(evening.status)) {
+      throw new YearWriteError(409, "Der Abend wurde inzwischen geändert. Bitte neu laden.");
+    }
+    await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode, allowedStatuses: ["active"] });
+    const job = await photoCleanup.enqueue(evening, session);
+    evening.set(fields);
+    evening.increment();
+    await evening.save({ session });
+    return job;
+  }, transactionOptions);
 }
 
 exports.getEvenings = async (req, res) => {
@@ -451,17 +434,6 @@ exports.updateEvening = async (req, res) => {
     await saveEveningPlanning(req, evening);
 
     const dateChanged = oldDate !== (evening.date?.getTime?.() || null);
-    if (hasGeneratedEveningStats(evening) &&
-        (oldYear !== evening.spieljahr || dateChanged)) {
-      if (oldYear !== evening.spieljahr) {
-        await rebuildUserStatsForYear(oldYear, {
-          isTestData: evening.isTestData === true,
-        });
-      }
-      await rebuildUserStatsForYear(evening.spieljahr, {
-        isTestData: evening.isTestData === true,
-      });
-    }
 
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
@@ -533,51 +505,24 @@ exports.updateEvening = async (req, res) => {
 
 exports.deleteEvening = async (req, res) => {
   try {
-    const evening = await Evening.findOne(
-      scopedFilter(req, { _id: req.params.id }),
-    );
-    if (!evening) {
-      return res.status(404).json({ error: "Abend nicht gefunden" });
-    }
-
-    if (!(await requireEveningYear(req, res, evening))) return;
-
-    // 1) Poll löschen (robust über eveningId)
-    const poll = await Poll.findOneAndDelete(
-      scopedFilter(req, { eveningId: evening._id }),
-    );
-    if (poll) {
-      // defensiv: pollId am Abend lösen
-      await Evening.updateOne(scopedFilter(req, { _id: evening._id }), {
-        $set: { pollId: null },
-      });
-    }
-
-    // 2) Gruppenfoto löschen
-    if (evening.groupPhotoPublicId) {
-      await removeEveningPhotoAsset(evening.groupPhotoPublicId);
-    }
-
-    // 3) Abend löschen
-    await Evening.deleteOne(scopedFilter(req, { _id: evening._id }));
-
-    // 4) Stats neu bauen
-    try {
-      await rebuildUserStatsForYear(evening.spieljahr, {
-        isTestData: evening.isTestData === true,
-      });
-    } catch (e) {
-      console.error("Rebuild failed after delete:", e);
-      return res.status(500).json({
-        error:
-          "Abend gelöscht, aber Statistiken konnten nicht neu berechnet werden",
-      });
-    }
-
+    const job = await mongoose.connection.transaction(async (session) => {
+      const evening = await Evening.findOne(scopedFilter(req, { _id: req.params.id })).session(session);
+      if (!evening) throw new YearWriteError(404, "Abend nicht gefunden");
+      await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode });
+      if (evening.status === "gesperrt") throw new YearWriteError(409, "Der Abend ist gesperrt.");
+      const job = await photoCleanup.enqueue(evening, session);
+      await Poll.deleteMany(scopedFilter(req, { eveningId: evening._id }), { session });
+      await Evening.deleteOne(scopedFilter(req, { _id: evening._id }), { session });
+      await rebuildUserStatsForYear(evening.spieljahr, { session, isTestData: req.isTestMode });
+      return job;
+    }, transactionOptions);
+    const cleanup = await photoCleanup.afterCommit(job ? [job] : [], req.isTestMode);
     return res.json({
       message: "Abend inkl. Umfrage und Stats-Verknüpfungen gelöscht",
+      cleanup,
     });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Löschen:", err.message);
     return res.status(500).json({ error: "Fehler beim Löschen" });
   }
@@ -655,9 +600,6 @@ exports.changeEveningStatus = async (req, res) => {
     // ===========================================
     evening.status = status;
     await saveEveningPlanning(req, evening);
-    await rebuildUserStatsForYear(evening.spieljahr, {
-      isTestData: evening.isTestData === true,
-    });
 
     // Rückgabe
     const updated = await Evening.findOne(
@@ -901,7 +843,7 @@ exports.removeParticipant = async (req, res) => {
 
     const removedScores = removeParticipantAndScores(evening, targetUserId);
     const statsRefreshed =
-      await saveEveningAndRefreshStatsIfGenerated(evening);
+      await saveEveningResults(req, evening, { manage: !isSelf });
 
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
@@ -919,6 +861,7 @@ exports.removeParticipant = async (req, res) => {
       statsRefreshed,
     });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei removeParticipant:", err.message);
     res.status(500).json({ error: "Fehler beim Entfernen der Teilnahme" });
   }
@@ -1030,10 +973,11 @@ exports.updateEveningGame = async (req, res) => {
       entry.scores = scores;
     }
     if (notes !== undefined) entry.notes = notes;
-    const statsRefreshed = await saveEveningAndRefreshStatsIfGenerated(evening);
+    const statsRefreshed = await saveEveningResults(req, evening, { gameplay: true });
 
     res.json({ message: "Spiel aktualisiert", game: entry, statsRefreshed });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei updateEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Aktualisieren des Spiels" });
   }
@@ -1062,10 +1006,11 @@ exports.deleteEveningGame = async (req, res) => {
     evening.games = evening.games.filter(
       (g) => g._id.toString() !== gameEntryId.toString(),
     );
-    const statsRefreshed = await saveEveningAndRefreshStatsIfGenerated(evening);
+    const statsRefreshed = await saveEveningResults(req, evening, { gameplay: true });
 
     res.json({ message: "Spiel gelöscht", statsRefreshed });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei deleteEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Löschen des Spiels" });
   }
@@ -1108,19 +1053,12 @@ exports.recalculateEveningStats = async (req, res) => {
     if (!(await requireEveningYear(req, res, evening, { activeOnly: true })))
       return;
 
-    // Abendstatistik neu berechnen
+    await saveEveningResults(req, evening, { gameplay: true, forceStats: true });
     const stats = calculateEveningStats(evening);
-    Object.assign(evening, stats);
-
-    await evening.save();
-
-    // WICHTIG: Jahres-Statistiken vollständig neu berechnen
-    await rebuildUserStatsForYear(evening.spieljahr, {
-      isTestData: evening.isTestData === true,
-    });
 
     res.json({ message: "Statistiken aktualisiert", stats });
   } catch (err) {
+    if (sendPlanningError(res, err)) return;
     console.error("Fehler bei Recalculate:", err.message);
     res.status(500).json({ error: "Fehler beim Neuberechnen" });
   }
@@ -1201,22 +1139,19 @@ exports.uploadGroupPhoto = async (req, res) => {
       height: result.height,
     });
 
-    evening.groupPhotoUrl = presentation.url;
-    evening.groupPhotoPublicId = result.public_id;
-    evening.groupPhotoVersion = result.version;
-    evening.groupPhotoFormat = result.format;
-    evening.groupPhotoWidth = result.width;
-    evening.groupPhotoHeight = result.height;
-    evening.groupPhotoBytes = result.bytes;
-    evening.groupPhotoOriginalFilename = String(file.originalname || "Abendfoto")
-      .slice(0, 255);
-    evening.groupPhotoUploadedAt = new Date();
-    await evening.save();
+    const job = await savePhotoChange(req, evening, {
+      groupPhotoUrl: presentation.url,
+      groupPhotoPublicId: result.public_id,
+      groupPhotoVersion: result.version,
+      groupPhotoFormat: result.format,
+      groupPhotoWidth: result.width,
+      groupPhotoHeight: result.height,
+      groupPhotoBytes: result.bytes,
+      groupPhotoOriginalFilename: String(file.originalname || "Abendfoto").slice(0, 255),
+      groupPhotoUploadedAt: new Date(),
+    });
     photoSaved = true;
-
-    if (previousPublicId && previousPublicId !== result.public_id) {
-      await removeEveningPhotoAsset(previousPublicId);
-    }
+    const cleanup = await photoCleanup.afterCommit(job ? [job] : [], req.isTestMode);
 
     return res.json({
       message: previousPublicId
@@ -1226,12 +1161,21 @@ exports.uploadGroupPhoto = async (req, res) => {
       groupPhotoSrcSet: presentation.srcSet,
       groupPhotoWidth: presentation.width,
       groupPhotoHeight: presentation.height,
+      cleanup,
     });
   } catch (error) {
     console.error("Fehler beim Hochladen des Abendfotos:", error);
     if (uploadedPublicId && !photoSaved) {
-      await removeEveningPhotoAsset(uploadedPublicId);
+      try {
+        const job = await mongoose.connection.transaction((session) => photoCleanup.enqueue({
+          groupPhotoPublicId: uploadedPublicId, isTestData: req.isTestMode,
+        }, session), transactionOptions);
+        await photoCleanup.afterCommit(job ? [job] : [], req.isTestMode);
+      } catch (cleanupError) {
+        console.error("Upload-Bereinigung konnte nicht vorgemerkt werden:", cleanupError.message);
+      }
     }
+    if (sendPlanningError(res, error)) return;
     return res.status(500).json({
       error: "Das Abendfoto konnte nicht hochgeladen werden.",
     });
@@ -1267,22 +1211,16 @@ exports.deleteGroupPhoto = async (req, res) => {
       return res.status(404).json({ error: "Kein Abendfoto vorhanden." });
     }
 
-    const publicId = evening.groupPhotoPublicId;
-    if (publicId) await deleteEveningPhoto(publicId);
-
-    evening.groupPhotoUrl = undefined;
-    evening.groupPhotoPublicId = undefined;
-    evening.groupPhotoVersion = undefined;
-    evening.groupPhotoFormat = undefined;
-    evening.groupPhotoWidth = undefined;
-    evening.groupPhotoHeight = undefined;
-    evening.groupPhotoBytes = undefined;
-    evening.groupPhotoOriginalFilename = undefined;
-    evening.groupPhotoUploadedAt = undefined;
-    await evening.save();
-
-    return res.json({ message: "Abendfoto gelöscht" });
+    const fields = Object.fromEntries([
+      "groupPhotoUrl", "groupPhotoPublicId", "groupPhotoVersion", "groupPhotoFormat",
+      "groupPhotoWidth", "groupPhotoHeight", "groupPhotoBytes",
+      "groupPhotoOriginalFilename", "groupPhotoUploadedAt",
+    ].map((field) => [field, undefined]));
+    const job = await savePhotoChange(req, evening, fields);
+    const cleanup = await photoCleanup.afterCommit(job ? [job] : [], req.isTestMode);
+    return res.json({ message: "Abendfoto gelöscht", cleanup });
   } catch (error) {
+    if (sendPlanningError(res, error)) return;
     console.error("Fehler beim Löschen des Abendfotos:", error);
     return res.status(500).json({
       error: "Das Abendfoto konnte nicht gelöscht werden.",

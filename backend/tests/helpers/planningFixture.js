@@ -103,6 +103,11 @@ async function planningFixture(t, {
   });
   const year = { year: 2026, status: yearStatus, isTestData };
   t.mock.method(Year, "findOne", (filter) => new Query(() => matches(year, filter) ? year : null));
+  t.mock.method(Year, "updateOne", async (filter, update, options) => {
+    assert.equal(options.session.testTransaction, true);
+    assert.deepEqual(update, { $inc: { __v: 1 } });
+    return { matchedCount: matches(year, filter) ? 1 : 0 };
+  });
 
   for (const [Model, collection] of [[Evening, "evenings"], [Poll, "polls"]]) {
     t.mock.method(Model, "findOne", (filter) => new Query(() => {

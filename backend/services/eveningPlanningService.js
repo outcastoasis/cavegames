@@ -5,6 +5,8 @@ const Year = require("../models/Year");
 const { scopedFilter } = require("../utils/testMode");
 const { allowsPlanning, allowsGameplay } = require("../utils/yearLifecycle");
 const { referenceUser, referenceGame, sendHistoryError } = require("./historyProtectionService");
+const { lockYear, lockYears, transactionOptions, sendYearWriteError } = require("./yearWriteService");
+const { calculateEveningStats, hasGeneratedEveningStats, rebuildUserStatsForYear } = require("../utils/stats");
 
 class PlanningError extends Error {
   constructor(status, message) {
@@ -78,9 +80,7 @@ async function withPlanning(req, { eveningId, pollId, manage = false }, operatio
     if (poll && String(evening.pollId) !== String(poll._id)) {
       throw new PlanningError(409, "Die Umfrage gehört nicht mehr zu diesem Abend.");
     }
-    const year = await Year.findOne(
-      scopedFilter(req, { year: evening.spieljahr }),
-    ).session(session);
+    const year = await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode });
     if (!year || !allowsPlanning(year) || evening.status === "gesperrt") {
       throw new PlanningError(409, "Das Spieljahr oder der Abend ist gesperrt.");
     }
@@ -90,13 +90,17 @@ async function withPlanning(req, { eveningId, pollId, manage = false }, operatio
     evening.increment();
     await evening.save({ session });
     return result;
-  });
+  }, transactionOptions);
 }
 
 // Manual corrections preserve the evening status. The displayed fixed poll
 // date follows the actual event date; options and existing votes stay intact.
 async function saveEveningPlanning(req, evening) {
-  await mongoose.connection.transaction(async (session) => {
+  // Each driver retry receives the same original edit, never a document that
+  // was already saved by an aborted attempt.
+  const original = evening.$clone();
+  const saved = await mongoose.connection.transaction(async (session) => {
+    const evening = original.$clone();
     const current = await Evening.findOne(
       scopedFilter(req, { _id: evening._id }),
     ).session(session);
@@ -105,21 +109,17 @@ async function saveEveningPlanning(req, evening) {
     if (current.status === "gesperrt" || current.__v !== evening.__v) {
       throw new PlanningError(409, "Der Abend wurde inzwischen geändert. Bitte neu laden.");
     }
-    // Recheck the source year as well when an admin moves the evening.
-    if (current.spieljahr !== evening.spieljahr) {
-      const sourceYear = await Year.findOne(
-        scopedFilter(req, { year: current.spieljahr }),
-      ).session(session);
-      if (!sourceYear || !allowsPlanning(sourceYear)) {
-        throw new PlanningError(409, "Das ursprüngliche Spieljahr ist gesperrt.");
-      }
-    }
+    await lockYears([current.spieljahr, evening.spieljahr], { session, isTestData: req.isTestMode });
     const year = await Year.findOne(
       scopedFilter(req, { year: evening.spieljahr }),
     ).session(session);
     if (!year || !allowsPlanning(year) || evening.status === "gesperrt") {
       throw new PlanningError(409, "Das Spieljahr oder der Abend ist gesperrt.");
     }
+    if (evening.status === "abgeschlossen" && !allowsGameplay(year)) {
+      throw new PlanningError(409, "Abende mit Resultaten benötigen ein aktives Spieljahr.");
+    }
+    assertEveningTransition(current, evening.status);
     if (String(current.spielleiterId) !== String(evening.spielleiterId)) {
       await referenceUser(req, evening.spielleiterId, session);
     }
@@ -127,21 +127,29 @@ async function saveEveningPlanning(req, evening) {
     // date-only changes, without changing unrelated upload/game save behavior.
     evening.increment();
     await evening.save({ session });
-    if (!evening.pollId) return;
-    await Poll.updateOne(
+    if (evening.pollId) await Poll.updateOne(
       scopedFilter(req, { _id: evening.pollId, eveningId: evening._id }),
       evening.status === "offen" && !evening.date
         ? { $unset: { finalizedOption: "" } }
         : { $set: { finalizedOption: evening.date } },
       { session, runValidators: true },
     );
-  });
+    if (hasGeneratedEveningStats(current) || hasGeneratedEveningStats(evening)) {
+      for (const year of [...new Set([current.spieljahr, evening.spieljahr])].sort()) {
+        await rebuildUserStatsForYear(year, { session, isTestData: req.isTestMode });
+      }
+    }
+    return evening;
+  }, transactionOptions);
+  evening.set(saved.toObject());
 }
 
 async function saveEveningWithReferences(req, evening, {
   userIds = [], gameId, creating = false, gameplay = false, manage = false,
 } = {}) {
-  await mongoose.connection.transaction(async (session) => {
+  const original = evening.$clone();
+  const saved = await mongoose.connection.transaction(async (session) => {
+    const evening = original.$clone();
     if (!creating) {
       const current = await Evening.findOne(scopedFilter(req, { _id: evening._id })).session(session);
       if (!current) throw new PlanningError(404, "Abend nicht gefunden");
@@ -157,20 +165,63 @@ async function saveEveningWithReferences(req, evening, {
         throw new PlanningError(409, "Die Teilnehmer dieses Abends können nicht mehr ergänzt werden.");
       }
     }
-    const year = await Year.findOne(scopedFilter(req, { year: evening.spieljahr })).session(session);
+    const year = await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode,
+      allowedStatuses: gameplay ? ["active"] : ["planned", "active"] });
     if (!year || !(gameplay ? allowsGameplay(year) : allowsPlanning(year))) {
       throw new PlanningError(409, "Das Spieljahr erlaubt diese Änderung nicht mehr.");
+    }
+    if (creating && await Evening.exists(scopedFilter(req, {
+      spieljahr: evening.spieljahr, status: "offen",
+    })).session(session)) {
+      throw new PlanningError(409, "Es existiert bereits ein offener Abend in diesem Jahr.");
     }
     for (const userId of [...new Set(userIds.map(String))].sort()) {
       await referenceUser(req, userId, session);
     }
     if (gameId) await referenceGame(req, gameId, session);
+    const refresh = hasGeneratedEveningStats(evening);
+    if (refresh) Object.assign(evening, calculateEveningStats(evening));
     if (!creating) evening.increment();
     await evening.save({ session });
-  });
+    if (refresh) await rebuildUserStatsForYear(evening.spieljahr, { session, isTestData: req.isTestMode });
+    return evening;
+  }, transactionOptions);
+  evening.set(saved.toObject());
+}
+
+// Corrections/removals and explicit recalculation use the same version and
+// year fence as additions. Recheck permission inside the transaction.
+async function saveEveningResults(req, evening, { gameplay = false, manage = true, forceStats = false } = {}) {
+  const original = evening.$clone();
+  const result = await mongoose.connection.transaction(async (session) => {
+    const draft = original.$clone();
+    const current = await Evening.findOne(scopedFilter(req, { _id: draft._id })).session(session);
+    if (!current) throw new PlanningError(404, "Abend nicht gefunden");
+    if (current.__v !== draft.__v || current.status === "gesperrt") {
+      throw new PlanningError(409, "Der Abend wurde inzwischen geändert. Bitte neu laden.");
+    }
+    if (manage) assertCanManage(req, current);
+    if (current.status === "abgeschlossen" && req.user.role !== "admin" && !forceStats) {
+      throw new PlanningError(409, "Abend ist abgeschlossen – Änderungen nicht erlaubt.");
+    }
+    if (gameplay && !["fixiert", "abgeschlossen"].includes(current.status)) {
+      throw new PlanningError(409, "In diesem Abend können keine Spiele geändert werden.");
+    }
+    await lockYear(current.spieljahr, { session, isTestData: req.isTestMode,
+      allowedStatuses: gameplay ? ["active"] : ["planned", "active"] });
+    const refreshed = forceStats || hasGeneratedEveningStats(draft);
+    if (refreshed) Object.assign(draft, calculateEveningStats(draft));
+    draft.increment();
+    await draft.save({ session });
+    if (refreshed) await rebuildUserStatsForYear(draft.spieljahr, { session, isTestData: req.isTestMode });
+    return { draft, refreshed };
+  }, transactionOptions);
+  evening.set(result.draft.toObject());
+  return result.refreshed;
 }
 
 function sendPlanningError(res, error) {
+  if (sendYearWriteError(res, error)) return true;
   if (sendHistoryError(res, error)) return true;
   if (error instanceof PlanningError) {
     res.status(error.status).json({ error: error.message });
@@ -191,5 +242,6 @@ module.exports = {
   withPlanning,
   saveEveningPlanning,
   saveEveningWithReferences,
+  saveEveningResults,
   sendPlanningError,
 };

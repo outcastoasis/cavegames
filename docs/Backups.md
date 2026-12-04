@@ -158,6 +158,44 @@ Public-IDs, zuerst wird die Zuordnung gespeichert und danach die bisherige Datei
 entfernt, sofern kein anderes Profil sie verwendet. Fehlgeschlagene Datei-Bereinigung
 wird als Warnung gemeldet. Bereits gelöschte Bilder werden nicht rekonstruiert.
 
+## Wiederholbare Abendfoto-Bereinigung
+
+Unter **Admin → Backups → Bildbereinigung** werden ausstehende Löschungen von
+Abendfotos im ausgewählten normalen oder Testbereich angezeigt. Die Aktion
+**Bereinigung erneut versuchen** bearbeitet bis zu 50 vorgemerkte Dateien pro
+Aufruf. Nach einem Fehler oder Backend-Neustart bleiben die Aufträge erhalten.
+Weitere verbleibende Aufträge können mit derselben Aktion verarbeitet werden.
+
+Beim Löschen eines Abends, eines Jahres, eines Abendfotos oder beim Ersetzen
+eines Abendfotos wird die Datenänderung zusammen mit dem Bereinigungsauftrag
+transaktional gespeichert. Auch der Testdatenreset verwendet diese Vormerkung.
+Die Cloudinary-Löschung erfolgt erst nach dem Commit. Scheitert sie, bleibt die
+Datenänderung erfolgreich; der Auftrag mit letzter Fehlermeldung kann später
+erneut ausgeführt werden. Ein bereits fehlendes Cloudinary-Bild gilt als erledigt.
+Die bestehende Profilbild-Bereinigung ist davon getrennt.
+
+Die technischen Aufträge liegen mit `kind: evening-photo-cleanup` in der bereits
+vorhandenen Collection `app_operations`, neben dem Backup-Steuerdokument. Für
+eine bereits eingerichtete Backup-Datenbank sind weder eine neue Collection noch
+zusätzliche Indizes oder ein erneuter Einrichtungsschritt nötig. Das bestehende
+Backupformat v1 bleibt unverändert: Bereinigungsaufträge sind keine exportierten
+Anwendungsdaten. Bei erfolgreicher Wiederherstellung werden bisherige Aufträge
+innerhalb derselben Transaktion verworfen; bei einem Restore-Fehler bleiben sie
+erhalten. Eine Bereinigung nimmt an der Wartungssperre teil und kann deshalb
+nicht während einer Wiederherstellung laufen.
+
+Vor der Dateilöschung werden noch vorhandene Bildreferenzen in beiden Datenbereichen
+geprüft. Weiter verwendete Bilder bleiben erhalten. Aus dem Quellbild abgeleitete
+Cloudinary-Cloud-Namen müssen mit dem konfigurierten Bildspeicher übereinstimmen;
+Bilder aus einer in die Entwicklung kopierten produktiven Cloud werden dort
+nicht gelöscht. Bei fehlender Konfiguration oder unklarer Cloud-Zuordnung bleibt
+der Auftrag mit einem Hinweis bestehen. Solche Aufträge werden nicht durch einen
+automatischen Hintergrundjob wiederholt.
+
+Die Admin-API bietet `GET /api/photo-cleanup` für den Zustand und
+`POST /api/photo-cleanup/retry` für einen erneuten Versuch. Beide verwenden den
+bestehenden Live-/Testbereich und erfordern einen angemeldeten Admin.
+
 ## Prüfung
 
 `npm --prefix backend test` führt Regressionstests und einen echten MongoDB-

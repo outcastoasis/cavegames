@@ -1,4 +1,3 @@
-const settledAll = require("../utils/settledAll");
 const Evening = require("../models/Evening");
 const Game = require("../models/Game");
 const Poll = require("../models/Poll");
@@ -8,33 +7,43 @@ const Year = require("../models/Year");
 const { ensureTestUsers } = require("../utils/testUsers");
 const { YEAR_STATUSES } = require("../utils/yearLifecycle");
 const mongoose = require("mongoose");
+const { lockYears, transactionOptions } = require("../services/yearWriteService");
+const photoCleanup = require("../services/photoCleanupService");
 const {
   userReferenceInfo, gameReferenceInfo, lockForDeletion,
 } = require("../services/historyProtectionService");
 
 exports.resetTestEveningData = async (req, res) => {
   try {
-    await settledAll([
-      Poll.deleteMany({ isTestData: true }),
-      Evening.deleteMany({ isTestData: true }),
-      UserStat.deleteMany({ isTestData: true }),
-      Year.updateMany(
+    const jobs = await mongoose.connection.transaction(async (session) => {
+      const years = await Year.find({ isTestData: true }).session(session);
+      await lockYears(years.map((year) => year.year), { session, isTestData: true,
+        allowedStatuses: ["planned", "active", "closed"] });
+      const jobs = [];
+      for (const evening of await Evening.find({ isTestData: true }).session(session)) {
+        const job = await photoCleanup.enqueue(evening, session);
+        if (job) jobs.push(job);
+      }
+      await Poll.deleteMany({ isTestData: true }, { session });
+      await Evening.deleteMany({ isTestData: true }, { session });
+      await UserStat.deleteMany({ isTestData: true }, { session });
+      await Year.updateMany(
         { isTestData: true },
         {
           $set: { status: YEAR_STATUSES.PLANNED },
           $unset: { activatedAt: "", closedAt: "" },
-        },
-      ),
-    ]);
-
-    const latestYear = await Year.findOne({ isTestData: true }).sort({ year: -1 });
-    if (latestYear) {
-      latestYear.status = YEAR_STATUSES.ACTIVE;
-      latestYear.activatedAt = new Date();
-      await latestYear.save();
-    }
-
-    res.json({ message: "Testabend-Daten wurden gelöscht" });
+        }, { session },
+      );
+      const latestYear = await Year.findOne({ isTestData: true }).sort({ year: -1 }).session(session);
+      if (latestYear) {
+        latestYear.status = YEAR_STATUSES.ACTIVE;
+        latestYear.activatedAt = new Date();
+        await latestYear.save({ session });
+      }
+      return jobs;
+    }, transactionOptions);
+    const cleanup = await photoCleanup.afterCommit(jobs, true);
+    res.json({ message: "Testabend-Daten wurden gelöscht", cleanup });
   } catch (err) {
     res
       .status(500)
@@ -45,6 +54,14 @@ exports.resetTestEveningData = async (req, res) => {
 exports.resetAllTestData = async (req, res) => {
   try {
     const retained = await mongoose.connection.transaction(async (session) => {
+      const years = await Year.find({ isTestData: true }).session(session);
+      await lockYears(years.map((year) => year.year), { session, isTestData: true,
+        allowedStatuses: ["planned", "active", "closed"] });
+      const jobs = [];
+      for (const evening of await Evening.find({ isTestData: true }).session(session)) {
+        const job = await photoCleanup.enqueue(evening, session);
+        if (job) jobs.push(job);
+      }
       // Lock candidates first, just like individual deletion. Reference writers
       // use the same documents, so a concurrent live assignment cannot slip in.
       const users = await User.find({ isTestData: true }).session(session);
@@ -61,12 +78,14 @@ exports.resetAllTestData = async (req, res) => {
       const userReferences = await userReferenceInfo(users.map((user) => user._id), session);
       const removableUsers = users.filter((user) => userReferences.get(String(user._id)).canDelete);
       await User.deleteMany({ isTestData: true, _id: { $in: removableUsers.map((user) => user._id) } }, { session });
-      return { users: users.length - removableUsers.length, games: games.length - removableGames.length };
-    });
+      return { users: users.length - removableUsers.length, games: games.length - removableGames.length, jobs };
+    }, transactionOptions);
+    const cleanup = await photoCleanup.afterCommit(retained.jobs, true);
     const kept = retained.users + retained.games;
     res.json({
       message: kept ? `Testdaten gelöscht. ${kept} noch verknüpfte Benutzer/Spiele wurden zum Schutz der Historie behalten.` : "Alle Testdaten wurden gelöscht",
-      retained,
+      retained: { users: retained.users, games: retained.games },
+      cleanup,
     });
   } catch (err) {
     res.status(500).json({ error: "Testdaten konnten nicht gelöscht werden" });

@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const AuthSession = require("../models/AuthSession");
+const PhotoCleanup = require("../models/PhotoCleanup");
 const operations = require("./appOperationService");
 const format = require("./backupFormatService");
 const { OperationError } = operations;
@@ -354,6 +355,9 @@ async function restore(token, buffer, confirmed) {
               await Model.collection.insertMany(prepared, { session });
           }
           await AuthSession.collection.deleteMany({}, { session });
+          // Never replay deletion intent from the state that was replaced.
+          // Failed restores roll this cancellation back with the app data.
+          await PhotoCleanup.collection.deleteMany({ kind: "evening-photo-cleanup" }, { session });
           const marker = await operations
             .control()
             .updateOne(

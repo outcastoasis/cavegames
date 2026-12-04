@@ -8,7 +8,8 @@
   min-height: 48px;
 }
 .backup-overview,
-.backup-import {
+.backup-import,
+.backup-cleanup {
   display: grid;
   gap: var(--space-4);
   min-width: 0;

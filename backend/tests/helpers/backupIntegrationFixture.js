@@ -9,6 +9,7 @@ const format = require("../../services/backupFormatService");
 const ops = require("../../services/appOperationService");
 const User = require("../../models/User");
 const AuthSession = require("../../models/AuthSession");
+const PhotoCleanup = require("../../models/PhotoCleanup");
 const { testModeMiddleware } = require("../../utils/testMode");
 
 async function integrationDatabase(t) {
@@ -58,6 +59,7 @@ async function integrationDatabase(t) {
 }
 
 async function seed() {
+  await PhotoCleanup.deleteMany({ kind: "evening-photo-cleanup" });
   for (const Model of [...format.MODELS, AuthSession])
     await Model.deleteMany({});
   await ops.control().updateOne(
@@ -95,6 +97,11 @@ async function routeServer(t) {
   app.use("/api/users", require("../../routes/userRoutes"));
   app.use("/api/auth", require("../../routes/auth"));
   app.use("/api/backups", require("../../routes/backupRoutes"));
+  app.use("/api/years", require("../../routes/yearRoutes"));
+  app.use("/api/evenings", require("../../routes/eveningRoutes"));
+  app.use("/api/polls", require("../../routes/pollRoutes"));
+  app.use("/api/test-mode", require("../../routes/testModeRoutes"));
+  app.use("/api/photo-cleanup", require("../../routes/photoCleanupRoutes"));
   let slowStarts = 0;
   const tracked = require("../../utils/appRouter")();
   tracked.get("/slow", async (req, res) => {
@@ -123,7 +130,7 @@ async function routeServer(t) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const request = async (
     path,
-    { user, token, method = "GET", body, ticket, signal } = {},
+    { user, token, method = "GET", body, ticket, signal, testMode = false } = {},
   ) => {
     const access =
       token ||
@@ -145,6 +152,7 @@ async function routeServer(t) {
         headers: {
           ...(access ? { Authorization: `Bearer ${access}` } : {}),
           ...(ticket ? { "X-Backup-Ticket": ticket } : {}),
+          ...(testMode ? { "X-Test-Mode": "true" } : {}),
           ...(body && !(body instanceof FormData)
             ? { "Content-Type": "application/json" }
             : {}),

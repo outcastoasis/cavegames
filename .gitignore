@@ -31,7 +31,8 @@ cavegames*.json.gz
 
 # Local env files
 .env
-.env.*       # z.B. .env.production, .env.local
+# z.B. .env.production, .env.local, .env.old
+.env.*
 *.local
 
 # OS / Editor files

@@ -23,6 +23,7 @@ import ActionNotice from "../components/ui/ActionNotice";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import PhotoCleanupCard from "../components/PhotoCleanupCard";
 import "../styles/pages/AdminBackups.css";
 
 const labels = {
@@ -405,6 +406,7 @@ export default function AdminBackups() {
           )}
         </div>
       </Card>
+      <PhotoCleanupCard disabled={Boolean(busy) || status?.mode === "maintenance"} />
       <ConfirmDialog
         open={confirm}
         title="Gesamten Datenstand ersetzen?"

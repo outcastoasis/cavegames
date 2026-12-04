@@ -4,7 +4,9 @@ const Year = require("../models/Year");
 const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
 const UserStat = require("../models/UserStat");
-const { deleteEveningPhoto } = require("../services/eveningPhotoService");
+const mongoose = require("mongoose");
+const { lockYear, transactionOptions, YearWriteError, sendYearWriteError } = require("../services/yearWriteService");
+const photoCleanup = require("../services/photoCleanupService");
 const {
   calculateEveningStats,
   rebuildUserStatsForYear,
@@ -13,7 +15,6 @@ const { scopedFilter } = require("../utils/testMode");
 const { validateYearClosing } = require("../utils/yearClosing");
 const {
   YEAR_STATUSES,
-  canTransitionYear,
   getYearStatus,
 } = require("../utils/yearLifecycle");
 
@@ -26,10 +27,12 @@ function getYearFilter(req, year) {
   return scopedFilter(req, { year });
 }
 
-async function loadClosingEvenings(req, year) {
-  const evenings = await Evening.find(scopedFilter(req, { spieljahr: year }))
+async function loadClosingEvenings(req, year, session) {
+  const query = Evening.find(scopedFilter(req, { spieljahr: year }))
     .sort({ date: 1, createdAt: 1 })
     .populate(historicalGame("games.gameId", "name"));
+  if (session) query.session(session);
+  const evenings = await query;
   return evenings.map(historicalEveningObject);
 }
 
@@ -132,43 +135,28 @@ exports.activateYear = async (req, res) => {
     const year = parseYear(req.params.year);
     if (!year) return res.status(400).json({ error: "Ungültiges Jahr" });
 
-    const yearDoc = await Year.findOne(getYearFilter(req, year));
-    if (!yearDoc) return res.status(404).json({ error: "Jahr nicht gefunden" });
-
-    const currentStatus = getYearStatus(yearDoc);
-    if (currentStatus === YEAR_STATUSES.ACTIVE) {
-      return res.json({ message: `Jahr ${year} ist bereits aktiv`, year: yearDoc });
-    }
-    if (!canTransitionYear(currentStatus, YEAR_STATUSES.ACTIVE)) {
-      return res.status(409).json({
-        error: "Abgeschlossene Jahre können nicht erneut aktiviert werden.",
-      });
-    }
-
-    const activeYear = await Year.findOne(
-      scopedFilter(req, {
-        status: YEAR_STATUSES.ACTIVE,
-        _id: { $ne: yearDoc._id },
-      }),
-    );
-    if (activeYear) {
-      return res.status(409).json({
-        code: "ACTIVE_YEAR_EXISTS",
-        error: `Jahr ${activeYear.year} ist bereits aktiv und muss zuerst abgeschlossen werden.`,
-        activeYear: activeYear.year,
-      });
-    }
-
-    yearDoc.status = YEAR_STATUSES.ACTIVE;
-    yearDoc.activatedAt = new Date();
-    yearDoc.closedAt = undefined;
-    await yearDoc.save();
+    const yearDoc = await mongoose.connection.transaction(async (session) => {
+      const document = await lockYear(year, { session, isTestData: req.isTestMode });
+      if (getYearStatus(document) === YEAR_STATUSES.ACTIVE) return document;
+      const activeYear = await Year.findOne(scopedFilter(req, {
+        status: YEAR_STATUSES.ACTIVE, _id: { $ne: document._id },
+      })).session(session);
+      if (activeYear) throw new YearWriteError(409,
+        `Jahr ${activeYear.year} ist bereits aktiv und muss zuerst abgeschlossen werden.`,
+        { code: "ACTIVE_YEAR_EXISTS", activeYear: activeYear.year });
+      document.status = YEAR_STATUSES.ACTIVE;
+      document.activatedAt = new Date();
+      document.closedAt = undefined;
+      await document.save({ session });
+      return document;
+    }, transactionOptions);
 
     return res.json({
       message: `Jahr ${year} ist jetzt aktiv`,
       year: yearDoc,
     });
   } catch (error) {
+    if (sendYearWriteError(res, error)) return;
     if (error?.code === 11000) {
       return res.status(409).json({
         error: "Es ist bereits ein anderes Spieljahr aktiv.",
@@ -245,52 +233,34 @@ exports.getYearClosePreview = async (req, res) => {
 };
 
 exports.closeYear = async (req, res) => {
-  let year = null;
-  let eveningsLocked = false;
-
   try {
-    year = parseYear(req.params.year);
+    const year = parseYear(req.params.year);
     if (!year) return res.status(400).json({ error: "Ungültiges Jahr" });
-
-    const yearDoc = await Year.findOne(getYearFilter(req, year));
-    if (!yearDoc) return res.status(404).json({ error: "Jahr nicht gefunden" });
-    if (getYearStatus(yearDoc) !== YEAR_STATUSES.ACTIVE) {
-      return res.status(409).json({
-        error:
-          getYearStatus(yearDoc) === YEAR_STATUSES.CLOSED
-            ? "Jahr ist bereits abgeschlossen"
-            : "Nur das aktive Jahr kann abgeschlossen werden.",
-      });
-    }
-
-    const evenings = await loadClosingEvenings(req, year);
-    const preview = validateYearClosing(evenings);
-    if (!preview.canClose) {
-      return res.status(400).json({
-        error: "Jahr kann noch nicht abgeschlossen werden.",
-        preview,
-      });
-    }
-
-    const operations = evenings.map((evening) => {
-      const stats = calculateEveningStats(evening);
-      return {
+    const yearDoc = await mongoose.connection.transaction(async (session) => {
+      const document = await lockYear(year, { session, isTestData: req.isTestMode,
+        allowedStatuses: [YEAR_STATUSES.ACTIVE] });
+      const evenings = await loadClosingEvenings(req, year, session);
+      const preview = validateYearClosing(evenings);
+      if (!preview.canClose) {
+        throw new YearWriteError(400, "Jahr kann noch nicht abgeschlossen werden.", { preview });
+      }
+      const operations = evenings.map((evening) => ({
         updateOne: {
-          filter: scopedFilter(req, { _id: evening._id }),
-          update: { $set: { ...stats, status: "gesperrt" } },
+          filter: scopedFilter(req, { _id: evening._id, status: "abgeschlossen",
+            __v: evening.__v ?? { $exists: false } }),
+          update: { $set: { ...calculateEveningStats(evening), status: "gesperrt" }, $inc: { __v: 1 } },
         },
-      };
-    });
-
-    if (operations.length) await Evening.bulkWrite(operations);
-    eveningsLocked = true;
-
-    await rebuildUserStatsForYear(year, { isTestData: req.isTestMode });
-
-    yearDoc.status = YEAR_STATUSES.CLOSED;
-    yearDoc.closedAt = new Date();
-    await yearDoc.save();
-
+      }));
+      const written = await Evening.bulkWrite(operations, { session });
+      if (written.matchedCount !== operations.length) {
+        throw new YearWriteError(409, "Ein Abend wurde inzwischen geändert. Bitte Abschluss erneut prüfen.");
+      }
+      await rebuildUserStatsForYear(year, { session, isTestData: req.isTestMode });
+      document.status = YEAR_STATUSES.CLOSED;
+      document.closedAt = new Date();
+      await document.save({ session });
+      return document;
+    }, transactionOptions);
     return res.json({
       message: req.isTestMode
         ? "Testjahr erfolgreich abgeschlossen"
@@ -298,16 +268,7 @@ exports.closeYear = async (req, res) => {
       year: yearDoc,
     });
   } catch (error) {
-    if (eveningsLocked && year) {
-      try {
-        await Evening.updateMany(
-          scopedFilter(req, { spieljahr: year, status: "gesperrt" }),
-          { $set: { status: "abgeschlossen" } },
-        );
-      } catch (rollbackError) {
-        console.error("Rollback des Jahresabschlusses fehlgeschlagen:", rollbackError);
-      }
-    }
+    if (sendYearWriteError(res, error)) return;
     console.error("Fehler beim Abschliessen des Jahres:", error);
     return res
       .status(500)
@@ -320,45 +281,32 @@ exports.deleteYear = async (req, res) => {
     const year = parseYear(req.params.year);
     if (!year) return res.status(400).json({ error: "Ungültiges Jahr" });
 
-    const yearDoc = await Year.findOne(getYearFilter(req, year));
-    if (!yearDoc) return res.status(404).json({ error: "Jahr nicht gefunden" });
-
-    const evenings = await Evening.find(
-      scopedFilter(req, { spieljahr: year }),
-    ).select("_id groupPhotoPublicId");
-    const eveningIds = evenings.map((evening) => evening._id);
-
-    await settledAll([
-      Poll.deleteMany(
-        scopedFilter(req, { eveningId: { $in: eveningIds } }),
-      ),
-      UserStat.deleteMany(scopedFilter(req, { spieljahr: year })),
-    ]);
-    await Evening.deleteMany(scopedFilter(req, { spieljahr: year }));
-    await Year.deleteOne(getYearFilter(req, year));
-
-    const photoResults = await Promise.allSettled(
-      evenings
-        .map((evening) => evening.groupPhotoPublicId)
-        .filter(Boolean)
-        .map((publicId) => deleteEveningPhoto(publicId)),
-    );
-    const failedPhotos = photoResults.filter(
-      (result) => result.status === "rejected",
-    ).length;
-    if (failedPhotos) {
-      console.error(
-        `${failedPhotos} Gruppenfoto-Datei(en) konnten beim Löschen des Jahres nicht entfernt werden.`,
-      );
-    }
-
+    const { evenings, jobs } = await mongoose.connection.transaction(async (session) => {
+      await lockYear(year, { session, isTestData: req.isTestMode,
+        allowedStatuses: ["planned", "active", "closed"] });
+      const evenings = await Evening.find(scopedFilter(req, { spieljahr: year }))
+        .select("_id groupPhotoPublicId groupPhotoUrl isTestData").session(session);
+      const jobs = [];
+      for (const evening of evenings) {
+        const job = await photoCleanup.enqueue(evening, session);
+        if (job) jobs.push(job);
+      }
+      await Poll.deleteMany(scopedFilter(req, { eveningId: { $in: evenings.map((e) => e._id) } }), { session });
+      await UserStat.deleteMany(scopedFilter(req, { spieljahr: year }), { session });
+      await Evening.deleteMany(scopedFilter(req, { spieljahr: year }), { session });
+      await Year.deleteOne(getYearFilter(req, year), { session });
+      return { evenings, jobs };
+    }, transactionOptions);
+    const cleanup = await photoCleanup.afterCommit(jobs, req.isTestMode);
     return res.json({
       message: `Jahr ${year} und ${evenings.length} Abend${
         evenings.length === 1 ? "" : "e"
       } gelöscht`,
       deletedEvenings: evenings.length,
+      cleanup,
     });
   } catch (error) {
+    if (sendYearWriteError(res, error)) return;
     console.error("Fehler beim Löschen des Jahres:", error);
     return res.status(500).json({ error: "Jahr konnte nicht gelöscht werden" });
   }

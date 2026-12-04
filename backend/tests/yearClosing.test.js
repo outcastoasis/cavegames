@@ -148,7 +148,8 @@ test("test-year statistics are rebuilt inside the test-data scope", async () => 
   Evening.find = (filter) => {
     findFilter = filter;
     return {
-      sort: async () => [
+      sort() { return this; },
+      session: async () => [
         {
           _id: new mongoose.Types.ObjectId(),
           date: new Date("2026-08-14T17:30:00.000Z"),
@@ -176,7 +177,7 @@ test("test-year statistics are rebuilt inside the test-data scope", async () => 
   };
 
   try {
-    await rebuildUserStatsForYear(2026, { isTestData: true });
+    await rebuildUserStatsForYear(2026, { isTestData: true, session: { isolated: true } });
   } finally {
     Evening.find = originalFind;
     UserStat.deleteMany = originalDeleteMany;

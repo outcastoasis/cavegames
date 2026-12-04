@@ -105,6 +105,11 @@ for (const matchedCount of [1, 0]) {
     const current = Evening.hydrate(evening.toObject());
     t.mock.method(Evening, "findOne", () => ({ session: async () => current }));
     t.mock.method(Year, "findOne", () => ({ session: async () => ({ status: "active" }) }));
+    t.mock.method(Year.collection, "updateOne", async (filter, update, options) => {
+      assert.equal(options.session, session);
+      assert.deepEqual(update, { $inc: { __v: 1 } });
+      return { matchedCount: 1 };
+    });
     let fence;
     let write;
     t.mock.method(Game.collection, "updateOne", async (filter, update, options) => {

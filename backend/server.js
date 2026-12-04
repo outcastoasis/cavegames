@@ -70,6 +70,7 @@ app.use("/api/stats", require("./routes/statsRoutes"));
 
 app.use("/api/test-mode", require("./routes/testModeRoutes"));
 app.use("/api/backups", require("./routes/backupRoutes"));
+app.use("/api/photo-cleanup", require("./routes/photoCleanupRoutes"));
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {

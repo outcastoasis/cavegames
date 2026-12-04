@@ -60,10 +60,13 @@ async function uploadEveningPhotoOriginal(filePath, eveningId) {
 
 async function deleteEveningPhoto(publicId) {
   if (!publicId) return;
-  await cloudinary.uploader.destroy(publicId, {
+  const result = await cloudinary.uploader.destroy(publicId, {
     resource_type: "image",
     invalidate: true,
   });
+  if (!["ok", "not found"].includes(result?.result)) {
+    throw new Error("Cloudinary-Datei konnte nicht entfernt werden.");
+  }
 }
 
 module.exports = {
