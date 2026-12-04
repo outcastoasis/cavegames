@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useOutletContext } from "react-router-dom";
 import {
@@ -6,7 +9,6 @@ import {
   ImagePlus,
   KeyRound,
   Pencil,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -67,20 +69,28 @@ export default function AdminUsers() {
     setTitle("Benutzerverwaltung");
   }, [setTitle]);
 
-  const fetchUsers = useCallback(async ({ showLoader = false } = {}) => {
+  const startRequest = useDataRequest();
+  const fetchUsers = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
     if (showLoader) setLoading(true);
-    setLoadError("");
 
     try {
-      const response = await API.get("/users");
+      const response = await API.get("/users", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       setUsers(response.data);
+      setLoadError("");
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Benutzer:", error);
       setLoadError("Die Benutzer konnten nicht geladen werden.");
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, []);
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchUsers, { blocked: actionBusy });
 
   useEffect(() => {
     fetchUsers();
@@ -287,22 +297,11 @@ export default function AdminUsers() {
         )}
       </Card>
 
+      {loadError && users.length > 0 && <Feedback message={loadError} onRetry={() => fetchUsers()} />}
       {loading ? (
         <UserListSkeleton />
-      ) : loadError ? (
-        <Card className="admin-users-state" variant="muted">
-          <RefreshCw size={23} aria-hidden="true" />
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError}</p>
-          <Button
-            leadingIcon={<RefreshCw size={17} />}
-            onClick={() => fetchUsers({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+      ) : loadError && !users.length ? (
+        <Feedback message={loadError} onRetry={() => fetchUsers()} />
       ) : visibleUsers.length === 0 ? (
         <Card className="admin-users-state" variant="muted">
           <Users size={23} aria-hidden="true" />

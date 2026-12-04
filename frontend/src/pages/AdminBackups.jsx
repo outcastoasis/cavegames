@@ -1,3 +1,6 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useOutletContext } from "react-router-dom";
 import {
@@ -56,17 +59,25 @@ export default function AdminBackups() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [statusError, setStatusError] = useState("");
   const fileInput = useRef(null);
+  const startRequest = useDataRequest();
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     try {
-      const response = await API.get("/backups/status");
+      const response = await API.get("/backups/status", { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setStatusError("");
       setStatus(response.data);
       setTicket(response.data.pending?.ticket || "");
+      return true;
     } catch (failure) {
-      setError(await backupError(failure));
-    }
-  }, []);
+      if (request.isCurrent()) setStatusError(await backupError(failure));
+      return false;
+    } finally { request.finish(); }
+  }, [startRequest]);
+  usePageRefresh(loadStatus, { blocked: Boolean(busy) || Boolean(ticket) });
   useEffect(() => {
     setTitle("Backups");
     if (user?.role === "admin") loadStatus();
@@ -178,6 +189,7 @@ export default function AdminBackups() {
       aria-busy={Boolean(busy)}
     >
       {message && <Toast message={message} onClose={() => setMessage("")} />}
+      <Feedback message={statusError} onRetry={() => loadStatus()} />
       {error && (
         <ActionNotice
           icon={<AlertTriangle size={21} />}

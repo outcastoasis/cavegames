@@ -1,3 +1,7 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
+import { requestMessage, saveMessage } from "../services/requestState";
 // src/pages/AbendDetail.jsx
 import { useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -80,6 +84,9 @@ export default function AbendDetail() {
 
   const [abend, setAbend] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const startRequest = useDataRequest();
   const [showGameModal, setShowGameModal] = useState(false);
   const [previewGame, setPreviewGame] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -114,29 +121,30 @@ export default function AbendDetail() {
     setTitle("Abenddetails");
   }, [setTitle]);
 
-  const fetchEligibleUsers = useCallback(async () => {
+  const fetchAbend = useCallback(async ({ signal } = {}) => {
+    if (scoreEditRef.current) return false;
+    const request = startRequest(signal);
     try {
-      const res = await API.get(`/evenings/${id}/eligible-users`);
-      setEligibleUsers(res.data);
-    } catch (err) {
-      console.error("Fehler beim Laden der verfÃ¼gbaren Benutzer:", err);
-    }
-  }, [id]);
-
-  const fetchAbend = useCallback(async () => {
-    // Other controls (for example photo refresh) cannot replace an open draft.
-    if (scoreEditRef.current) return;
-    try {
-      const res = await API.get(`/evenings/${id}`);
-      if (scoreEditRef.current) return;
+      const res = await API.get(`/evenings/${id}`, { signal: request.signal });
+      if (!request.isCurrent() || scoreEditRef.current) return false;
       setAbend(res.data);
-      await fetchEligibleUsers();
-    } catch (err) {
-      console.error("Fehler beim Laden des Abends:", err);
+      const users = await API.get(`/evenings/${id}/eligible-users`, { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setEligibleUsers(users.data);
+      setLoadError("");
+      return true;
+    } catch (error) {
+      if (!request.isCurrent()) return false;
+      setLoadError(requestMessage(error, error.response?.status === 404
+        ? "Abend nicht gefunden." : "Abend konnte nicht vollständig geladen werden."));
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, [fetchEligibleUsers, id]);
+  }, [id, startRequest]);
+  usePageRefresh(fetchAbend, { blocked: Boolean(editScores) || busy || Boolean(savingGameId) ||
+    recalculatingStats || savingDateEdit || removingParticipant });
 
   useEffect(() => {
     fetchAbend();
@@ -149,7 +157,7 @@ export default function AbendDetail() {
       await API.post(`/evenings/${id}/participants`);
       await fetchAbend();
     } catch (err) {
-      alert(
+      setActionError(
         "Fehler beim Beitreten: " + (err.response?.data?.error || err.message),
       );
     } finally {
@@ -164,7 +172,7 @@ export default function AbendDetail() {
       await API.delete(`/evenings/${id}/participants/${user._id}`);
       await fetchAbend();
     } catch (err) {
-      alert(
+      setActionError(
         "Fehler beim Verlassen: " + (err.response?.data?.error || err.message),
       );
     } finally {
@@ -210,13 +218,13 @@ export default function AbendDetail() {
   };
 
   const handleDeleteGame = async (gameEntryId) => {
-    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
+    if (scoreEditRef.current) return setActionError("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     if (!confirm("Spiel wirklich löschen?")) return;
     try {
       await API.delete(`/evenings/${id}/games/${gameEntryId}`);
       await fetchAbend();
     } catch (err) {
-      alert("Fehler beim Löschen des Spiels: " + err.message);
+      setActionError("Fehler beim Löschen des Spiels: " + err.message);
     }
   };
 
@@ -227,7 +235,7 @@ export default function AbendDetail() {
 
   const handleEditScores = (gameId, focusUserId = null) => {
     if (editScores && editScores !== gameId) {
-      alert(
+      setActionError(
         "Bitte speichere oder brich die aktuelle Punktebearbeitung zuerst ab.",
       );
       return;
@@ -291,7 +299,7 @@ export default function AbendDetail() {
       (score) => !Number.isFinite(Number(score.points)) || score.points < 0,
     );
     if (hasInvalidScore) {
-      alert("Bitte gib nur gÃ¼ltige Punkte ab 0 ein.");
+      setActionError("Bitte gib nur gÃ¼ltige Punkte ab 0 ein.");
       return;
     }
 
@@ -312,7 +320,7 @@ export default function AbendDetail() {
       await fetchAbend();
     } catch (err) {
       setScoreConflict(err.response?.status === 409);
-      setScoreError(err.response?.data?.error || "Die Punkte konnten nicht gespeichert werden. Deine Eingaben bleiben erhalten.");
+      setScoreError(saveMessage(err, "Die Punkte konnten nicht gespeichert werden. Deine Eingaben bleiben erhalten."));
     } finally {
       scoreSavingRef.current = false;
       setSavingGameId(null);
@@ -320,7 +328,7 @@ export default function AbendDetail() {
   };
 
   const handleFinishEvening = async () => {
-    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
+    if (scoreEditRef.current) return setActionError("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     const gamesCount = abend.games?.length || 0;
     const participantsCount = abend.participantRefs?.length || 0;
     const totalPoints = abend.games?.reduce(
@@ -355,12 +363,12 @@ export default function AbendDetail() {
       await API.patch(`/evenings/${id}/status`, { status: "abgeschlossen" });
       await fetchAbend();
     } catch (err) {
-      alert("Fehler beim Abschliessen: " + err.message);
+      setActionError("Fehler beim Abschliessen: " + err.message);
     }
   };
 
   const handleRecalculateStats = async () => {
-    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
+    if (scoreEditRef.current) return setActionError("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     if (!confirm("Statistik für diesen Abend neu berechnen?")) return;
 
     setRecalculatingStats(true);
@@ -368,7 +376,7 @@ export default function AbendDetail() {
       await API.patch(`/evenings/${id}/recalculate`);
       await fetchAbend();
     } catch (err) {
-      alert(
+      setActionError(
         "Fehler beim Neuberechnen: " +
           (err.response?.data?.error || err.message),
       );
@@ -378,12 +386,12 @@ export default function AbendDetail() {
   };
 
   const handleAddParticipant = async (userId) => {
-    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
+    if (scoreEditRef.current) return setActionError("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     try {
       await API.post(`/evenings/${id}/participants`, { userId });
       await fetchAbend();
     } catch (err) {
-      alert("Fehler beim Hinzufügen: " + err.message);
+      setActionError("Fehler beim Hinzufügen: " + err.message);
     }
   };
 
@@ -419,7 +427,7 @@ export default function AbendDetail() {
       setParticipantToRemove(null);
       await fetchAbend();
     } catch (err) {
-      alert(
+      setActionError(
         "Fehler beim Entfernen: " +
           (err.response?.data?.error || err.message),
       );
@@ -429,7 +437,7 @@ export default function AbendDetail() {
   };
 
   if (loading) return <AbendDetailSkeleton />;
-  if (!abend) return <p className="abenddetail-error">Abend nicht gefunden.</p>;
+  if (!abend) return <div className="page-shell"><Feedback message={loadError || "Abend nicht gefunden."} onRetry={() => fetchAbend()} /></div>;
 
   const isAdmin = user?.role === "admin";
   const isSpielleiter =
@@ -525,6 +533,8 @@ export default function AbendDetail() {
 
   return (
     <div className="page-shell page-shell--compact abenddetail-page">
+      <Feedback message={loadError} onRetry={() => fetchAbend()} />
+      <Feedback message={actionError} onClose={() => setActionError("")} />
       <Button
         className="abenddetail-backbutton"
         leadingIcon={<ArrowLeft size={18} />}

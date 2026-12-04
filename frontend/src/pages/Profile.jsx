@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import {
@@ -13,7 +16,6 @@ import {
   Gauge,
   Medal,
   Percent,
-  RefreshCw,
   Shield,
   Trophy,
   UserRoundCheck,
@@ -80,23 +82,6 @@ function SectionHeading({ count, eyebrow, title }) {
   );
 }
 
-function LoadError({ message, onRetry }) {
-  return (
-    <Card as="section" className="profile-state" variant="muted">
-      <RefreshCw size={22} aria-hidden="true" />
-      <p>{message}</p>
-      <Button
-        leadingIcon={<RefreshCw size={17} />}
-        onClick={onRetry}
-        size="sm"
-        variant="secondary"
-      >
-        Erneut laden
-      </Button>
-    </Card>
-  );
-}
-
 const formatProfileNumber = (value, maximumFractionDigits = 0) => {
   if (value == null || value === "") return "–";
   const number = Number(value);
@@ -136,38 +121,50 @@ export default function Profile() {
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [toast, setToast] = useState(null);
   const avatarInputRef = useRef(null);
+  const selectedYearRef = useRef(null);
+  useEffect(() => { selectedYearRef.current = selectedYear; }, [selectedYear]);
+  const startYearRequest = useDataRequest();
+  const startYearsRequest = useDataRequest();
+  const startMultiRequest = useDataRequest();
 
   const loadYearStats = useCallback(
-    async (year) => {
-      if (!year || !userId) return;
-      setLoadingYear(true);
-      setYearError("");
-      setYearStats(null);
+    async (year, { signal, keepData = false } = {}) => {
+      if (!year || !userId) return true;
+      const request = startYearRequest(signal);
+      if (!keepData) setLoadingYear(true);
+      if (!keepData) setYearStats(null);
 
       try {
-        const response = await API.get(`/stats/user/${userId}?year=${year}`);
+        const response = await API.get(`/stats/user/${userId}?year=${year}`, { signal: request.signal });
+        if (!request.isCurrent()) return false;
+        setYearError("");
         setYearStats(response.data);
       } catch (error) {
+        if (!request.isCurrent()) return false;
         console.error("Fehler beim Laden der Jahresstatistik:", error);
         setYearError(
           error?.response?.status === 404
             ? "Für dieses Jahr ist noch keine Statistik vorhanden."
             : "Die Jahresstatistik konnte nicht geladen werden.",
         );
+        return false;
       } finally {
-        setLoadingYear(false);
+        if (request.isCurrent()) setLoadingYear(false);
+        request.finish();
       }
+      return true;
     },
-    [userId],
+    [userId, startYearRequest],
   );
 
-  const loadAvailableYears = useCallback(async () => {
-    if (!userId) return;
-    setLoadingYears(true);
-    setYearListError("");
+  const loadAvailableYears = useCallback(async ({ signal, preserveSelection = false, loadStats = true } = {}) => {
+    if (!userId) return true;
+    const request = startYearsRequest(signal);
+    if (!preserveSelection) setLoadingYears(true);
 
     try {
-      const response = await API.get("/years");
+      const response = await API.get("/years", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       const statisticalYears = response.data.filter(
         (item) => getYearStatus(item) !== YEAR_STATUSES.PLANNED,
       );
@@ -179,36 +176,63 @@ export default function Profile() {
       );
       const initialYear = activeYear?.year || years[0] || null;
 
+      setYearListError("");
       setYearList(years);
-      setSelectedYear(initialYear);
-      if (initialYear) await loadYearStats(initialYear);
+      const nextYear = preserveSelection && years.includes(selectedYearRef.current)
+        ? selectedYearRef.current : initialYear;
+      setSelectedYear(nextYear);
+      if (!nextYear) {
+        startYearRequest(signal).finish();
+        setYearStats(null);
+        setYearError("");
+        setLoadingYear(false);
+      }
+      if (loadStats && nextYear) return await loadYearStats(nextYear, {
+        signal: request.signal, keepData: preserveSelection && nextYear === selectedYearRef.current,
+      });
+      return { year: nextYear };
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Jahre:", error);
       setYearListError("Die Spieljahre konnten nicht geladen werden.");
+      return false;
     } finally {
-      setLoadingYears(false);
+      if (request.isCurrent()) setLoadingYears(false);
+      request.finish();
     }
-  }, [loadYearStats, userId]);
+  }, [loadYearStats, userId, startYearsRequest, startYearRequest]);
 
-  const loadMultiYearStats = useCallback(async () => {
-    if (!userId) return;
-    setLoadingMulti(true);
-    setMultiError("");
+  const loadMultiYearStats = useCallback(async ({ signal, keepData = false } = {}) => {
+    if (!userId) return true;
+    const request = startMultiRequest(signal);
+    if (!keepData) setLoadingMulti(true);
 
     try {
-      const response = await API.get(`/stats/user/${userId}/all`);
+      const response = await API.get(`/stats/user/${userId}/all`, { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setMultiError("");
       setMultiStats(response.data);
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Gesamtstatistik:", error);
       setMultiError(
         error?.response?.status === 404
           ? "Es ist noch keine Gesamtstatistik vorhanden."
           : "Die Gesamtstatistik konnte nicht geladen werden.",
       );
+      return false;
     } finally {
-      setLoadingMulti(false);
+      if (request.isCurrent()) setLoadingMulti(false);
+      request.finish();
     }
-  }, [userId]);
+    return true;
+  }, [userId, startMultiRequest]);
+  usePageRefresh(async (options) => {
+    const years = await loadAvailableYears({ ...options, preserveSelection: true, loadStats: false });
+    if (years === false) return false;
+    return viewAllYears ? loadMultiYearStats({ ...options, keepData: true })
+      : loadYearStats(years.year, { ...options, keepData: years.year === selectedYear });
+  }, { blocked: avatarUploading });
 
   useEffect(() => {
     setTitle("Profil");
@@ -292,6 +316,9 @@ export default function Profile() {
 
   return (
     <div className="page-shell profile-page">
+      {yearListError && yearList.length > 0 && <Feedback message={yearListError} onRetry={() => loadAvailableYears({ preserveSelection: true })} />}
+      {!viewAllYears && yearError && yearStats && <Feedback message={yearError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
+      {viewAllYears && multiError && multiStats && <Feedback message={multiError} onRetry={() => loadMultiYearStats({ keepData: true })} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
       <div className="profile-header-grid">
@@ -417,10 +444,10 @@ export default function Profile() {
 
           {loadingYears || loadingYear ? (
             <ProfileStatsSkeleton />
-          ) : yearListError ? (
-            <LoadError message={yearListError} onRetry={loadAvailableYears} />
-          ) : yearError ? (
-            <LoadError
+          ) : yearListError && !yearList.length ? (
+            <Feedback message={yearListError} onRetry={loadAvailableYears} />
+          ) : yearError && !yearStats ? (
+            <Feedback
               message={yearError}
               onRetry={() => loadYearStats(selectedYear)}
             />
@@ -564,8 +591,8 @@ export default function Profile() {
           <SectionHeading eyebrow="Gesamtstatistik" title="Alle Jahre" />
           {loadingMulti ? (
             <ProfileStatsSkeleton />
-          ) : multiError ? (
-            <LoadError message={multiError} onRetry={loadMultiYearStats} />
+          ) : multiError && !multiStats ? (
+            <Feedback message={multiError} onRetry={loadMultiYearStats} />
           ) : (
             multiStats && (
               <>

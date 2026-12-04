@@ -525,6 +525,55 @@ The primary action should be visually dominant over `Abbrechen`.
 
 ## Feedback & States
 
+The dashboard owns one vertically scrolling content region between the fixed
+header and navigation. Keep the refresh header beside the scroll region and
+animate its inner content wrapper only. Dialogs lock this region as well as the
+document. Keep safe areas and the test-mode banner outside the moving content.
+
+Pull-to-refresh starts at the top, follows finger distance reversibly and triggers
+only on release at 140 CSS pixels. The header contains the title and menu;
+the extra refresh button was removed at the user's request. Browser reload
+remains available, and inline errors retain their retry actions.
+Use the shared Cavegames SVG element for the refresh
+and initial page loader; its production adapter lives in
+`frontend/src/components/ui/cavegamesLoaderElement.js`. The originals under
+`frontend/public/cavegames-loader` remain standalone reference/demo assets.
+For fast successful refreshes, keep the loading loop visible for at least 650 ms
+from its start, followed by a short 180 ms success pose. The fetch starts
+immediately; slower fetches consume that minimum rather than adding another
+wait. Errors and navigation cancellation bypass the minimum. Reduced motion
+uses its static pose without the extra animation wait.
+
+Unknown URLs use the shared `PageProblem` 404 view. Signed-in users keep the
+dashboard shell; signed-out visitors see a standalone view linking to login.
+Known protected routes still require authentication. A child route error
+boundary preserves the shell for unexpected page failures, with explicit retry
+and home actions. A root boundary handles failures outside that shell. Never
+render raw exceptions, stack traces or React Router's developer guidance in the
+page; focus the error heading for assistive technology.
+
+Register actual data loaders with `usePageRefresh`, including visible child
+sections. Return a failed result on read errors; keep existing data and show the
+shared `Feedback` with a retry action. `useDataRequest` cancels obsolete reads
+and prevents their responses from replacing the current view. Refresh must not
+remount a page, reset filters or overwrite drafts. Disable content form controls
+while refreshing, and block refresh during writes, dialogs and score editing.
+Keep the existing rule that successfully confirmed closed polls clear their
+now-unsaveable drafts with a notice.
+
+Ordinary API calls have a 20-second deadline; session calls have 12 seconds,
+uploads 120 seconds and backup operations retain their explicit 180 seconds.
+Do not automatically repeat writes after network errors. Missing confirmation
+does not prove that a write failed. Distinguish failed reads after successful
+writes from failures of the writes themselves. Error feedback persists until
+resolved or dismissed; shared toasts are dismissible and remain visible by
+default. Respect reduced motion and announce status without moving focus.
+
+Browser regression coverage uses isolated mocked APIs at 320, 390 and 1280
+pixels, including actual Chrome touch events. Before a mobile release, also
+check native refresh suppression and rubberbanding on physical iOS/Safari and
+Android/Chrome, keyboard visibility, nested scrolling and standalone display.
+
 Provide consistent feedback for:
 
 - loading

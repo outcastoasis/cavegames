@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
+import { requestMessage, waitWithSignal } from "../services/requestState";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
   BellOff,
@@ -101,6 +105,8 @@ export default function Settings() {
   const [toast, setToast] = useState("");
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const logoutTimerRef = useRef(null);
+  const startRequest = useDataRequest();
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     setTitle("Einstellungen");
@@ -113,56 +119,34 @@ export default function Settings() {
     [],
   );
 
-  useEffect(() => {
-    let active = true;
-
-    getPushNotificationState()
-      .then((state) => {
-        if (active) setPushState({ ...state, loading: false });
-      })
-      .catch((error) => {
-        console.error("Push-Status konnte nicht geladen werden:", error);
-        if (active) {
-          setPushState((current) => ({
-            ...current,
-            loading: false,
-            supported: false,
-          }));
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    API.get("/notifications/preferences")
-      .then((response) => {
-        if (active) setPreferences(response.data);
-      })
-      .catch((error) => {
-        console.error(
-          "Benachrichtigungseinstellungen konnten nicht geladen werden:",
-          error,
-        );
-        if (active) {
-          setToast(
-            error.response?.data?.error ||
-              "Benachrichtigungseinstellungen konnten nicht geladen werden.",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingPreferences(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  const loadSettings = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
+    const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
+    try {
+      const results = await Promise.allSettled([
+        waitWithSignal(getPushNotificationState(), deadline),
+        API.get("/notifications/preferences", { signal: deadline }),
+      ]);
+      if (!request.isCurrent()) return false;
+      if (results[0].status === "fulfilled") setPushState({ ...results[0].value, loading: false });
+      else setPushState((current) => ({ ...current, loading: false }));
+      if (results[1].status === "fulfilled") setPreferences(results[1].value.data);
+      if (results.some((result) => result.status === "rejected")) {
+        setLoadError("Einstellungen konnten nicht vollständig geladen werden.");
+        return false;
+      }
+      setLoadError("");
+      return true;
+    } catch (error) {
+      if (request.isCurrent()) setLoadError(requestMessage(error));
+      return false;
+    } finally {
+      if (request.isCurrent()) setLoadingPreferences(false);
+      request.finish();
+    }
+  }, [startRequest]);
+  usePageRefresh(loadSettings, { blocked: updatingPush || Boolean(savingPreference) });
+  useEffect(() => { loadSettings(); }, [loadSettings]);
 
   const handlePushToggle = async () => {
     if (updatingPush) return;
@@ -234,7 +218,7 @@ export default function Settings() {
         : pushState.subscribed
           ? "Deaktivieren"
           : "Aktivieren";
-  const pushDisabled =
+  const pushDisabled = Boolean(loadError) ||
     pushState.loading ||
     updatingPush ||
     !pushState.supported ||
@@ -246,6 +230,7 @@ export default function Settings() {
 
   return (
     <div className="page-shell page-shell--compact settings-page">
+      <Feedback message={loadError} onRetry={() => loadSettings()} />
       {toast && <Toast message={toast} onClose={() => setToast("")} />}
 
       <section className="settings-section" aria-labelledby="settings-notifications-title">
@@ -322,7 +307,7 @@ export default function Settings() {
                   <Switch
                     checked={Boolean(preferences[category.key])}
                     description={category.description}
-                    disabled={loadingPreferences || Boolean(savingPreference)}
+                    disabled={loadingPreferences || Boolean(savingPreference) || Boolean(loadError)}
                     label={category.title}
                     name={`notification-${category.key}`}
                     onChange={(enabled) =>

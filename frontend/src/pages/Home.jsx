@@ -1,5 +1,9 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
+import { requestMessage, saveMessage } from "../services/requestState";
 // frontend/src/pages/Home.jsx
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/authState";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import API from "../services/api";
@@ -96,6 +100,11 @@ export default function Home() {
   const [nextEvening, setNextEvening] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const startRequest = useDataRequest();
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [hasData, setHasData] = useState(false);
   const [todayEvening, setTodayEvening] = useState(null);
   const [lastEvening, setLastEvening] = useState(null);
   const [notificationList, setNotificationList] = useState([]);
@@ -118,7 +127,7 @@ export default function Home() {
     };
   }, [user._id]);
 
-  const fetchNotifications = useCallback(async (activeEvenings) => {
+  const fetchNotifications = useCallback(async (activeEvenings, request) => {
     const notes = [];
 
     activeEvenings.forEach((e) => {
@@ -138,56 +147,55 @@ export default function Home() {
     for (const e of activeEvenings) {
       if (e.status === "offen" && e.pollId && !e.date &&
           ["active", "planned"].includes(e.yearStatus)) {
-        try {
-          const pollId =
-            typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
+        const pollId =
+          typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
 
-          if (!pollId) continue;
+        if (!pollId) continue;
 
-          const pollRes = await API.get(`/polls/${pollId}`);
-          const poll = pollRes.data;
+        const pollRes = await API.get(`/polls/${pollId}`, { signal: request.signal });
+        const poll = pollRes.data;
 
-          let hasVoted = false;
+        let hasVoted = false;
 
-          if (Array.isArray(poll.options)) {
-            for (const option of poll.options) {
-              const optionVotes = Array.isArray(option.votes)
-                ? option.votes
-                : [];
+        if (Array.isArray(poll.options)) {
+          for (const option of poll.options) {
+            const optionVotes = Array.isArray(option.votes)
+              ? option.votes
+              : [];
 
-              if (
-                optionVotes.some(
-                  (v) => String(v?._id ?? v) === String(user._id),
-                )
-              ) {
-                hasVoted = true;
-                break;
-              }
+            if (
+              optionVotes.some(
+                (v) => String(v?._id ?? v) === String(user._id),
+              )
+            ) {
+              hasVoted = true;
+              break;
             }
           }
-
-          if (!hasVoted) {
-            notes.push({
-              type: "poll",
-              title: "Offene Umfrage",
-              description: `Spieljahr ${e.spieljahr}`,
-              target: pollLink(pollId),
-            });
-          }
-        } catch (err) {
-          console.error("Fehler beim Laden der Umfrage:", err);
         }
+
+        if (!hasVoted) {
+          notes.push({
+            type: "poll",
+            title: "Offene Umfrage",
+            description: `Spieljahr ${e.spieljahr}`,
+            target: pollLink(pollId),
+          });
+        }
+
       }
     }
 
-    setNotificationList(notes);
+    if (request.isCurrent()) setNotificationList(notes);
   }, [user._id]);
 
-  const fetchNextEvening = useCallback(async () => {
+  const fetchNextEvening = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     let active = [];
 
     try {
-      const res = await API.get("/evenings");
+      const res = await API.get("/evenings", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       const allEvenings = res.data;
       active = allEvenings.filter((e) => e.status !== "gesperrt");
 
@@ -223,17 +231,24 @@ export default function Home() {
       future.sort((a, b) => new Date(a.date) - new Date(b.date));
       past.sort((a, b) => new Date(b.date) - new Date(a.date));
 
+      setHasData(true);
       setTodayEvening(today);
       setNextEvening(future[0] || null);
       setLastEvening(past[0] || null);
       setDashboardStats(buildDashboardStats(allEvenings));
+      await fetchNotifications(active, request);
+      setLoadError("");
     } catch (err) {
-      console.error("Fehler beim Laden:", err);
+      if (!request.isCurrent()) return false;
+      setLoadError(requestMessage(err, "Home konnte nicht vollständig geladen werden."));
+      return false;
     } finally {
-      await fetchNotifications(active);
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, [buildDashboardStats, fetchNotifications]);
+    return true;
+  }, [buildDashboardStats, fetchNotifications, startRequest]);
+  usePageRefresh(fetchNextEvening, { blocked: busy });
 
   useEffect(() => {
     setTitle("Cavegames");
@@ -241,23 +256,33 @@ export default function Home() {
   }, [fetchNextEvening, setTitle]);
 
   const handleJoin = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.post(`/evenings/${eveningId}/participants`);
-      fetchNextEvening();
+      await fetchNextEvening();
+    } catch (error) {
+      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleLeave = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.delete(`/evenings/${eveningId}/participants/${user._id}`);
-      fetchNextEvening();
+      await fetchNextEvening();
+    } catch (error) {
+      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -326,6 +351,8 @@ export default function Home() {
 
   return (
     <div className="page-shell home-page">
+      <Feedback message={loadError} onRetry={() => fetchNextEvening()} />
+      <Feedback message={actionError} onClose={() => setActionError("")} />
       <section className="home-welcome" aria-labelledby="home-greeting">
         <span className="home-welcome-avatar" aria-hidden="true">
           {user.profileImageUrl ? (
@@ -342,7 +369,7 @@ export default function Home() {
 
       {loading && <EveningListSkeleton count={2} />}
 
-      {!loading && notificationList.length > 0 && (
+      {!loading && hasData && notificationList.length > 0 && (
         <section className="home-alerts" aria-label="Offene Aufgaben">
           {notificationList.map((n, i) => (
             <ActionNotice
@@ -364,7 +391,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && todayEvening && (
+      {!loading && hasData && todayEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
             <h2>Heute Abend</h2>
@@ -373,7 +400,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && !todayEvening && nextEvening && (
+      {!loading && hasData && !todayEvening && nextEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
             <h2>Nächster Abend</h2>
@@ -383,7 +410,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && lastEvening && (
+      {!loading && hasData && lastEvening && (
         <section className="home-section">
           <div className="home-section-heading">
             <h2>Zuletzt gespielt</h2>
@@ -392,7 +419,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && (
+      {!loading && hasData && (
         <section className="home-section">
           <div className="home-section-heading">
             <h2>Deine Highlights</h2>
@@ -416,7 +443,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && (
+      {!loading && hasData && (
         <section className="home-funfact" aria-label="Cavegames Spruch">
           <span className="home-funfact-icon" aria-hidden="true">
             <Lightbulb size={22} />
@@ -428,7 +455,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && !todayEvening && !nextEvening && !lastEvening && (
+      {!loading && hasData && !todayEvening && !nextEvening && !lastEvening && (
         <p className="home-empty-state">Derzeit ist kein kommender Abend geplant.</p>
       )}
 

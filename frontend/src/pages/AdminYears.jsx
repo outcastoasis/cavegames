@@ -1,3 +1,6 @@
+import Feedback from "../components/ui/Feedback";
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate, useOutletContext } from "react-router-dom";
 import {
@@ -8,7 +11,6 @@ import {
   CirclePlay,
   Clock3,
   Plus,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 import YearCloseDialog from "../components/forms/YearCloseDialog";
@@ -54,22 +56,30 @@ export default function AdminYears() {
   const [deleting, setDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
-  const fetchYears = useCallback(async ({ showLoader = false } = {}) => {
+  const startRequest = useDataRequest();
+  const fetchYears = useCallback(async ({ showLoader = false, signal } = {}) => {
+    const request = startRequest(signal);
     if (showLoader) setLoading(true);
-    setLoadError("");
 
     try {
-      const response = await API.get("/years");
+      const response = await API.get("/years", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       setYears(response.data);
+      setLoadError("");
     } catch (error) {
+      if (!request.isCurrent()) return false;
       console.error("Fehler beim Laden der Jahre:", error);
       setLoadError(
         error.response?.data?.error || "Jahre konnten nicht geladen werden.",
       );
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  }, []);
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchYears, { blocked: creating || closing || activating || deleting });
 
   useEffect(() => {
     setTitle("Jahresverwaltung");
@@ -252,22 +262,11 @@ export default function AdminYears() {
           </Card>
         )}
 
+      {loadError && years.length > 0 && <Feedback message={loadError} onRetry={() => fetchYears()} />}
       {loading ? (
         <YearListSkeleton />
-      ) : loadError ? (
-        <Card className="admin-years-state" variant="muted">
-          <RefreshCw size={23} aria-hidden="true" />
-          <h2>Laden fehlgeschlagen</h2>
-          <p>{loadError}</p>
-          <Button
-            leadingIcon={<RefreshCw size={17} />}
-            onClick={() => fetchYears({ showLoader: true })}
-            size="sm"
-            variant="secondary"
-          >
-            Erneut laden
-          </Button>
-        </Card>
+      ) : loadError && !years.length ? (
+        <Feedback message={loadError} onRetry={() => fetchYears()} />
       ) : years.length === 0 ? (
         <Card className="admin-years-state" variant="muted">
           <CalendarDays size={23} aria-hidden="true" />

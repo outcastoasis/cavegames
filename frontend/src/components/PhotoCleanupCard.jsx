@@ -1,9 +1,12 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useState } from "react";
 import { ImageOff, RefreshCw } from "lucide-react";
 import API from "../services/api";
 import Card from "./ui/Card";
 import Button from "./ui/Button";
 import ActionNotice from "./ui/ActionNotice";
+import Feedback from "./ui/Feedback";
 import { useTestMode } from "../context/testMode";
 
 export default function PhotoCleanupCard({ disabled = false }) {
@@ -12,15 +15,21 @@ export default function PhotoCleanupCard({ disabled = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const load = useCallback(async () => {
+  const startRequest = useDataRequest();
+  const load = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     try {
-      const response = await API.get("/photo-cleanup");
+      const response = await API.get("/photo-cleanup", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       setSummary(response.data);
       setError("");
+      return true;
     } catch (failure) {
-      setError(failure.response?.data?.error || "Bildbereinigung konnte nicht geladen werden.");
-    }
-  }, []);
+      if (request.isCurrent()) setError(failure.response?.data?.error || "Bildbereinigung konnte nicht geladen werden.");
+      return false;
+    } finally { request.finish(); }
+  }, [startRequest]);
+  usePageRefresh(load, { blocked: busy || disabled });
   useEffect(() => { load(); }, [load]);
 
   const retry = async () => {
@@ -46,10 +55,10 @@ export default function PhotoCleanupCard({ disabled = false }) {
         <h2>Bildbereinigung</h2>
       </div>
       <p className="backup-restore-help">
-        {summary ? `${summary.pending} ausstehende Bereinigungen (${testMode ? "Testbereich" : "normaler Bereich"}).` : "Bereinigungen werden geladen."}
+        {summary ? `${summary.pending} ausstehende Bereinigungen (${testMode ? "Testbereich" : "normaler Bereich"}).` : !error && "Bereinigungen werden geladen."}
         {" "}Fehlgeschlagene Löschungen bleiben gespeichert und können erneut versucht werden.
       </p>
-      {error && <ActionNotice title={error} tone="error" role="alert" />}
+      <Feedback message={error} onRetry={load} busy={busy || disabled} />
       {message && <p role="status">{message}</p>}
       {summary?.recent?.filter((job) => job.lastError).slice(0, 1).map((job) => (
         <ActionNotice key={job._id} title={job.lastError} tone="warning" />

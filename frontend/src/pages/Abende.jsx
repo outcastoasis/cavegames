@@ -1,5 +1,9 @@
+import useDataRequest from "../hooks/useDataRequest";
+import usePageRefresh from "../hooks/usePageRefresh";
+import Feedback from "../components/ui/Feedback";
+import { requestMessage, saveMessage } from "../services/requestState";
 // src/pages/Abende.jsx
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/authState";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
@@ -34,15 +38,16 @@ export default function Abende() {
   const [showModal, setShowModal] = useState(false);
   const [selectedPollEveningId, setSelectedPollEveningId] = useState(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const startRequest = useDataRequest();
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
 
-  useEffect(() => {
-    setTitle("Abende");
-    fetchEvenings();
-  }, [setTitle]);
-
-  const fetchEvenings = async () => {
+  const fetchEvenings = useCallback(async ({ signal } = {}) => {
+    const request = startRequest(signal);
     try {
-      const res = await API.get("/evenings");
+      const res = await API.get("/evenings", { signal: request.signal });
+      if (!request.isCurrent()) return false;
       const active = res.data.filter((e) => e.status !== "gesperrt");
 
       const todayStr = getSwissDateKey(new Date());
@@ -94,39 +99,48 @@ export default function Abende() {
         openWithoutPoll,
         withOpenPoll,
       });
+      setLoadError("");
     } catch (err) {
-      console.error("Fehler beim Laden der Abende:", err);
+      if (!request.isCurrent()) return false;
+      setLoadError(requestMessage(err, "Abende konnten nicht geladen werden."));
+      return false;
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
+      request.finish();
     }
-  };
+    return true;
+  }, [startRequest]);
+  usePageRefresh(fetchEvenings, { blocked: busy });
+  useEffect(() => { setTitle("Abende"); fetchEvenings(); }, [setTitle, fetchEvenings]);
 
   const handleJoin = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.post(`/evenings/${eveningId}/participants`);
       await fetchEvenings();
     } catch (err) {
-      alert(
-        "Fehler beim Beitreten: " + (err.response?.data?.error || err.message),
-      );
+      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleLeave = async (eveningId) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
       await API.delete(`/evenings/${eveningId}/participants/${user._id}`);
       await fetchEvenings();
     } catch (err) {
-      alert(
-        "Fehler beim Verlassen: " + (err.response?.data?.error || err.message),
-      );
+      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -207,6 +221,8 @@ export default function Abende() {
 
   return (
     <div className="page-shell abende-page">
+      <Feedback message={loadError} onRetry={() => fetchEvenings()} />
+      <Feedback message={actionError} onClose={() => setActionError("")} />
       {user?.role === "admin" && (
         <div className="abende-header">
           <Button
@@ -228,7 +244,7 @@ export default function Abende() {
           !evenings.nextEvening &&
           evenings.future.length === 0 &&
           evenings.past.length === 0 ? (
-            <p className="abende-empty">
+            <p className="abende-empty" hidden={Boolean(loadError)}>
               Keine Abende im aktuellen Jahr vorhanden.
             </p>
           ) : (
