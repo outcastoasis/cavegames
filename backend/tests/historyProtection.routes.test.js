@@ -152,7 +152,7 @@ test("archive hides a legacy game from new selections, preserves historical view
   const adminCatalog = await f.request("GET", "/games?includeArchived=true");
   assert.equal(adminCatalog.data.find((g) => g._id === ids.game).canDelete, false);
   assert.equal((await f.request("GET", "/games?includeArchived=true", undefined, { actor: "player" })).status, 403);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game })).status, 409);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 409);
   const correction = await f.request("PATCH", `/evenings/${ids.evening}/games/${ids.entry}`, {
     scores: [{ userId: ids.admin, points: 8 }, { userId: ids.player, points: 11 }],
   });
@@ -160,7 +160,7 @@ test("archive hides a legacy game from new selections, preserves historical view
   assert.equal(f.db.Evening[0].games[0].scores[1].points, 11);
   assert.equal((await f.request("POST", "/games", { name: "Live game" })).data.code, "GAME_ARCHIVED");
   assert.equal((await f.request("PATCH", `/games/${ids.game}`, { archived: false })).status, 200);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game })).status, 201);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 201);
   assert.equal(f.db.Evening[0].games.length, 2);
 });
 
@@ -203,7 +203,7 @@ for (const unavailable of ["archived", "deleted", "wrong scope"]) {
       else f.db.Game.find((g) => g._id === ids.game)[unavailable === "archived" ? "archived" : "isTestData"] = true;
     };
     const before = clone(f.db.Evening);
-    assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game })).status, 409);
+    assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 409);
     assert.deepEqual(f.db.Evening, before);
   });
 }
@@ -347,7 +347,7 @@ test("new reference writers use a transactional write fence and keep normal app 
   assert.equal((await f.request("PATCH", `/polls/${poll.data._id}/vote`, { optionDates: [date] }, { actor: "player" })).status, 200);
   assert.equal((await f.request("DELETE", `/users/${ids.player}`)).status, 409);
   assert.equal((await f.request("PATCH", `/polls/${poll.data._id}/finalize`, { finalizedDate: date })).status, 200);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game })).status, 201);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 201);
   assert.ok(f.db.User.find((u) => u._id === ids.unused).__v >= 2);
   assert.ok(f.db.User.find((u) => u._id === ids.player).__v >= 1);
   assert.ok(f.db.Game.find((g) => g._id === ids.game).__v >= 1);
@@ -359,18 +359,18 @@ test("a failed evening save rolls back the reference write fence", async (t) => 
   f.evening({ status: "fixiert", games: [] });
   f.failure = "Evening.save";
   const before = clone(f.db);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game })).status, 500);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 500);
   assert.deepEqual(f.db, before);
 });
 
 test("test evenings may use real available games but live evenings cannot use test games or users", async (t) => {
   const f = await historyFixture(t);
   f.evening({ status: "fixiert", isTestData: true, games: [], participantIds: [ids.admin, ids.testUser] });
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game }, { testMode: true })).status, 201);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" }, { testMode: true })).status, 201);
   assert.equal((await f.request("DELETE", `/games/${ids.game}`)).status, 409);
   f.db.Evening = [];
   f.evening({ status: "fixiert", games: [] });
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.testGame })).status, 409);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.testGame, requestId: "history-save-0001" })).status, 409);
   assert.equal((await f.request("POST", `/evenings/${ids.evening}/participants`, { userId: ids.testUser })).status, 404);
 });
 

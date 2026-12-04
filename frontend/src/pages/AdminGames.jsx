@@ -49,6 +49,7 @@ function GameImage({ imageUrl, name, onPreview }) {
     >
       <Gamepad2 size={23} aria-hidden="true" />
       <img
+        key={imageUrl}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"

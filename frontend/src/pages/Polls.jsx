@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { ChevronDown, History, LockKeyhole, RefreshCw, Vote, X } from "lucide-react";
 import API from "../services/api";
+import { getPendingChanges } from "../services/pendingChanges";
 import { useAuth } from "../context/authState";
 import PollCard from "../components/polls/PollCard";
 import Button from "../components/ui/Button";
@@ -28,7 +29,8 @@ export default function Polls() {
   const [loadError, setLoadError] = useState("");
   const [pendingFinalize, setPendingFinalize] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
-  const [notice, setNotice] = useState("");
+  const notice = data.notice || "";
+  const setNotice = (message) => setData((previous) => ({ ...previous, notice: message }));
   const [historyVersions, setHistoryVersions] = useState({});
   const requestId = useRef(0);
   const finalizingRef = useRef(false);
@@ -39,7 +41,19 @@ export default function Polls() {
     try {
       const response = await API.get("/polls/player", { params: targetId ? { poll: targetId } : {} });
       if (current !== requestId.current) return null;
-      setData(response.data);
+      setData((previous) => {
+        const removedDrafts = previous.polls.filter((poll) =>
+          !response.data.polls.some((entry) => entry._id === poll._id) &&
+          getPendingChanges(`poll:${poll._id}`)?.dirty);
+        // A successful overview is authoritative: an unavailable poll can no
+        // longer accept this draft. Unmount it and clear its navigation guard.
+        // Subsequent refreshes cannot repeat the notice for the removed card.
+        return { ...response.data, notice: removedDrafts.length
+          ? removedDrafts.length === 1
+            ? "Eine Umfrage ist nicht mehr offen. Deine ungespeicherte Auswahl dazu wurde automatisch entfernt."
+            : `${removedDrafts.length} Umfragen sind nicht mehr offen. Deine ungespeicherten Auswahlen dazu wurden automatisch entfernt.`
+          : previous.notice || "" };
+      });
       return response.data;
     } catch (error) {
       if (current === requestId.current) setLoadError(error.response?.data?.error || "Umfragen konnten nicht geladen werden.");
@@ -76,10 +90,11 @@ export default function Polls() {
       setHistoryVersions((previous) => ({
         ...previous, [poll.eveningId.spieljahr]: (previous[poll.eveningId.spieljahr] || 0) + 1,
       }));
-      setNotice(`Spieljahr ${poll.eveningId.spieljahr}: Termin fixiert.`);
+      setNotice(`Spieljahr ${poll.eveningId.spieljahr}: Termin fixiert.${pendingFinalize.dirty ? " Deine ungespeicherte Auswahl wurde automatisch entfernt." : ""}`);
       await fetchPolls();
     } catch (error) {
       setNotice(error.response?.data?.error || "Termin konnte nicht fixiert werden.");
+      if ([404, 409].includes(error.response?.status)) await fetchPolls();
     } finally {
       setFinalizing(false);
       finalizingRef.current = false;
@@ -119,7 +134,6 @@ export default function Polls() {
       onCancel={() => setPendingFinalize(null)} onConfirm={finalize}>
       {pendingFinalize && <p>{formatSwissDate(pendingFinalize.date, { day: "2-digit", month: "long", year: "numeric" })}, {formatSwissTime(pendingFinalize.date)} Uhr</p>}
       <p>Danach ist keine weitere Abstimmung möglich.</p>
-      {pendingFinalize?.dirty && <p className="confirm-dialog-warning">Deine ungespeicherte Auswahl wird verworfen.</p>}
     </ConfirmDialog>
   </div>;
 }

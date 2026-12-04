@@ -28,6 +28,13 @@ const eveningSchema = new mongoose.Schema(
       default: "offen",
     },
     games: [gameSchema],
+    // Transactional receipts also survive deletion of a game entry. Repeating
+    // an acknowledged/lost request must never recreate that deleted entry.
+    gameAddRequests: { type: [new mongoose.Schema({
+      key: String,
+      actorId: mongoose.Schema.Types.ObjectId,
+      fingerprint: String,
+    }, { _id: false })], default: undefined },
     groupPhotoUrl: String,
     groupPhotoPublicId: String,
     groupPhotoVersion: Number,

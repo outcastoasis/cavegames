@@ -207,7 +207,7 @@ test("atomic statistics, closing and retryable photo cleanup on isolated MongoDB
       if (action === "date") result = await call(s, "PATCH", `/evenings/${s.evening._id}`, { date: "2026-11-02T18:00:00Z" });
       if (action === "status") result = await call(s, "PATCH", `/evenings/${s.evening._id}/status`, { status: "abgeschlossen" });
       if (action === "recalculate") result = await call(s, "PATCH", `/evenings/${s.evening._id}/recalculate`, {});
-      if (action === "add-game") result = await call(s, "POST", `/evenings/${s.evening._id}/games`, { gameId: s.game._id });
+      if (action === "add-game") result = await call(s, "POST", `/evenings/${s.evening._id}/games`, { gameId: s.game._id, requestId: "atomic-save-0001" });
       if (action === "delete-game") result = await call(s, "DELETE", `/evenings/${s.evening._id}/games/${s.evening.games[0]._id}`);
       assert.equal(result.status, 500, JSON.stringify(result.data));
       assert.equal(await snapshot(), before);
@@ -218,7 +218,7 @@ test("atomic statistics, closing and retryable photo cleanup on isolated MongoDB
     const s = await scenario();
     assert.equal((await edit(s)).status, 200);
     assert.equal((await UserStat.findOne({ userId: s.admin._id })).totalPoints, 40);
-    assert.equal((await call(s, "POST", `/evenings/${s.evening._id}/games`, { gameId: s.game._id })).status, 201);
+    assert.equal((await call(s, "POST", `/evenings/${s.evening._id}/games`, { gameId: s.game._id, requestId: "atomic-save-0001" })).status, 201);
     assert.equal((await Evening.findById(s.evening._id)).gamesPlayedCount, 2);
     assert.equal((await call(s, "PATCH", `/evenings/${s.evening._id}`, { spielleiterId: s.player._id })).status, 200);
     assert.equal((await UserStat.findOne({ userId: s.player._id })).spielleiterCount, 1);

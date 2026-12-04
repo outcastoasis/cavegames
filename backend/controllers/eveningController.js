@@ -10,6 +10,7 @@ const Year = require("../models/Year");
 const mongoose = require("mongoose");
 const { lockYear, transactionOptions, YearWriteError } = require("../services/yearWriteService");
 const photoCleanup = require("../services/photoCleanupService");
+const { addGameOnce } = require("../services/gameAdditionService");
 const { unlink } = require("fs/promises");
 const {
   buildEveningPhotoPresentation,
@@ -890,36 +891,7 @@ exports.getEveningGames = async (req, res) => {
 // 🎲 Neues Spiel mit Punkten hinzufügen
 exports.addEveningGame = async (req, res) => {
   try {
-    const { gameId, notes } = req.body;
-
-    if (!gameId || !mongoose.Types.ObjectId.isValid(gameId)) {
-      return res.status(400).json({ error: "Ungültige Spiel-ID." });
-    }
-
-    const evening = await Evening.findOne(
-      scopedFilter(req, { _id: req.params.id }),
-    ).populate(historicalUser("participantIds", "displayName profileImageUrl"));
-
-    if (!evening) {
-      return res.status(404).json({ error: "Abend nicht gefunden" });
-    }
-
-    if (!(await requireEveningYear(req, res, evening, { activeOnly: true })))
-      return;
-
-    if (evening.status === "abgeschlossen" && req.user.role !== "admin") {
-      return res.status(400).json({
-        error: "Abend ist abgeschlossen – Hinzufügen nicht erlaubt",
-      });
-    }
-
-    const scores = evening.participantIds.map((p) => ({
-      userId: p._id,
-      points: 0,
-    }));
-
-    evening.games.push({ gameId, scores, notes });
-    await saveEveningWithReferences(req, evening, { gameId, gameplay: true, manage: true });
+    const created = await addGameOnce(req);
 
     const updated = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
@@ -927,9 +899,10 @@ exports.addEveningGame = async (req, res) => {
       .populate(historicalGame("games.gameId", "name category imageUrl"))
       .populate(historicalUser("games.scores.userId", "displayName"));
 
-    res.status(201).json(historicalEveningObject(updated).games);
+    res.status(created ? 201 : 200).json(historicalEveningObject(updated).games);
   } catch (err) {
     if (sendPlanningError(res, err)) return;
+    if (err.code === 11000) return res.status(409).json({ error: "Ein Spiel mit diesem Namen existiert bereits. Bitte aus der Spieleliste auswählen." });
     console.error("Fehler bei addEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Hinzufügen des Spiels" });
   }
@@ -946,6 +919,11 @@ exports.updateEveningGame = async (req, res) => {
     );
     if (!evening) {
       return res.status(404).json({ error: "Abend nicht gefunden" });
+    }
+
+    if (req.body.expectedVersion !== undefined &&
+        (!Number.isInteger(req.body.expectedVersion) || req.body.expectedVersion !== (evening.__v ?? 0))) {
+      return res.status(409).json({ error: "Der Abend wurde inzwischen geändert. Deine Eingaben bleiben erhalten. Bitte vor dem erneuten Speichern neu laden und vergleichen." });
     }
 
     if (!(await requireEveningYear(req, res, evening, { activeOnly: true })))

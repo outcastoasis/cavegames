@@ -6,7 +6,7 @@ const { planningFixture, ids, dates, manualDate } = require("./helpers/planningF
 for (const [method, suffix, payload] of [
   ["PATCH", "/status", { status: "abgeschlossen" }],
   ["PATCH", "/recalculate", {}],
-  ["POST", "/games", { gameId: ids.game }],
+  ["POST", "/games", { gameId: ids.game, requestId: "planning-save-0001" }],
   ["PATCH", `/games/${ids.entry}`, { scores: [] }],
   ["DELETE", `/games/${ids.entry}`, {}],
   ["PATCH", "/group-photo", {}],
@@ -361,7 +361,7 @@ test("related mutation routes require authentication and reject malformed resour
 
 for (const status of ["offen", "gesperrt"]) {
   for (const [method, path, payload] of [
-    ["POST", `/evenings/${ids.target}/games`, { gameId: ids.game }],
+    ["POST", `/evenings/${ids.target}/games`, { gameId: ids.game, requestId: "planning-save-0001" }],
     ["PATCH", `/evenings/${ids.target}/games/${ids.entry}`, { scores: [] }],
     ["DELETE", `/evenings/${ids.target}/games/${ids.entry}`, {}],
   ]) {

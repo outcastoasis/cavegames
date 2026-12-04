@@ -500,6 +500,18 @@
   margin-top: var(--space-3);
 }
 
+.abenddetail-score-conflict {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.abenddetail-score-conflict p,
+.abenddetail-score-conflict ul {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .abenddetail-footer-actions {
   align-items: stretch;
   flex-direction: column;
@@ -594,6 +606,9 @@
 
 .modal.game-add-modal {
   width: min(100%, 26.25rem);
+  max-height: calc(100dvh - max(var(--space-4), var(--safe-area-top)) - max(var(--space-4), var(--safe-area-bottom)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: none;
   padding: var(--space-5);
   border: 1px solid var(--color-border);
@@ -638,6 +653,10 @@
 }
 
 .game-add-modal .modal-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface);
+  padding-top: var(--space-2);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);

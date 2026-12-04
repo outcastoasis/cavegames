@@ -1,5 +1,6 @@
 // frontend/src/router.jsx
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route } from "react-router-dom";
+import PendingChangesGuard from "./components/PendingChangesGuard";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -18,10 +19,8 @@ import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
 import Historie from "./pages/Historie";
 
-export default function AppRouter() {
-  return (
-    <BrowserRouter>
-      <Routes>
+const router = createBrowserRouter(createRoutesFromElements(
+      <Route element={<PendingChangesGuard />}>
         {/* Öffentliche Seiten */}
         <Route path="/login" element={<Login />} />
 
@@ -51,7 +50,9 @@ export default function AppRouter() {
           <Route path="/einstellungen" element={<Settings />} />
           <Route path="/historie" element={<Historie />} />
         </Route>
-      </Routes>
-    </BrowserRouter>
-  );
+      </Route>
+));
+
+export default function AppRouter() {
+  return <RouterProvider router={router} />;
 }

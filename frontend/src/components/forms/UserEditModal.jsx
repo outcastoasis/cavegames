@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pencil } from "lucide-react";
 import API from "../../services/api";
+import { useAuth } from "../../context/authState";
 import Switch from "../ui/Switch";
 import {
   Field,
@@ -12,6 +13,7 @@ import {
 import "../../styles/components/AdminUserModal.css";
 
 export default function UserEditModal({ user, onClose, onSuccess }) {
+  const { user: currentUser, setUser } = useAuth();
   const [form, setForm] = useState({
     displayName: user?.displayName || "",
     role: user?.role || "spieler",
@@ -21,6 +23,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const firstInputRef = useRef(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     firstInputRef.current?.focus();
@@ -38,6 +41,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
 
     if (!form.displayName.trim()) {
@@ -49,6 +53,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -59,6 +64,11 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
       if (form.password) payload.password = form.password;
 
       await API.patch(`/users/${user._id}`, payload);
+      if (user._id === currentUser?._id && form.role !== currentUser.role) {
+        setUser((current) => ({ ...current, role: form.role, displayName: form.displayName }));
+        onClose();
+        return;
+      }
       await onSuccess?.();
       onClose();
     } catch (requestError) {
@@ -67,6 +77,8 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
           "Benutzer konnte nicht gespeichert werden.",
       );
       setSubmitting(false);
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -120,6 +132,8 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
               value={form.password}
             />
           </Field>
+          {user._id === currentUser?._id && form.role !== "admin" &&
+            <p>Mit der Rolle Spieler verlierst du deinen Zugriff auf die Verwaltung. Mindestens ein anderer aktiver Admin muss vorhanden sein.</p>}
 
           <div className="admin-user-modal-switch">
             <Switch

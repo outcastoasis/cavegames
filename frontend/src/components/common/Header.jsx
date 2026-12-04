@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/authState";
+import { approveNextUnload, confirmDiscardChanges } from "../../services/pendingChanges";
 import "../../styles/Header.css";
 
 export default function Header({ title = "Cavegames" }) {
@@ -65,6 +66,8 @@ export default function Header({ title = "Cavegames" }) {
   };
 
   const handleLogout = () => {
+    if (!confirmDiscardChanges()) return;
+    approveNextUnload();
     setMenuOpen(false);
     logout();
   };

@@ -12,7 +12,7 @@ export default function useModalFocus(dialogRef, onClose, busy) {
     const focusable = () =>
       [
         ...(dialogRef.current?.querySelectorAll(
-          "button:not(:disabled), input:not(:disabled):not([hidden]), [tabindex='0']",
+          "button:not(:disabled), input:not(:disabled):not([hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex='0']",
         ) || []),
       ].filter((element) => element.getClientRects().length);
     focusable()[0]?.focus();

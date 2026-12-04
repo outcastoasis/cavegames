@@ -12,6 +12,7 @@ const PushSubscription = require("../models/PushSubscription");
 const NotificationPreference = require("../models/NotificationPreference");
 const NotificationDelivery = require("../models/NotificationDelivery");
 const AuthSession = require("../models/AuthSession");
+const { preserveActiveAdmin } = require("../services/adminProtectionService");
 const {
   HistoryError, requireId, userReferenceInfo,
   lockForDeletion, sendHistoryError,
@@ -145,6 +146,10 @@ exports.updateUser = async (req, res) => {
 
   try {
     requireId(req.params.id);
+    if ((role !== undefined && !["admin", "spieler"].includes(role)) ||
+        (active !== undefined && typeof active !== "boolean")) {
+      throw new HistoryError(400, "Ungültige Rolle oder ungültiger Aktivstatus.");
+    }
     if (
       typeof active === "boolean" &&
       active === false &&
@@ -160,6 +165,7 @@ exports.updateUser = async (req, res) => {
       const filter = scopedFilter(req, { _id: req.params.id });
       const user = await User.findOne(filter).session(session);
       if (!user) throw new HistoryError(404, "Benutzer nicht gefunden");
+      await preserveActiveAdmin(user, { role: role ?? user.role, active: active ?? user.active }, session);
       await lockForDeletion(User, filter, session);
       if (active === false && user.active !== false) {
         const pending = await Evening.exists({
@@ -206,6 +212,7 @@ exports.deleteUser = async (req, res) => {
       const filter = scopedFilter(req, { _id: req.params.id });
       const user = await User.findOne(filter).session(session);
       if (!user) throw new HistoryError(404, "Benutzer nicht gefunden");
+      await preserveActiveAdmin(user, null, session);
       await lockForDeletion(User, filter, session);
       const references = await userReferenceInfo([user._id], session);
       if (!references.get(String(user._id)).canDelete) {

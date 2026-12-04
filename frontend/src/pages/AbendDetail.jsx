@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
+import usePendingChanges from "../hooks/usePendingChanges";
+import { confirmDiscardChanges } from "../services/pendingChanges";
 import { useAuth } from "../context/authState";
 import {
   ArrowLeft,
@@ -57,6 +59,7 @@ function GameImage({ imageUrl, name, onPreview }) {
       <Gamepad2 size={22} />
       {hasImage && (
         <img
+          key={imageUrl}
           src={imageUrl}
           alt={name ? `${name} Bild` : ""}
           loading="lazy"
@@ -94,6 +97,16 @@ export default function AbendDetail() {
   const [participantToRemove, setParticipantToRemove] = useState(null);
   const [removingParticipant, setRemovingParticipant] = useState(false);
   const scoreInputRefs = useRef({});
+  const scoreEditRef = useRef(null);
+  const scoreSavingRef = useRef(false);
+  const [scoreError, setScoreError] = useState("");
+  const [scoreConflict, setScoreConflict] = useState(false);
+  const [scoreServerState, setScoreServerState] = useState(null);
+  const [comparingScores, setComparingScores] = useState(false);
+  const scoreKey = `scores:${id}`;
+  const scoresDirty = Boolean(originalScores?.scores.some((score) =>
+    String(scoreInputs[`${originalScores.gameId}-${score.userId}`] ?? score.points) !== String(score.points)));
+  usePendingChanges(scoreKey, scoresDirty, Boolean(savingGameId));
 
   const { setTitle } = useOutletContext();
 
@@ -111,8 +124,11 @@ export default function AbendDetail() {
   }, [id]);
 
   const fetchAbend = useCallback(async () => {
+    // Other controls (for example photo refresh) cannot replace an open draft.
+    if (scoreEditRef.current) return;
     try {
       const res = await API.get(`/evenings/${id}`);
+      if (scoreEditRef.current) return;
       setAbend(res.data);
       await fetchEligibleUsers();
     } catch (err) {
@@ -194,6 +210,7 @@ export default function AbendDetail() {
   };
 
   const handleDeleteGame = async (gameEntryId) => {
+    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     if (!confirm("Spiel wirklich löschen?")) return;
     try {
       await API.delete(`/evenings/${id}/games/${gameEntryId}`);
@@ -217,8 +234,12 @@ export default function AbendDetail() {
     }
 
     const game = abend.games.find((g) => g._id === gameId);
-    if (!game || savingGameId) return;
+    if (!game || scoreSavingRef.current || scoreEditRef.current) return;
 
+    scoreEditRef.current = { gameId, version: abend.__v ?? 0 };
+    setScoreError("");
+    setScoreConflict(false);
+    setScoreServerState(null);
     setEditScores(gameId);
     setOriginalScores({
       gameId,
@@ -229,48 +250,44 @@ export default function AbendDetail() {
   };
 
   const handleCancelScores = () => {
-    if (!originalScores) {
-      setEditScores(null);
-      setScoreInputs({});
-      setFocusedField(null);
-      return;
-    }
-
-    setAbend((prev) => ({
-      ...prev,
-      games: prev.games.map((game) =>
-        game._id === originalScores.gameId
-          ? { ...game, scores: originalScores.scores }
-          : game,
-      ),
-    }));
+    if (scoreSavingRef.current || !confirmDiscardChanges(scoreKey)) return;
+    scoreEditRef.current = null;
+    setScoreError("");
+    setScoreConflict(false);
+    setScoreServerState(null);
     setEditScores(null);
     setOriginalScores(null);
     setScoreInputs({});
     setFocusedField(null);
+    void fetchAbend();
   };
 
-  const handleScoreChange = (gameId, userId, value) => {
-    setAbend((prev) => ({
-      ...prev,
-      games: prev.games.map((g) =>
-        g._id === gameId
-          ? {
-              ...g,
-              scores: g.scores.map((s) =>
-                s.userId === userId ? { ...s, points: Number(value) } : s,
-              ),
-            }
-          : g,
-      ),
-    }));
+  const compareScores = async (gameId) => {
+    setComparingScores(true);
+    try {
+      const { data } = await API.get(`/evenings/${id}`);
+      const game = data.games.find((entry) => entry._id === gameId);
+      const previous = originalScores.scores.map((score) => score.userId).sort().join("|");
+      if (!game || game.scores.map((score) => score.userId).sort().join("|") !== previous) {
+        setScoreError("Das Spiel oder seine Teilnehmer wurden verändert. Deine Eingaben bleiben sichtbar. Bitte diese vor dem Verwerfen übertragen und die aktuelle Erfassung neu öffnen.");
+        return;
+      }
+      setScoreServerState({ version: data.__v ?? 0, scores: game.scores });
+    } catch (err) {
+      setScoreError(err.response?.data?.error || "Der aktuelle Stand konnte nicht geladen werden. Deine Eingaben bleiben erhalten.");
+    } finally {
+      setComparingScores(false);
+    }
   };
 
-  const handleSaveScores = async (gameId) => {
+  const handleSaveScores = async (gameId, expectedVersion = scoreEditRef.current?.version) => {
     const game = abend.games.find((g) => g._id === gameId);
-    if (!game || savingGameId) return;
+    if (!game || scoreSavingRef.current) return;
+    const scores = game.scores.map((score) => ({
+      userId: score.userId, points: Number(scoreInputs[`${gameId}-${score.userId}`] ?? score.points),
+    }));
 
-    const hasInvalidScore = game.scores.some(
+    const hasInvalidScore = scores.some(
       (score) => !Number.isFinite(Number(score.points)) || score.points < 0,
     );
     if (hasInvalidScore) {
@@ -278,27 +295,32 @@ export default function AbendDetail() {
       return;
     }
 
+    scoreSavingRef.current = true;
     setSavingGameId(gameId);
+    setScoreError("");
+    setScoreServerState(null);
     try {
       await API.patch(`/evenings/${id}/games/${gameId}`, {
-        scores: game.scores.map((s) => ({
-          userId: s.userId,
-          points: s.points,
-        })),
+        scores,
+        expectedVersion,
       });
+      scoreEditRef.current = null;
       setEditScores(null);
       setOriginalScores(null);
       setScoreInputs({});
       setFocusedField(null);
       await fetchAbend();
     } catch (err) {
-      alert("Fehler beim Speichern der Punkte: " + err.message);
+      setScoreConflict(err.response?.status === 409);
+      setScoreError(err.response?.data?.error || "Die Punkte konnten nicht gespeichert werden. Deine Eingaben bleiben erhalten.");
     } finally {
+      scoreSavingRef.current = false;
       setSavingGameId(null);
     }
   };
 
   const handleFinishEvening = async () => {
+    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     const gamesCount = abend.games?.length || 0;
     const participantsCount = abend.participantRefs?.length || 0;
     const totalPoints = abend.games?.reduce(
@@ -338,6 +360,7 @@ export default function AbendDetail() {
   };
 
   const handleRecalculateStats = async () => {
+    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     if (!confirm("Statistik für diesen Abend neu berechnen?")) return;
 
     setRecalculatingStats(true);
@@ -355,6 +378,7 @@ export default function AbendDetail() {
   };
 
   const handleAddParticipant = async (userId) => {
+    if (scoreEditRef.current) return alert("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
     try {
       await API.post(`/evenings/${id}/participants`, { userId });
       await fetchAbend();
@@ -423,7 +447,7 @@ export default function AbendDetail() {
     ? abend.yearStatus === YEAR_STATUSES.ACTIVE
     : !isGesperrt;
   const isYearWritable = abend.yearStatus !== YEAR_STATUSES.CLOSED;
-  const canEditDate = isPrivileged && isFixiert;
+  const canEditDate = !editScores && isPrivileged && isFixiert;
   const canEditScores =
     isYearActive &&
     !isGesperrt &&
@@ -447,6 +471,7 @@ export default function AbendDetail() {
   const canRecalculateStats =
     isYearActive && isPrivileged && isAbgeschlossen;
   const canEditPhoto =
+    !editScores &&
     isYearActive &&
     isPrivileged &&
     (isFixiert || isAbgeschlossen);
@@ -490,14 +515,12 @@ export default function AbendDetail() {
     const currentValue = scoreInputs[key];
     if (currentValue === "") {
       setScoreInputs((prev) => ({ ...prev, [key]: 0 }));
-      handleScoreChange(gameId, userId, 0);
     }
   };
 
   const handleScoreInputChange = (gameId, userId, value) => {
     const key = `${gameId}-${userId}`;
     setScoreInputs((prev) => ({ ...prev, [key]: value }));
-    handleScoreChange(gameId, userId, value === "" ? 0 : value);
   };
 
   return (
@@ -782,6 +805,7 @@ export default function AbendDetail() {
               <label className="abenddetail-addparticipant-label">
                 Weitere Person hinzufügen
                 <select
+                  disabled={Boolean(editScores)}
                   className="abenddetail-addparticipant-select"
                   onChange={(e) => {
                     const val = e.target.value;
@@ -866,7 +890,7 @@ export default function AbendDetail() {
                           <Button
                             aria-label="Spiel löschen"
                             className="abenddetail-button-round-delete"
-                            disabled={savingGameId === game._id}
+                            disabled={Boolean(editScores)}
                             iconOnly
                             onClick={() => handleDeleteGame(game._id)}
                             size="sm"
@@ -896,6 +920,8 @@ export default function AbendDetail() {
 
                         {editScores === game._id && canEditScores ? (
                           <input
+                            aria-label={`Punkte für ${s.userName}`}
+                            disabled={savingGameId === game._id}
                             type="number"
                             min="0"
                             step="1"
@@ -947,6 +973,19 @@ export default function AbendDetail() {
                   </ul>
 
                   {editScores === game._id && canEditScores && (
+                    <>
+                    {scoreError && <p role="alert" className="error-text">{scoreError}</p>}
+                    {scoreConflict && <div className="abenddetail-score-conflict">
+                      <Button variant="secondary" size="sm" disabled={comparingScores || Boolean(savingGameId)}
+                        onClick={() => compareScores(game._id)}>{comparingScores ? "Wird geladen…" : "Aktuellen Stand vergleichen"}</Button>
+                      {scoreServerState && <>
+                        <p>Aktuell gespeicherte Punkte:</p>
+                        <ul>{scoreServerState.scores.map((score) => <li key={score.userId}>{score.userName}: {score.points}</li>)}</ul>
+                        <p>Deine Eingaben oben bleiben erhalten. Du kannst sie bearbeiten oder diese gespeicherten Werte ausdrücklich ersetzen.</p>
+                        <Button size="sm" disabled={Boolean(savingGameId)}
+                          onClick={() => handleSaveScores(game._id, scoreServerState.version)}>Meine Punkte stattdessen speichern</Button>
+                      </>}
+                    </div>}
                     <div className="abenddetail-game-footer">
                       <Button
                         disabled={savingGameId === game._id}
@@ -966,6 +1005,7 @@ export default function AbendDetail() {
                           : "Speichern"}
                       </Button>
                     </div>
+                    </>
                   )}
                 </Card>
               ))}
@@ -977,6 +1017,7 @@ export default function AbendDetail() {
           <div className="abenddetail-footer-actions abenddetail-footer-actions--games">
             <Button
               leadingIcon={<PlusCircle size={18} />}
+              disabled={Boolean(editScores)}
               onClick={() => setShowGameModal(true)}
             >
               Spiel hinzufügen
@@ -996,6 +1037,7 @@ export default function AbendDetail() {
             {/* Abend abschliessen – nur Spielleiter ODER Admin, aber nur solange fixiert */}
             {canFinishEvening && (
               <Button
+                  disabled={Boolean(editScores)}
                 leadingIcon={<Trophy size={18} />}
                 onClick={handleFinishEvening}
               >

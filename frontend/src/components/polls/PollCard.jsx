@@ -5,6 +5,7 @@ import {
   LockKeyhole, MapPin, RefreshCw, UserRound, Users, Vote,
 } from "lucide-react";
 import API from "../../services/api";
+import usePendingChanges from "../../hooks/usePendingChanges";
 import AvatarStack from "../ui/AvatarStack";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
@@ -28,6 +29,8 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   });
   const savingRef = useRef(false);
   const changed = !equal(form.selected, form.saved);
+  const key = `${readOnly ? "poll-history" : "poll"}:${poll._id}`;
+  usePendingChanges(key, !readOnly && changed, form.saving);
   const disabled = busy || form.saving;
   const evening = poll.eveningId;
   const leader = evening.spielleiterId;
@@ -48,7 +51,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   }, [poll, user?._id]);
 
   const save = async () => {
-    if (savingRef.current || busy || !changed) return;
+    if (savingRef.current || disabled || !changed) return;
     savingRef.current = true;
     const submitted = [...form.selected];
     setForm((previous) => ({ ...previous, saving: true, error: "", conflict: false }));
@@ -62,6 +65,9 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
         error: error.response?.data?.error || "Auswahl konnte nicht gespeichert werden.",
         conflict: [404, 409].includes(error.response?.status),
       }));
+      // A conflict alone does not prove finalization (it may be a concurrent
+      // vote). Refresh before removing a draft; failed reads keep it intact.
+      if ([404, 409].includes(error.response?.status)) await onRefresh();
     } finally {
       savingRef.current = false;
       setForm((previous) => ({ ...previous, saving: false }));
