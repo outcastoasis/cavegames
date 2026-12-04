@@ -212,6 +212,20 @@ test("scrolling, input and nested scroll regions do not trigger refresh", async 
   expect(state.reads).toHaveLength(count);
 });
 
+test("a horizontal list accepts a vertical pull on a link after initial finger jitter", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  await page.locator(".refresh-content").evaluate((element) => {
+    element.insertAdjacentHTML("afterbegin", '<div style="width:150px;overflow-x:auto"><a id="wide-link" href="/historie" style="display:block;width:500px">Historie</a></div>');
+  });
+  expect(await pull(page, [160], { target: "#wide-link", horizontal: true })).toEqual([0]);
+  expect(await pull(page, [-3, 70, 150], { target: "#wide-link" })).toEqual([0, 0.5, 1]);
+  await expect.poll(() => state.reads.length).toBe(count + 1);
+  await expect(page).toHaveURL(/\/abende$/);
+});
+
 test("refresh preserves poll drafts and awaits expanded history", async ({ page }) => {
   const state = await mockApp(page);
   await page.goto("/umfragen");
@@ -327,6 +341,57 @@ test("real touch input refreshes only content and leaves browser navigation inta
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
   expect(await page.locator(".header").boundingBox()).toEqual(barBefore);
   expect(state.sessionReads).toBe(1);
+  await session.detach();
+});
+
+test("one continuous finger drag scrolls to the top and refreshes only with enough distance left", async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "Requires a touch viewport");
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  await page.locator(".refresh-content").evaluate((element) => { element.style.minHeight = "2000px"; });
+  const scroll = page.locator(".refresh-scroll");
+  const box = await scroll.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  for (const distance of [180, 320]) {
+    await scroll.evaluate((element) => { element.scrollTop = 100; });
+    const point = (dy) => [{ x: 55, y: box.y + 50 + dy }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+    for (let dy = 20; dy <= distance; dy += 20) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(dy) });
+    }
+    await expect(scroll).toHaveJSProperty("scrollTop", 0);
+    const progress = await refreshLogo(page).evaluate((element) => element.progress);
+    expect(progress).toBeGreaterThan(0);
+    if (distance === 180) expect(progress).toBeLessThan(1);
+    else expect(progress).toBe(1);
+    expect(state.reads).toHaveLength(count);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => state.reads.length).toBe(count + Number(distance === 320));
+  }
+  await session.detach();
+});
+
+test("a drag on a button refreshes while a tap still opens its dialog", async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "Requires a touch viewport");
+  const state = await mockApp(page);
+  await page.goto("/abende");
+  await ready(page);
+  const count = state.reads.length;
+  const button = page.getByRole("button", { name: "Neuer Abend" });
+  const box = await button.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 160 }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => state.reads.length).toBe(count + 1);
+  await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button.tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await session.detach();
 });
 

@@ -1,3 +1,6 @@
+const TOP_TOLERANCE = 1;
+const DIRECTION_SLOP = 8;
+
 /* Bind to one scroll container. The header is its sibling, content is its child.
    Call the returned cleanup function when unmounting. */
 export function attachCavePullToRefresh({
@@ -25,35 +28,52 @@ export function attachCavePullToRefresh({
     content.style.transform = `translateY(${distance}px)`;
     header.style.height = `${distance}px`;
   }
-  function reset() {
-    start = null; pulling = false; progress = 0;
+  function resetIndicator() {
+    pulling = false; progress = 0;
     loader.setProgress(0); display(0, true);
     announce(''); state('idle');
   }
-  function begin(x,y,target) {
-    if (busy || disposed || !canRefresh() || scroller.scrollTop > 1 ||
-      target.closest('button,a,input,select,textarea,[contenteditable],label,[role="slider"],[data-no-pull]')) return false;
-    // A nested scroll region owns gestures that start inside it.
+  function begin(x, y, target) {
+    if (busy || disposed || !canRefresh() ||
+      target.closest('input,select,textarea,[contenteditable],label,[role="slider"],[data-no-pull]')) return;
+    // A horizontal list can still pass a vertical drag to the page.
     for (let node = target; node && node !== scroller; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (/(auto|scroll)/.test(style.overflowY + style.overflowX) &&
-          (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth)) return false;
+      if (node.scrollHeight > node.clientHeight + TOP_TOLERANCE &&
+          /^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return;
     }
-    start = {x,y}; pulling = false; return true;
+    const remaining = scroller.scrollTop > TOP_TOLERANCE ? scroller.scrollTop : 0;
+    start = { x, y, lastY: y, edgeY: y + remaining, vertical: false };
   }
-  function move(x,y,event) {
+  function move(x, y, event) {
     if (!start || busy) return;
-    if (!canRefresh()) { reset(); return; }
-    const dy = y-start.y, dx = x-start.x;
-    if (!pulling) {
-      if (dy < 0 || Math.abs(dx) > Math.max(8,dy) || scroller.scrollTop > 1) { start = null; return; }
-      // Cancel from the first downward event, before the browser takes scrolling.
-      if (dy <= 0) return;
-      if (!event.cancelable) { reset(); return; }
-      pulling = true;
+    if (!start.vertical) {
+      const dx = Math.abs(x - start.x);
+      const dy = Math.abs(y - start.y);
+      if (Math.max(dx, dy) < DIRECTION_SLOP) return;
+      if (dx > dy) { start = null; return; }
+      start.vertical = true;
     }
-    if (!event.cancelable) { reset(); return; }
-    event.preventDefault();
+    const lastY = start.lastY;
+    start.lastY = y;
+    if (scroller.scrollTop > TOP_TOLERANCE) {
+      // The browser can apply a move's native scroll before or after this
+      // listener. Count at most the part of that move needed to reach the top.
+      const consumedThrough = Math.min(y, lastY + scroller.scrollTop);
+      start.edgeY = Math.max(start.edgeY, consumedThrough);
+      if (pulling) resetIndicator();
+      return;
+    }
+    const dy = y - start.edgeY;
+    if (!pulling && dy < DIRECTION_SLOP) return;
+    if (!canRefresh()) {
+      start = null;
+      resetIndicator();
+      return;
+    }
+    pulling = true;
+    // Once native scrolling has begun, moves may be non-cancelable. The
+    // scroller's overscroll-behavior keeps the viewport at the edge.
+    if (event.cancelable) event.preventDefault();
     const distance = Math.min(hold*1.6, Math.max(0,dy)*resistance);
     progress = Math.min(1,Math.max(0,dy)/threshold);
     loader.setProgress(progress); display(distance);
@@ -85,14 +105,14 @@ export function attachCavePullToRefresh({
       onError(error);
       scroller.dispatchEvent(new CustomEvent('cave-refresh-error',{detail:error}));
     } finally {
-      if (!disposed) { busy = false; scroller.setAttribute('aria-busy','false'); reset(); }
+      if (!disposed) { busy = false; scroller.setAttribute('aria-busy','false'); resetIndicator(); }
     }
   }
   function end(cancelled = false) {
     if (!start) return;
     start = null;
-    if (pulling && progress >= 1 && !cancelled && canRefresh()) refresh();
-    else if (!busy) reset();
+    if (pulling && progress >= 1 && !cancelled && scroller.scrollTop <= TOP_TOLERANCE && canRefresh()) refresh();
+    else if (pulling && !busy) resetIndicator();
     pulling = false;
   }
   function on(type,fn,options = {}) { scroller.addEventListener(type,fn,{...options,signal:events.signal}); }
@@ -105,14 +125,15 @@ export function attachCavePullToRefresh({
     const t=e.touches[0]; move(t.clientX,t.clientY,e);
   },{passive:false});
   on('touchend',e => {
-    if (start && e.changedTouches.length) {
+    if (e.touches.length) { end(true); return; }
+    if (start?.vertical && e.changedTouches.length) {
       const t = e.changedTouches[0];
-      progress = Math.min(1, Math.max(0, t.clientY - start.y) / threshold);
+      move(t.clientX, t.clientY, e);
     }
     end();
   });
   on('touchcancel',() => end(true));
-  reset();
+  resetIndicator();
   function cleanup() {
     disposed = true; events.abort(); request.abort(); clearTimeout(waitTimer);
     if(finishWait) finishWait();

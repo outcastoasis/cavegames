@@ -530,9 +530,12 @@ header and navigation. Keep the refresh header beside the scroll region and
 animate its inner content wrapper only. Dialogs lock this region as well as the
 document. Keep safe areas and the test-mode banner outside the moving content.
 
-Pull-to-refresh starts at the top, follows finger distance reversibly and triggers
-only on release at 140 CSS pixels. The header contains the title and menu;
-the extra refresh button was removed at the user's request. Browser reload
+Pull-to-refresh follows the finger once the page reaches the top, including
+when the same drag first scrolls the page. Releasing with at least 140 CSS
+pixels of pull beyond the top refreshes the page. Vertical drags can start on
+buttons, links and horizontal lists. Taps, horizontal swipes, form inputs and
+nested vertical scrollers retain their own interactions. The header contains
+the title and menu. The extra refresh button was removed at the user's request. Browser reload
 remains available, and inline errors retain their retry actions.
 Use the shared Cavegames SVG element for the refresh
 and initial page loader; its production adapter lives in
