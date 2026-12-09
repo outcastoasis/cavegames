@@ -21,6 +21,19 @@ const eveningSchema = new mongoose.Schema(
     spielleiterId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     location: { type: String, trim: true, maxlength: 120, default: null },
     participantIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    declinedParticipantIds: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      default: undefined,
+      validate: {
+        validator(ids) {
+          const idOf = (value) => String(value?._id ?? value);
+          const participants = new Set((this.participantIds || []).map(idOf));
+          return new Set((ids || []).map(idOf)).size === (ids || []).length &&
+            (ids || []).every((id) => !participants.has(idOf(id)));
+        },
+        message: "Teilnahme und Absage müssen eindeutig sein und dürfen sich nicht überschneiden.",
+      },
+    },
     pollId: { type: mongoose.Schema.Types.ObjectId, ref: "Poll" },
     status: {
       type: String,

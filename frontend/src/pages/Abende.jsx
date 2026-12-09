@@ -119,7 +119,7 @@ export default function Abende() {
     setBusy(true);
     setActionError("");
     try {
-      await API.post(`/evenings/${eveningId}/participants`);
+      await API.patch(`/evenings/${eveningId}/participation`, { status: "confirmed" });
       await fetchEvenings();
     } catch (err) {
       setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
@@ -135,7 +135,7 @@ export default function Abende() {
     setBusy(true);
     setActionError("");
     try {
-      await API.delete(`/evenings/${eveningId}/participants/${user._id}`);
+      await API.patch(`/evenings/${eveningId}/participation`, { status: "declined" });
       await fetchEvenings();
     } catch (err) {
       setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
@@ -150,27 +150,22 @@ export default function Abende() {
   };
 
   const renderEveningCard = (abend) => {
-    const isFixiert = abend.status === "fixiert";
     const isOffen = abend.status === "offen";
     const isToday =
       abend.date &&
       getSwissDateKey(abend.date) === getSwissDateKey(new Date());
     const isSpielleiter =
       String(user?._id) === String(abend.spielleiterRef?._id);
-    const isTeilnehmer = abend.participantRefs?.some(
-      (participant) => String(participant._id) === String(user._id),
-    );
     const hasPoll = Boolean(abend.pollId);
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
-    const hasRecordedGames = (abend.games?.length || 0) > 0;
-    const canChooseParticipation = isFixiert && !isToday && !hasRecordedGames;
+    const canChooseParticipation = abend.participation?.canEdit;
     const canCreatePoll = isSpielleiter && isOffen && !hasPoll;
     const footer = canChooseParticipation || canCreatePoll ? (
       <div className="abende-card-actions">
         {canChooseParticipation && (
           <ParticipationControl
             busy={busy}
-            isParticipating={isTeilnehmer}
+            participation={abend.participation}
             onJoin={() => handleJoin(abend._id)}
             onLeave={() => handleLeave(abend._id)}
           />

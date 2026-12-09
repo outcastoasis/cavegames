@@ -330,6 +330,13 @@
   margin-top: var(--space-3);
 }
 
+.abenddetail-declined {
+  margin-top: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 .abenddetail-addparticipant-label {
   display: flex;
   flex-direction: column;

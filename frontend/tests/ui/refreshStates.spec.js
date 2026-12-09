@@ -43,6 +43,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (state.fail && key === state.fail) return json({ error: "Verbindung unterbrochen." }, 503);
     const evening = { _id: eveningId, spieljahr: 2026, yearStatus: "active", status: "fixiert", date,
       spielleiterRef: user, spielleiterId: user, location: state.location, participantRefs: state.participants,
+      participation: { status: state.participants.length ? "confirmed" : "pending", canEdit: !state.games.length },
       games: state.games, pollId: null, __v: 0 };
     const poll = { _id: pollId, yearStatus: "active", eveningId: { ...evening, status: "offen", date: null, pollId },
       options: [{ date, votes: state.pollDates.includes(date) ? [user] : [] }], finalizedOption: null,
@@ -57,7 +58,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === "/evenings/archived") return json([{ ...evening, status: "gesperrt", spieljahr: 2025 }]);
     if (path === `/evenings/${eveningId}`) return json(evening);
     if (path === `/evenings/${eveningId}/eligible-users`) return json([user]);
-    if (path.endsWith("/participants") && request.method() === "POST") { state.participants = [user]; return json({}); }
+    if (path.endsWith("/participation") && request.method() === "PATCH") { state.participants = [user]; return json({}); }
     if (path === "/years") return json(state.years);
     if (path === "/years/2026") return json({ year: { year: 2026, status: "active" }, evenings: [evening] });
     if (path === "/games") return json([]);
@@ -411,7 +412,7 @@ test("pending participation blocks refresh and successful save survives a failed
   const state = await mockApp(page);
   await page.goto("/");
   await ready(page);
-  state.hold = `/evenings/${eveningId}/participants`;
+  state.hold = `/evenings/${eveningId}/participation`;
   const reads = state.reads.length;
   await page.getByRole("button", { name: "Dabei", exact: true }).click();
   await expect.poll(() => state.releases.length).toBe(1);
@@ -426,7 +427,7 @@ test("pending participation blocks refresh and successful save survives a failed
 });
 
 test("home participation failure remains visible until closed", async ({ page }) => {
-  await mockApp(page, { fail: `/evenings/${eveningId}/participants` });
+  await mockApp(page, { fail: `/evenings/${eveningId}/participation` });
   await page.goto("/");
   await ready(page);
   await page.getByRole("button", { name: "Dabei", exact: true }).click();

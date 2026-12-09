@@ -6,6 +6,34 @@ function hasRecordedGames(evening) {
   return Boolean(evening?.games?.length);
 }
 
+function getParticipation(evening, userId, yearStatus) {
+  const targetId = normalizeId(userId);
+  const contains = (ids) => (ids || []).some((id) => normalizeId(id) === targetId);
+  return {
+    status: contains(evening.participantIds) ? "confirmed" :
+      contains(evening.declinedParticipantIds) ? "declined" : "pending",
+    canEdit: ["planned", "active"].includes(yearStatus) &&
+      evening.status === "fixiert" && !hasRecordedGames(evening) &&
+      normalizeId(evening.spielleiterId) !== targetId,
+  };
+}
+
+function clearParticipantDecline(evening, userId) {
+  const targetId = normalizeId(userId);
+  if (evening.declinedParticipantIds) {
+    evening.declinedParticipantIds = evening.declinedParticipantIds.filter(
+      (id) => normalizeId(id) !== targetId,
+    );
+  }
+}
+
+function hasParticipantPoints(evening, userId) {
+  const targetId = normalizeId(userId);
+  return (evening.games || []).some((game) => (game.scores || []).some(
+    (score) => normalizeId(score.userId) === targetId && Number(score.points) !== 0,
+  ));
+}
+
 function getParticipantScoreSummary(evening, userId) {
   const targetId = normalizeId(userId);
   let scoreEntries = 0;
@@ -24,6 +52,7 @@ function getParticipantScoreSummary(evening, userId) {
 
 function addParticipantAndScores(evening, userId) {
   const targetId = normalizeId(userId);
+  clearParticipantDecline(evening, userId);
   evening.participantIds.push(userId);
 
   let scoreEntriesAdded = 0;
@@ -88,7 +117,10 @@ function validateScoresForParticipants(scores, participantIds) {
 
 module.exports = {
   addParticipantAndScores,
+  clearParticipantDecline,
+  getParticipation,
   getParticipantScoreSummary,
+  hasParticipantPoints,
   hasRecordedGames,
   normalizeId,
   removeParticipantAndScores,

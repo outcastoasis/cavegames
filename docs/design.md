@@ -349,7 +349,18 @@ The current participation status must be immediately understandable.
 
 `Dabei` and `Nicht dabei` should behave like a clear selection state rather than two competing primary buttons.
 
-Use success styling for confirmed participation.
+No answer leaves both options unselected. Confirmed participation uses success
+styling; an explicit decline uses error styling. Icons and `aria-pressed`
+communicate the selection in addition to color. The server supplies the current
+user's `participation.status` and `participation.canEdit` for all three pages.
+Allow answers on the event day until a game exists; hide the control without
+explanatory text when it is unavailable. The current leader cannot decline.
+
+In evening details, show explicit declines to the leader and admins as compact
+text prefixed with `Nicht dabei:`. Do not add an unanswered-users list. Roster
+removal with nonzero points is blocked and uses the existing error Toast; zero
+scores may be removed. Adding participants still initializes zero scores in
+existing games.
 
 ## Polls
 

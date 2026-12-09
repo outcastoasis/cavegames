@@ -204,18 +204,41 @@ Body. Ungültige IDs werden mit `400`, fehlende Rechte mit `403` beantwortet.
 
 | Methode | Route                                    | Beschreibung            |
 | ------- | ---------------------------------------- | ----------------------- |
-| POST    | `/api/evenings/:id/participants`         | Teilnahme bestätigen    |
-| DELETE  | `/api/evenings/:id/participants/:userId` | Teilnahme entfernen     |
-| GET     | `/api/evenings/:id/participants`         | Teilnehmerliste abrufen |
+| PATCH   | `/api/evenings/:id/participation`         | Eigene Zu- oder Absage speichern |
+| POST    | `/api/evenings/:id/participants`         | Teilnehmer hinzufügen   |
+| DELETE  | `/api/evenings/:id/participants/:userId` | Teilnehmer entfernen    |
+| GET     | `/api/evenings/:id`                     | Teilnehmer und Absagen abrufen |
 
-Sobald ein Spiel am Abend erfasst wurde, ist die Teilnehmerliste für die
-Selbstbedienung gesperrt. Bis zum Abschluss dürfen Spielleiter und Admins
+Eigene Antworten verwenden `{ "status": "confirmed" }` oder
+`{ "status": "declined" }`. Sie sind bei fixierten Abenden eines geplanten oder
+aktiven Spieljahrs möglich, auch am Veranstaltungstag, solange kein Spiel
+vorhanden ist. Der aktuelle Spielleiter ist bereits Teilnehmer und kann sich
+nicht selbst abmelden. Die bestehenden POST-/DELETE-Routen erlauben ebenfalls
+keine Umgehung dieser Selbstbedienungsregeln.
+
+Die Abendliste und die Abenddetails liefern für den angemeldeten Benutzer
+`participation: { status, canEdit }`. Der Status ist `pending`, `confirmed` oder
+`declined`. Explizite Absagen stehen im optionalen Feld `declinedParticipantIds`
+und werden als `declinedParticipantRefs` mit Namen ausgeliefert. Fehlende
+Antworten werden nicht als Absagen interpretiert; Lesezugriffe verändern keine
+Bestandsdaten. Eigene Antworten verändern ausschliesslich den angemeldeten
+Benutzer. Antwort und Teilnehmerliste werden gemeinsam versionsgesichert
+gespeichert. Die Oberfläche blendet gesperrte Teilnahmeaktionen ohne Hinweis aus.
+Frontend und Backend müssen gemeinsam bereitgestellt werden; eine
+Bestandsmigration ist für das optionale Absagefeld nicht erforderlich.
+
+Bis zum Abschluss dürfen Spielleiter und Admins
 weiterhin Teilnehmer hinzufügen; für neue Teilnehmer wird in jedem bestehenden
-Spiel automatisch ein Punktestand von 0 angelegt. Sie können Teilnehmer auch
-gezielt entfernen. Bei vorhandenen Spielen muss der DELETE-Request dafür
-`{ "confirmScoreDeletion": true }` im JSON-Body enthalten; alle Scores des
-entfernten Teilnehmers werden dann aus sämtlichen Spielen gelöscht und bereits
-erzeugte Abend- und Jahresstatistiken neu berechnet.
+Spiel automatisch ein Punktestand von 0 angelegt und eine bisherige Absage
+zurückgenommen. Entfernen ist nur möglich, wenn sämtliche vorhandenen
+Punktestände dieser Person 0 sind. Sobald ein Punktestand ungleich 0 ist,
+antwortet die API mit HTTP 409 und `PARTICIPANT_HAS_POINTS`; die Oberfläche zeigt
+einen Toast. Das frühere `confirmScoreDeletion` hebt diese Sperre nicht auf.
+Beim erlaubten Entfernen werden nur die zugehörigen Nullpunktestände gelöscht;
+andere Resultate bleiben unverändert. Eine Verwaltungskorrektur erzeugt keine
+persönliche Absage. Bereits erzeugte Statistiken werden atomar neu berechnet.
+Admins dürfen Nullpunkteteilnehmer auch aus abgeschlossenen Abenden entfernen,
+solange das Spieljahr nicht abgeschlossen und der Abend nicht gesperrt ist.
 
 ---
 

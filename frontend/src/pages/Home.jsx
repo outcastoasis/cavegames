@@ -243,7 +243,7 @@ export default function Home() {
     setBusy(true);
     setActionError("");
     try {
-      await API.post(`/evenings/${eveningId}/participants`);
+      await API.patch(`/evenings/${eveningId}/participation`, { status: "confirmed" });
       await fetchNextEvening();
     } catch (error) {
       setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
@@ -259,7 +259,7 @@ export default function Home() {
     setBusy(true);
     setActionError("");
     try {
-      await API.delete(`/evenings/${eveningId}/participants/${user._id}`);
+      await API.patch(`/evenings/${eveningId}/participation`, { status: "declined" });
       await fetchNextEvening();
     } catch (error) {
       setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
@@ -297,18 +297,13 @@ export default function Home() {
   };
 
   const renderEveningCard = (abend, variant = "default") => {
-    const isFixiert = abend.status === "fixiert";
-    const isTeilnehmer = abend.participantRefs?.some(
-      (participant) => String(participant._id) === String(user._id),
-    );
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
-    const hasRecordedGames = (abend.games?.length || 0) > 0;
     const openEvening = () =>
       navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`);
-    const participationControl = isFixiert && !hasRecordedGames ? (
+    const participationControl = abend.participation?.canEdit ? (
       <ParticipationControl
         busy={busy}
-        isParticipating={isTeilnehmer}
+        participation={abend.participation}
         onJoin={() => handleJoin(abend._id)}
         onLeave={() => handleLeave(abend._id)}
       />

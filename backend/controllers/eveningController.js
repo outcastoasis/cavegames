@@ -28,8 +28,9 @@ const {
 } = require("../utils/yearLifecycle");
 const {
   addParticipantAndScores,
-  getParticipantScoreSummary,
-  hasRecordedGames,
+  clearParticipantDecline,
+  getParticipation,
+  hasParticipantPoints,
   normalizeId,
   removeParticipantAndScores,
   validateScoresForParticipants,
@@ -106,6 +107,15 @@ async function requireEveningYear(req, res, evening, { activeOnly = false } = {}
   return year;
 }
 
+function requireSelfParticipation(req, res, evening, year) {
+  if (getParticipation(evening, req.user._id, getYearStatus(year)).canEdit) return true;
+  res.status(409).json({
+    code: "PARTICIPATION_LOCKED",
+    error: "Die eigene Teilnahme kann nicht mehr geändert werden.",
+  });
+  return false;
+}
+
 function parseEveningLocation(value) {
   if (value == null || value === "") return { value: null };
   if (typeof value !== "string") return { error: "Ungültiger Ort" };
@@ -171,6 +181,7 @@ exports.getEvenings = async (req, res) => {
       // Cards need only the poll reference; load poll contents through /polls/player.
       .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
       .populate(historicalUser("participantIds", "displayName profileImageUrl"))
+      .populate(historicalUser("declinedParticipantIds", "displayName profileImageUrl"))
       .sort({ date: -1 });
 
     const yearNumbers = [...new Set(evenings.map((evening) => evening.spieljahr))];
@@ -187,8 +198,10 @@ exports.getEvenings = async (req, res) => {
       ...getEveningStatisticsResponseFields(e),
       ...getEveningPhotoResponseFields(e),
       yearStatus: yearStatusByNumber.get(e.spieljahr) || null,
+      participation: getParticipation(e, req.user._id, yearStatusByNumber.get(e.spieljahr)),
       spielleiterRef: e.spielleiterId,
       participantRefs: e.participantIds,
+      declinedParticipantRefs: e.declinedParticipantIds || [],
     }));
 
     res.json(response);
@@ -292,6 +305,7 @@ exports.getEveningById = async (req, res) => {
     )
       .populate(historicalUser("spielleiterId", "displayName profileImageUrl"))
       .populate(historicalUser("participantIds", "displayName profileImageUrl"))
+      .populate(historicalUser("declinedParticipantIds", "displayName profileImageUrl"))
       .populate(historicalGame("games.gameId", "name category imageUrl"))
       .populate(historicalUser("games.scores.userId", "displayName"));
 
@@ -307,8 +321,10 @@ exports.getEveningById = async (req, res) => {
       ...getEveningStatisticsResponseFields(evening),
       ...getEveningPhotoResponseFields(evening),
       yearStatus: eveningYear ? getYearStatus(eveningYear) : null,
+      participation: getParticipation(evening, req.user._id, eveningYear ? getYearStatus(eveningYear) : null),
       spielleiterRef: evening.spielleiterId,
       participantRefs: evening.participantIds,
+      declinedParticipantRefs: evening.declinedParticipantIds || [],
 
       // Spiele korrekt aufbereitet
       games: view.games.map((g) => ({
@@ -406,6 +422,7 @@ exports.updateEvening = async (req, res) => {
       if (!isAlreadyParticipant) {
         evening.participantIds.push(spielleiterId);
       }
+      clearParticipantDecline(evening, spielleiterId);
 
       evening.spielleiterId = spielleiterId;
     }
@@ -663,6 +680,43 @@ exports.changeEveningStatus = async (req, res) => {
   }
 };
 
+// Self-service answers are separate from administrative roster corrections.
+exports.updateParticipation = async (req, res) => {
+  try {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Ungültige Abend-ID." });
+    }
+    const status = req.body?.status;
+    if (!["confirmed", "declined"].includes(status)) {
+      return res.status(400).json({ error: "Ungültige Teilnahmeantwort." });
+    }
+    const evening = await Evening.findOne(scopedFilter(req, { _id: req.params.id }));
+    if (!evening) return res.status(404).json({ error: "Abend nicht gefunden" });
+    const year = await requireEveningYear(req, res, evening);
+    if (!year || !requireSelfParticipation(req, res, evening, year)) return;
+
+    const userId = req.user._id;
+    clearParticipantDecline(evening, userId);
+    if (status === "confirmed") {
+      if (!evening.participantIds.some((id) => normalizeId(id) === normalizeId(userId))) {
+        addParticipantAndScores(evening, userId);
+      }
+    } else {
+      removeParticipantAndScores(evening, userId);
+      if (!evening.declinedParticipantIds) evening.declinedParticipantIds = [];
+      evening.declinedParticipantIds.push(userId);
+    }
+    // The existing save path rechecks the evening revision and year inside its
+    // transaction, so a simultaneous first game or year close cannot be lost.
+    await saveEveningWithReferences(req, evening, { userIds: [userId] });
+    res.json({ participation: getParticipation(evening, userId, getYearStatus(year)) });
+  } catch (err) {
+    if (sendPlanningError(res, err)) return;
+    console.error("Fehler bei updateParticipation:", err.message);
+    res.status(500).json({ error: "Teilnahme konnte nicht geändert werden." });
+  }
+};
+
 // 🧍‍♂️ Teilnahme hinzufügen
 exports.addParticipant = async (req, res) => {
   try {
@@ -673,7 +727,8 @@ exports.addParticipant = async (req, res) => {
       return res.status(404).json({ error: "Abend nicht gefunden" });
     }
 
-    if (!(await requireEveningYear(req, res, evening))) return;
+    const year = await requireEveningYear(req, res, evening);
+    if (!year) return;
 
     if (evening.status === "gesperrt") {
       return res.status(400).json({
@@ -711,13 +766,7 @@ exports.addParticipant = async (req, res) => {
       });
     }
 
-    if (hasRecordedGames(evening) && isSelf) {
-      return res.status(409).json({
-        code: "PARTICIPANTS_LOCKED",
-        error:
-          "Die eigene Teilnahme kann nach dem ersten erfassten Spiel nicht mehr geändert werden.",
-      });
-    }
+    if (isSelf && !requireSelfParticipation(req, res, evening, year)) return;
 
     const userFilter = req.isTestMode
       ? {
@@ -776,7 +825,8 @@ exports.removeParticipant = async (req, res) => {
       return res.status(404).json({ error: "Abend nicht gefunden" });
     }
 
-    if (!(await requireEveningYear(req, res, evening))) return;
+    const year = await requireEveningYear(req, res, evening);
+    if (!year) return;
 
     if (evening.status === "gesperrt") {
       return res.status(400).json({
@@ -822,23 +872,12 @@ exports.removeParticipant = async (req, res) => {
       return res.status(404).json({ error: "Teilnehmer nicht gefunden." });
     }
 
-    const hasGames = hasRecordedGames(evening);
-    if (hasGames && !isPrivileged) {
-      return res.status(409).json({
-        code: "PARTICIPANTS_LOCKED",
-        error:
-          "Die eigene Teilnahme kann nach dem ersten erfassten Spiel nicht mehr geändert werden.",
-      });
-    }
+    if (isSelf && !requireSelfParticipation(req, res, evening, year)) return;
 
-    const scoreSummary = getParticipantScoreSummary(evening, targetUserId);
-    const scoreDeletionConfirmed = req.body?.confirmScoreDeletion === true;
-    if (hasGames && !scoreDeletionConfirmed) {
+    if (hasParticipantPoints(evening, targetUserId)) {
       return res.status(409).json({
-        code: "SCORE_DELETION_CONFIRMATION_REQUIRED",
-        error:
-          "Beim Entfernen werden alle Punktestände dieses Teilnehmers an diesem Abend gelöscht.",
-        scoreSummary,
+        code: "PARTICIPANT_HAS_POINTS",
+        error: "Die Person hat bereits Punkte und kann nicht entfernt werden.",
       });
     }
 

@@ -1,6 +1,7 @@
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
+import Toast from "../components/ui/Toast";
 import { requestMessage, saveMessage } from "../services/requestState";
 // src/pages/AbendDetail.jsx
 import { useCallback, useEffect, useState, useRef } from "react";
@@ -38,7 +39,6 @@ import EveningPhotoSection from "../components/EveningPhotoSection";
 import {
   formatSwissDate,
   formatSwissTime,
-  getSwissDateKey,
   swissDateTimeInputToIso,
   toSwissDateTimeInputValue,
 } from "../utils/swissDateTime";
@@ -86,6 +86,8 @@ export default function AbendDetail() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [participantToast, setParticipantToast] = useState("");
+  const participantWriteRef = useRef(false);
   const startRequest = useDataRequest();
   const [showGameModal, setShowGameModal] = useState(false);
   const [previewGame, setPreviewGame] = useState(null);
@@ -151,31 +153,33 @@ export default function AbendDetail() {
   }, [fetchAbend]);
 
   const handleJoin = async () => {
-    if (busy) return;
+    if (busy || participantWriteRef.current) return;
+    participantWriteRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
-      await API.post(`/evenings/${id}/participants`);
+      await API.patch(`/evenings/${id}/participation`, { status: "confirmed" });
       await fetchAbend();
     } catch (err) {
-      setActionError(
-        "Fehler beim Beitreten: " + (err.response?.data?.error || err.message),
-      );
+      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      participantWriteRef.current = false;
       setBusy(false);
     }
   };
 
   const handleLeave = async () => {
-    if (busy) return;
+    if (busy || participantWriteRef.current) return;
+    participantWriteRef.current = true;
     setBusy(true);
+    setActionError("");
     try {
-      await API.delete(`/evenings/${id}/participants/${user._id}`);
+      await API.patch(`/evenings/${id}/participation`, { status: "declined" });
       await fetchAbend();
     } catch (err) {
-      setActionError(
-        "Fehler beim Verlassen: " + (err.response?.data?.error || err.message),
-      );
+      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
     } finally {
+      participantWriteRef.current = false;
       setBusy(false);
     }
   };
@@ -387,51 +391,52 @@ export default function AbendDetail() {
 
   const handleAddParticipant = async (userId) => {
     if (scoreEditRef.current) return setActionError("Bitte die Punktebearbeitung zuerst speichern oder abbrechen.");
+    if (participantWriteRef.current || busy) return;
+    participantWriteRef.current = true;
+    setBusy(true);
+    setActionError("");
+    setParticipantToast("");
     try {
       await API.post(`/evenings/${id}/participants`, { userId });
       await fetchAbend();
     } catch (err) {
-      setActionError("Fehler beim Hinzufügen: " + err.message);
+      setActionError(saveMessage(err, "Person konnte nicht hinzugefügt werden."));
+    } finally {
+      participantWriteRef.current = false;
+      setBusy(false);
     }
   };
 
   const requestRemoveParticipant = (participant) => {
-    const scoreEntries = (abend.games || []).reduce(
-      (count, game) =>
-        count +
-        (game.scores || []).filter(
-          (score) => toId(score.userId) === toId(participant._id),
-        ).length,
-      0,
-    );
-    const totalPoints = (abend.games || []).reduce(
-      (total, game) =>
-        total +
-        (game.scores || [])
-          .filter((score) => toId(score.userId) === toId(participant._id))
-          .reduce((sum, score) => sum + (Number(score.points) || 0), 0),
-      0,
-    );
-
-    setParticipantToRemove({ ...participant, scoreEntries, totalPoints });
+    if (participantWriteRef.current || busy || scoreEditRef.current) return;
+    const hasPoints = (abend.games || []).some((game) => (game.scores || []).some(
+      (score) => toId(score.userId) === toId(participant._id) && Number(score.points) !== 0,
+    ));
+    if (hasPoints) {
+      setParticipantToast("Die Person hat bereits Punkte und kann nicht entfernt werden.");
+      return;
+    }
+    setParticipantToast("");
+    setParticipantToRemove(participant);
   };
 
   const handleRemoveParticipant = async () => {
-    if (!participantToRemove || removingParticipant) return;
+    if (!participantToRemove || removingParticipant || participantWriteRef.current || scoreEditRef.current) return;
+    participantWriteRef.current = true;
     setRemovingParticipant(true);
+    setBusy(true);
     try {
       await API.delete(
         `/evenings/${id}/participants/${participantToRemove._id}`,
-        { data: { confirmScoreDeletion: true } },
       );
       setParticipantToRemove(null);
       await fetchAbend();
     } catch (err) {
-      setActionError(
-        "Fehler beim Entfernen: " +
-          (err.response?.data?.error || err.message),
-      );
+      setParticipantToRemove(null);
+      setParticipantToast(saveMessage(err, "Person konnte nicht entfernt werden."));
     } finally {
+      participantWriteRef.current = false;
+      setBusy(false);
       setRemovingParticipant(false);
     }
   };
@@ -461,10 +466,6 @@ export default function AbendDetail() {
     !isGesperrt &&
     ((isAdmin && (isFixiert || isAbgeschlossen)) ||
       (isSpielleiter && isFixiert));
-
-  const isToday =
-    abend.date &&
-    getSwissDateKey(abend.date) === getSwissDateKey(new Date());
 
   const canAddGame =
     isYearActive &&
@@ -535,6 +536,7 @@ export default function AbendDetail() {
     <div className="page-shell page-shell--compact abenddetail-page">
       <Feedback message={loadError} onRetry={() => fetchAbend()} />
       <Feedback message={actionError} onClose={() => setActionError("")} />
+      {participantToast && <Toast tone="error" message={participantToast} onClose={() => setParticipantToast("")} />}
       <Button
         className="abenddetail-backbutton"
         leadingIcon={<ArrowLeft size={18} />}
@@ -600,21 +602,18 @@ export default function AbendDetail() {
           </div>
         </Card>
 
-        {isYearWritable && isFixiert && !isToday && !hasRecordedGames && (
-          <Card
-            as="section"
+        {abend.participation?.canEdit && (
+          <section
             aria-label="Teilnahme"
             className="abenddetail-participation"
-            padding="sm"
-            variant="muted"
           >
             <ParticipationControl
               busy={busy}
-              isParticipating={isTeilnehmer}
+              participation={abend.participation}
               onJoin={handleJoin}
               onLeave={handleLeave}
             />
-          </Card>
+          </section>
         )}
 
         {/* Tagessieger */}
@@ -788,11 +787,12 @@ export default function AbendDetail() {
                       />
                     )}
 
-                    {isYearWritable && isPrivileged && isFixiert && !isHost && (
+                    {isYearWritable && isPrivileged && isFixiert && !isHost &&
+                      (!hasRecordedGames || toId(participant._id) !== toId(user._id)) && (
                       <Button
                         aria-label={`${participant.displayName} entfernen`}
                         className="abenddetail-participant-remove"
-                        disabled={removingParticipant || Boolean(editScores)}
+                        disabled={busy || removingParticipant || Boolean(editScores)}
                         iconOnly
                         onClick={() => requestRemoveParticipant(participant)}
                         size="sm"
@@ -810,12 +810,18 @@ export default function AbendDetail() {
             <p className="abenddetail-muted">Noch keine Teilnehmer.</p>
           )}
 
+          {isPrivileged && abend.declinedParticipantRefs?.length > 0 && (
+            <div className="abenddetail-declined" role="group" aria-label="Nicht dabei">
+              Nicht dabei: {abend.declinedParticipantRefs.map((person) => person.displayName).join(", ")}
+            </div>
+          )}
+
           {isYearWritable && isPrivileged && isFixiert && (
             <div className="abenddetail-addparticipant">
               <label className="abenddetail-addparticipant-label">
                 Weitere Person hinzufügen
                 <select
-                  disabled={Boolean(editScores)}
+                  disabled={busy || Boolean(editScores)}
                   className="abenddetail-addparticipant-select"
                   onChange={(e) => {
                     const val = e.target.value;
@@ -826,7 +832,7 @@ export default function AbendDetail() {
                   }}
                 >
                   <option value="">Bitte wählen…</option>
-                  {eligibleUsers.map((userItem) => (
+                  {eligibleUsers.filter((userItem) => !hasRecordedGames || toId(userItem) !== toId(user)).map((userItem) => (
                     <option key={userItem._id} value={userItem._id}>
                       {userItem.displayName}
                     </option>
@@ -1134,20 +1140,7 @@ export default function AbendDetail() {
         onCancel={() => setParticipantToRemove(null)}
         onConfirm={handleRemoveParticipant}
       >
-        {hasRecordedGames ? (
-          <>
-            <p>
-              Die Person wird aus diesem Abend entfernt. Dabei werden ihre
-              Punktestände aus {participantToRemove?.scoreEntries || 0} Spielen
-              gelöscht ({participantToRemove?.totalPoints || 0} Gesamtpunkte).
-            </p>
-            <p className="confirm-dialog-warning">
-              Diese Aktion kann nicht rückgängig gemacht werden.
-            </p>
-          </>
-        ) : (
-          <p>Die Person wird aus der Teilnehmerliste dieses Abends entfernt.</p>
-        )}
+        <p>Die Person wird aus der Teilnehmerliste dieses Abends entfernt.</p>
       </ConfirmDialog>
 
       {previewGame &&

@@ -48,6 +48,7 @@ router.patch(
 
 router.post("/:id/participants", addParticipant);
 router.delete("/:id/participants/:userId", removeParticipant);
+router.patch("/:id/participation", eveningController.updateParticipation);
 
 router.get("/:id/games", getEveningGames);
 

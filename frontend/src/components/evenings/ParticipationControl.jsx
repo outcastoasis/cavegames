@@ -4,29 +4,31 @@ import SegmentedControl from "../ui/SegmentedControl";
 export default function ParticipationControl({
   busy = false,
   className = "",
-  isParticipating,
+  participation,
   onJoin,
   onLeave,
 }) {
+  if (!participation?.canEdit) return null;
   return (
     <SegmentedControl
       ariaLabel="Teilnahme auswählen"
       className={className}
-      value={isParticipating ? "yes" : "no"}
+      value={participation.status}
       onChange={(nextValue) =>
-        nextValue === "yes" ? onJoin() : onLeave()
+        nextValue === "confirmed" ? onJoin() : onLeave()
       }
       disabled={busy}
       options={[
         {
-          value: "yes",
+          value: "confirmed",
           label: "Dabei",
           tone: "success",
           icon: <CheckCircle2 size={18} />,
         },
         {
-          value: "no",
+          value: "declined",
           label: "Nicht dabei",
+          tone: "error",
           icon: <XCircle size={18} />,
         },
       ]}

@@ -176,7 +176,7 @@ async function sendUpcomingEveningReminders(now = new Date()) {
       status: "fixiert",
       date: { $gte: rangeStart, $lt: rangeEnd },
       isTestData: { $ne: true },
-    }).select("_id date participantIds games._id"),
+    }).select("_id date participantIds declinedParticipantIds games._id"),
     getEligibleUsersForCategory({ category: "eveningUpcoming" }),
   ]);
   let delivered = 0;
@@ -186,6 +186,7 @@ async function sendUpcomingEveningReminders(now = new Date()) {
     const participantIds = new Set(
       evening.participantIds.map((userId) => userId.toString()),
     );
+    const declinedIds = new Set((evening.declinedParticipantIds || []).map(String));
 
     for (const user of users) {
       const userId = user._id.toString();
@@ -198,6 +199,7 @@ async function sendUpcomingEveningReminders(now = new Date()) {
           eveningId: evening._id,
           date: evening.date,
           isParticipant: participantIds.has(userId),
+          participationStatus: declinedIds.has(userId) ? "declined" : "pending",
           attendanceEditable: evening.games.length === 0,
         }),
       });

@@ -167,11 +167,14 @@ function buildEveningUpcomingPayload({
   eveningId,
   date,
   isParticipant,
+  participationStatus,
   attendanceEditable = true,
 }) {
   let body;
   if (isParticipant) {
     body = `Du bist für ${formatNotificationDateTime(date)} als dabei eingetragen.`;
+  } else if (participationStatus === "declined") {
+    body = `Du hast für ${formatNotificationDateTime(date)} abgesagt.`;
   } else if (attendanceEditable) {
     body = `${formatNotificationDateTime(date)}: Prüfe jetzt den Schalter «Dabei / Nicht dabei».`;
   } else {

@@ -40,6 +40,12 @@
   color: var(--color-text-inverse);
 }
 
+.ui-segmented-control__option--error.is-selected {
+  border-color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-text-inverse);
+}
+
 .ui-segmented-control__icon {
   display: inline-flex;
   flex: 0 0 auto;

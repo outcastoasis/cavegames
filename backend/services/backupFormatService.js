@@ -198,6 +198,7 @@ async function validate(payload) {
         "organizerId",
         "spielleiterId",
         "participantIds",
+        "declinedParticipantIds",
         "games.scores.userId",
         "winnerIds",
         "placements.userId",

@@ -195,6 +195,10 @@ test("atomic statistics, closing and retryable photo cleanup on isolated MongoDB
   for (const action of ["scores", "participants", "date", "status", "recalculate", "add-game", "delete-game"]) {
     await t.test(`${action} and statistics roll back together when rebuilding fails`, async (sub) => {
       const s = await scenario({ status: action === "status" ? "fixiert" : "abgeschlossen" });
+      if (action === "participants") {
+        await Evening.updateOne({ _id: s.evening._id }, { $set: { "games.0.scores.1.points": 0 } });
+        await stats.rebuildUserStatsForYear(2026);
+      }
       const before = await snapshot();
       const original = UserStat.deleteMany.bind(UserStat);
       sub.mock.method(UserStat, "deleteMany", async (...args) => {
