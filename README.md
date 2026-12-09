@@ -109,6 +109,18 @@ cd backend
 node --test tests/pushNotifications.test.js tests/notificationDelivery.integration.test.js
 ```
 
+#### Eine bestehende Umfrage einmalig nachmelden
+
+Das manuelle Skript `backend/scripts/notifyPoll.js` verwendet ausschliesslich die ausdrücklich gesetzten Service-Variablen; es lädt keine lokale `.env`. Auf Railway nach Deployment im Backend-Verzeichnis ausführen (z. B. per [Railway SSH](https://docs.railway.com/cli/ssh)):
+
+```sh
+node scripts/notifyPoll.js --list
+node scripts/notifyPoll.js --poll-id UMFRAGE_ID
+node scripts/notifyPoll.js --poll-id UMFRAGE_ID --send
+```
+
+`--list` zeigt die IDs offener echter Umfragen, der zweite Befehl nur Nachricht und Empfängerzahlen. Ausschliesslich `--send` versendet. Der Nachversand schliesst den Ersteller ein und respektiert aktive Konten, vorhandene Geräte-Abonnements und die Kategorie „Neue Umfragen“. Er ist auf offene Umfragen in aktiven oder geplanten Spieljahren beschränkt. Erfolgreich benachrichtigte Nutzer werden in MongoDB vermerkt und bei erneutem oder parallelem Aufruf übersprungen; vollständig fehlgeschlagene Zustellungen bleiben wiederholbar. Ein Nutzer kann die Meldung auf mehreren registrierten Geräten erhalten. Der Bericht zählt vom Push-Dienst angenommene Zustellungen pro Nutzer, keine bestätigten Anzeigen auf den Geräten. Bei `inProgressUsers` zunächst laufende Aufrufe bzw. unvollständige Zustellungsbelege prüfen. Das Skript wird beim Serverstart nie automatisch ausgeführt.
+
 ### 3. Frontend konfigurieren
 
 Datei `frontend/.env` anlegen:

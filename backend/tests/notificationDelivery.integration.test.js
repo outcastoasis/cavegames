@@ -7,6 +7,8 @@ const NotificationPreference = require("../models/NotificationPreference");
 const NotificationDelivery = require("../models/NotificationDelivery");
 const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
+const Year = require("../models/Year");
+const { getNotificationPlan, notifyPollOnce } = require("../scripts/notifyPoll");
 const push = require("../services/pushNotificationService");
 const scheduler = require("../services/notificationScheduler");
 
@@ -147,5 +149,52 @@ test("push delivery and diagnostics with isolated MongoDB and no external push t
     assert.equal((await scheduler.deliverScheduledNotification(job)).delivered, true);
     assert.equal((await scheduler.deliverScheduledNotification(job)).reason, "already-delivered");
     assert.equal(calls.length, 2);
+  });
+
+  await t.test("manual poll recovery previews without sending, includes the creator and deduplicates concurrent runs", async () => {
+    await reset();
+    await Year.create({ year: 2026, status: "active" });
+    await subscribe(admin, "admin");
+    await subscribe(player, "player");
+    const evening = await Evening.create({ spieljahr: 2026, status: "offen" });
+    const poll = await Poll.create({ eveningId: evening._id, createdBy: admin._id, options: [] });
+    evening.pollId = poll._id;
+    await evening.save();
+    const plan = await getNotificationPlan(poll._id);
+    assert.equal(plan.pendingUserIds.length, 2);
+    assert.equal(plan.devices, 2);
+    assert.equal(calls.length, 0);
+    assert.equal(await NotificationDelivery.countDocuments(), 0);
+    const results = await Promise.all([notifyPollOnce(poll._id), notifyPollOnce(poll._id)]);
+    assert.equal(results.reduce((sum, result) => sum + result.sentUsers, 0), 2);
+    assert.deepEqual(calls.map((call) => call.subscription.endpoint).sort(), [endpoint("admin"), endpoint("player")].sort());
+    assert.equal((await notifyPollOnce(poll._id)).sentUsers, 0);
+    assert.equal((await getNotificationPlan(poll._id)).alreadySentUsers, 2);
+    assert.equal(calls.length, 2);
+  });
+
+  await t.test("manual poll recovery respects preferences, rejects test/finalized/archived polls and retries failures", async () => {
+    await reset();
+    await subscribe(admin, "admin");
+    await subscribe(player, "player");
+    await NotificationPreference.create({ userId: admin._id, pollCreated: false });
+    const evening = await Evening.create({ spieljahr: 2026, status: "offen" });
+    const poll = await Poll.create({ eveningId: evening._id, createdBy: admin._id, options: [] });
+    evening.pollId = poll._id;
+    await evening.save();
+    assert.equal((await getNotificationPlan(poll._id)).pendingUserIds.length, 1);
+    failure = 503;
+    assert.equal((await notifyPollOnce(poll._id)).notSentUsers, 1);
+    assert.equal(await NotificationDelivery.countDocuments(), 0);
+    failure = null;
+    assert.equal((await notifyPollOnce(poll._id)).sentUsers, 1);
+    assert.ok(calls.every((call) => call.subscription.endpoint === endpoint("player")));
+    await Poll.updateOne({ _id: poll._id }, { $set: { isTestData: true } });
+    await assert.rejects(getNotificationPlan(poll._id), /Keine offene echte Umfrage/);
+    await Poll.updateOne({ _id: poll._id }, { $set: { isTestData: false, finalizedOption: new Date() } });
+    await assert.rejects(getNotificationPlan(poll._id), /Keine offene echte Umfrage/);
+    await Poll.updateOne({ _id: poll._id }, { $unset: { finalizedOption: "" } });
+    await Year.updateOne({ year: 2026 }, { $set: { status: "closed" } });
+    await assert.rejects(getNotificationPlan(poll._id), /aktiven oder geplanten/);
   });
 });
