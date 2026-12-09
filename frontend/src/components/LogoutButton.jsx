@@ -7,8 +7,8 @@ export default function LogoutButton() {
   const { logout } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    if (!confirmDiscardChanges()) return;
+  const handleLogout = async () => {
+    if (!(await confirmDiscardChanges())) return;
     approveNextUnload();
     logout(); // Token + User entfernen
     navigate("/login"); // Weiterleitung

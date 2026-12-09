@@ -2,7 +2,7 @@ import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import Dialog from "../components/ui/Dialog";
 import { Navigate, useOutletContext } from "react-router-dom";
 import {
   Gamepad2,
@@ -347,37 +347,22 @@ export default function AdminGames() {
 }
 
 function GameImagePreview({ game, onClose }) {
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
-  return createPortal(
-    <div className="admin-game-preview-overlay">
-      <div
-        aria-label={`Bildvorschau von ${game.name}`}
-        aria-modal="true"
-        className="admin-game-preview"
-        role="dialog"
+  return (
+    <Dialog overlayClassName="admin-game-preview-overlay" className="admin-game-preview"
+      aria-label={`Bildvorschau von ${game.name}`} onClose={onClose} closeOnBackdrop>
+      <Button
+        aria-label="Bildvorschau schliessen"
+        className="admin-game-preview__close"
+        iconOnly
+        onClick={onClose}
+        size="sm"
+        variant="secondary"
       >
-        <Button
-          aria-label="Bildvorschau schliessen"
-          className="admin-game-preview__close"
-          iconOnly
-          onClick={onClose}
-          size="sm"
-          variant="secondary"
-        >
-          <X size={18} />
-        </Button>
-        <img src={game.imageUrl} alt={game.name ? `${game.name} Bild` : ""} />
-        <strong>{game.name}</strong>
-      </div>
-    </div>,
-    document.body,
+        <X size={18} />
+      </Button>
+      <img src={game.imageUrl} alt={game.name ? `${game.name} Bild` : ""} />
+      <strong>{game.name}</strong>
+    </Dialog>
   );
 }
 

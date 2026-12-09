@@ -1,0 +1,37 @@
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(var(--space-4), var(--safe-area-top))
+    max(var(--space-4), var(--safe-area-right))
+    max(var(--space-4), var(--safe-area-bottom))
+    max(var(--space-4), var(--safe-area-left));
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
+}
+
+.ui-dialog-overlay > .ui-dialog {
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.ui-dialog:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.ui-dialog--image { position: relative; }
+.ui-dialog-image-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+}
+
+/* Keep persistent background feedback from covering the active dialog. */
+body > .toast[inert] { visibility: hidden; }

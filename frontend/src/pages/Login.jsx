@@ -135,12 +135,18 @@ export default function Login() {
         <h2>
           <LogIn size={20} /> Login
         </h2>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} aria-busy={isSubmitting}>
+          <label htmlFor="login-username">Benutzername</label>
           <div className="icon-input">
-            <User size={18} />
+            <User size={18} aria-hidden="true" />
             <input
               type="text"
-              placeholder="Benutzername"
+              id="login-username"
+              name="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={error ? "login-error" : undefined}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               disabled={isSubmitting || backendAvailable === false}
@@ -148,11 +154,15 @@ export default function Login() {
             />
           </div>
 
+          <label htmlFor="login-password">Passwort</label>
           <div className="icon-input">
-            <Lock size={18} />
+            <Lock size={18} aria-hidden="true" />
             <input
               type="password"
-              placeholder="Passwort"
+              id="login-password"
+              name="password"
+              autoComplete="current-password"
+              aria-describedby={error ? "login-error" : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={isSubmitting || backendAvailable === false}
@@ -178,7 +188,7 @@ export default function Login() {
               Backend wird gestartet. Bitte kurz warten...
             </div>
           )}
-          {error && <p className="login-error">{error}</p>}
+          {error && <p id="login-error" role="alert" className="login-error">{error}</p>}
         </form>
       </div>
     </div>

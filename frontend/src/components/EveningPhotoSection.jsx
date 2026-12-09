@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import usePageRefresh from "../hooks/usePageRefresh";
-import { createPortal } from "react-dom";
+import Dialog from "./ui/Dialog";
 import {
   Camera,
   Download,
@@ -271,39 +271,26 @@ export default function EveningPhotoSection({
         </p>
       </ConfirmDialog>
 
-      {showPreview &&
-        createPortal(
-          <div
-            className="evening-photo-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Abendfoto Vorschau"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setShowPreview(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setShowPreview(false);
-            }}
+      {showPreview && (
+        <Dialog overlayClassName="evening-photo-lightbox" className="evening-photo-preview"
+          aria-label="Abendfoto Vorschau" closeOnBackdrop onClose={() => setShowPreview(false)}>
+          <button
+            type="button"
+            className="evening-photo-lightbox-close"
+            onClick={() => setShowPreview(false)}
+            aria-label="Vorschau schliessen"
           >
-            <button
-              type="button"
-              className="evening-photo-lightbox-close"
-              onClick={() => setShowPreview(false)}
-              aria-label="Vorschau schliessen"
-              autoFocus
-            >
-              <X size={24} />
-            </button>
-            <img
-              src={evening.groupPhotoUrl}
-              srcSet={evening.groupPhotoSrcSet || undefined}
-              sizes="100vw"
-              alt="Bild des Spieleabends in grosser Ansicht"
-              decoding="async"
-            />
-          </div>,
-          document.body,
-        )}
+            <X size={24} />
+          </button>
+          <img
+            src={evening.groupPhotoUrl}
+            srcSet={evening.groupPhotoSrcSet || undefined}
+            sizes="100vw"
+            alt="Bild des Spieleabends in grosser Ansicht"
+            decoding="async"
+          />
+        </Dialog>
+      )}
     </section>
   );
 }

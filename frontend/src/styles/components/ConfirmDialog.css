@@ -103,3 +103,5 @@
     animation: none;
   }
 }
+
+.confirm-dialog-actions--single { grid-template-columns: 1fr; }

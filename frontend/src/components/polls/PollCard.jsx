@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight, CalendarDays, Check, CheckCircle2, Clock3,
   LockKeyhole, MapPin, RefreshCw, UserRound, Users, Vote,
 } from "lucide-react";
 import API from "../../services/api";
+import { getConfirmation, subscribeConfirmation } from "../../services/pendingChanges";
 import usePendingChanges from "../../hooks/usePendingChanges";
 import AvatarStack from "../ui/AvatarStack";
 import Button from "../ui/Button";
@@ -30,7 +31,8 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   const changed = !equalResponse(form.draft, form.saved) || form.uncertain || Boolean(form.error);
   const key = `${readOnly ? "poll-history" : "poll"}:${poll._id}`;
   usePendingChanges(key, !readOnly && changed, form.saving);
-  const disabled = busy;
+  const confirmation = useSyncExternalStore(subscribeConfirmation, getConfirmation);
+  const disabled = busy || Boolean(confirmation);
   const evening = poll.eveningId;
   const leader = evening.spielleiterId;
   const canFinalize = !readOnly && toId(leader) === toId(user?._id);
@@ -52,7 +54,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   }, []);
 
   const save = useCallback(async () => {
-    if (savingRef.current || busy || readOnly || !changed) return;
+    if (savingRef.current || disabled || readOnly || !changed) return;
     savingRef.current = true;
     const submitted = form.draft;
     setForm((previous) => ({ ...previous, saving: true, error: "", conflict: false }));
@@ -78,7 +80,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
       savingRef.current = false;
       if (mounted.current) setForm((previous) => ({ ...previous, saving: false }));
     }
-  }, [busy, readOnly, changed, form.draft, poll._id, onRefresh]);
+  }, [disabled, readOnly, changed, form.draft, poll._id, onRefresh]);
 
   useEffect(() => {
     const retrying = form.saving && form.uncertain && !form.error;
@@ -89,12 +91,12 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   useEffect(() => () => onSaveError?.(poll._id, null), [onSaveError, poll._id]);
 
   useEffect(() => {
-    if (readOnly || busy || form.saving || form.error || !changed) return;
+    if (readOnly || disabled || form.saving || form.error || !changed) return;
     // Debounce quick choices, serialize requests, and send the latest draft
     // after a running request finishes. Failures require an explicit retry.
     const timer = setTimeout(save, 350);
     return () => clearTimeout(timer);
-  }, [readOnly, busy, form.saving, form.error, changed, save]);
+  }, [readOnly, disabled, form.saving, form.error, changed, save]);
 
   const chooseDates = (date) => setForm((previous) => {
     const optionDates = previous.draft.optionDates.includes(date)

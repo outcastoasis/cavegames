@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import Dialog from "./Dialog";
 import { X } from "lucide-react";
 import "../../styles/components/ProfileImagePreview.css";
 
@@ -9,32 +9,12 @@ export default function ProfileImagePreview({
   name = "Profil",
   src,
 }) {
-  const triggerRef = useRef(null);
   const [displaySrc, setDisplaySrc] = useState(src || fallbackSrc || "");
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setDisplaySrc(src || fallbackSrc || "");
   }, [fallbackSrc, src]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    const triggerElement = triggerRef.current;
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", closeOnEscape);
-      if (triggerElement?.isConnected) triggerElement.focus();
-    };
-  }, [open]);
 
   if (!displaySrc) return null;
 
@@ -53,7 +33,6 @@ export default function ProfileImagePreview({
   return (
     <>
       <button
-        ref={triggerRef}
         type="button"
         className={`profile-image-preview-trigger ${className}`.trim()}
         aria-label={`${label} vergrössern`}
@@ -73,43 +52,31 @@ export default function ProfileImagePreview({
         />
       </button>
 
-      {open &&
-        createPortal(
-          <div
-            className="profile-image-preview-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${label} in grosser Ansicht`}
+      {open && (
+        <Dialog overlayClassName="profile-image-preview-lightbox" className="profile-image-preview-panel"
+          aria-label={`${label} in grosser Ansicht`} closeOnBackdrop onClose={() => setOpen(false)}>
+          <button
+            type="button"
+            className="profile-image-preview-close"
             onClick={(event) => {
               event.stopPropagation();
-              if (event.target === event.currentTarget) setOpen(false);
+              setOpen(false);
             }}
-            onMouseDown={(event) => event.stopPropagation()}
+            aria-label="Bildvorschau schliessen"
           >
-            <button
-              type="button"
-              className="profile-image-preview-close"
-              onClick={(event) => {
-                event.stopPropagation();
-                setOpen(false);
-              }}
-              aria-label="Bildvorschau schliessen"
-              autoFocus
-            >
-              <X size={24} aria-hidden="true" />
-            </button>
-            <figure className="profile-image-preview-figure">
-              <img
-                src={displaySrc}
-                alt={`${label} in grosser Ansicht`}
-                referrerPolicy="no-referrer"
-                onError={handleImageError}
-              />
-              {name && <figcaption>{name}</figcaption>}
-            </figure>
-          </div>,
-          document.body,
-        )}
+            <X size={24} aria-hidden="true" />
+          </button>
+          <figure className="profile-image-preview-figure">
+            <img
+              src={displaySrc}
+              alt={`${label} in grosser Ansicht`}
+              referrerPolicy="no-referrer"
+              onError={handleImageError}
+            />
+            {name && <figcaption>{name}</figcaption>}
+          </figure>
+        </Dialog>
+      )}
     </>
   );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
+import Dialog from "../ui/Dialog";
 import { UserPlus } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
@@ -15,15 +15,6 @@ export default function UserCreateModal({ onClose, onSuccess }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const firstInputRef = useRef(null);
-
-  useEffect(() => {
-    firstInputRef.current?.focus();
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -57,82 +48,78 @@ export default function UserCreateModal({ onClose, onSuccess }) {
     }
   };
 
-  return createPortal(
-    <div className="admin-user-modal-overlay">
-      <div
-        aria-labelledby="user-create-title"
-        aria-modal="true"
-        className="admin-user-modal"
-        role="dialog"
-      >
-        <ModalHeader
-          icon={<UserPlus size={22} />}
-          id="user-create-title"
-          subtitle="Zugang und Rolle festlegen."
-          title="Neuer Benutzer"
-        />
+  return (
+    <Dialog overlayClassName="admin-user-modal-overlay"
+      onClose={onClose} busy={submitting} initialFocusRef={firstInputRef}
+      aria-labelledby="user-create-title"
+      className="admin-user-modal"
+    >
+      <ModalHeader
+        icon={<UserPlus size={22} />}
+        id="user-create-title"
+        subtitle="Zugang und Rolle festlegen."
+        title="Neuer Benutzer"
+      />
 
-        <form className="admin-user-modal-form" onSubmit={handleSubmit}>
-          <Field label="Anzeigename">
-            <input
-              ref={firstInputRef}
-              autoComplete="name"
-              disabled={submitting}
-              name="displayName"
-              onChange={handleChange}
-              placeholder="z. B. Jascha Bucher"
-              required
-              value={form.displayName}
-            />
-          </Field>
-          <Field label="Benutzername">
-            <input
-              autoCapitalize="none"
-              autoComplete="username"
-              disabled={submitting}
-              name="username"
-              onChange={handleChange}
-              placeholder="z. B. jascha"
-              required
-              value={form.username}
-            />
-          </Field>
-          <Field label="Passwort">
-            <input
-              autoComplete="new-password"
-              disabled={submitting}
-              minLength={6}
-              name="password"
-              onChange={handleChange}
-              placeholder="Mindestens 6 Zeichen"
-              required
-              type="password"
-              value={form.password}
-            />
-          </Field>
-          <Field label="Rolle">
-            <select
-              disabled={submitting}
-              name="role"
-              onChange={handleChange}
-              value={form.role}
-            >
-              <option value="spieler">Spieler</option>
-              <option value="admin">Admin</option>
-            </select>
-          </Field>
-
-          <ModalError message={error} />
-          <ModalActions
-            busy={submitting}
-            onClose={onClose}
-            submitLabel="Erstellen"
-            busyLabel="Wird erstellt …"
+      <form className="admin-user-modal-form" onSubmit={handleSubmit}>
+        <Field label="Anzeigename">
+          <input
+            ref={firstInputRef}
+            autoComplete="name"
+            disabled={submitting}
+            name="displayName"
+            onChange={handleChange}
+            placeholder="z. B. Jascha Bucher"
+            required
+            value={form.displayName}
           />
-        </form>
-      </div>
-    </div>,
-    document.body,
+        </Field>
+        <Field label="Benutzername">
+          <input
+            autoCapitalize="none"
+            autoComplete="username"
+            disabled={submitting}
+            name="username"
+            onChange={handleChange}
+            placeholder="z. B. jascha"
+            required
+            value={form.username}
+          />
+        </Field>
+        <Field label="Passwort">
+          <input
+            autoComplete="new-password"
+            disabled={submitting}
+            minLength={6}
+            name="password"
+            onChange={handleChange}
+            placeholder="Mindestens 6 Zeichen"
+            required
+            type="password"
+            value={form.password}
+          />
+        </Field>
+        <Field label="Rolle">
+          <select
+            disabled={submitting}
+            name="role"
+            onChange={handleChange}
+            value={form.role}
+          >
+            <option value="spieler">Spieler</option>
+            <option value="admin">Admin</option>
+          </select>
+        </Field>
+
+        <ModalError message={error} />
+        <ModalActions
+          busy={submitting}
+          onClose={onClose}
+          submitLabel="Erstellen"
+          busyLabel="Wird erstellt …"
+        />
+      </form>
+    </Dialog>
   );
 }
 

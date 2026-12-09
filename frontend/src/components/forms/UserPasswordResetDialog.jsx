@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
+import Dialog from "../ui/Dialog";
 import { KeyRound } from "lucide-react";
 import API from "../../services/api";
 import {
@@ -15,15 +15,6 @@ export default function UserPasswordResetDialog({ user, onClose, onSuccess }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const inputRef = useRef(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -47,45 +38,41 @@ export default function UserPasswordResetDialog({ user, onClose, onSuccess }) {
     }
   };
 
-  return createPortal(
-    <div className="admin-user-modal-overlay">
-      <div
-        aria-labelledby="user-password-title"
-        aria-modal="true"
-        className="admin-user-modal admin-user-modal--compact"
-        role="dialog"
-      >
-        <ModalHeader
-          icon={<KeyRound size={21} />}
-          id="user-password-title"
-          subtitle={`Neuer Zugang für ${user.displayName}.`}
-          title="Passwort ändern"
-        />
+  return (
+    <Dialog overlayClassName="admin-user-modal-overlay"
+      onClose={onClose} busy={submitting} initialFocusRef={inputRef}
+      aria-labelledby="user-password-title"
+      className="admin-user-modal admin-user-modal--compact"
+    >
+      <ModalHeader
+        icon={<KeyRound size={21} />}
+        id="user-password-title"
+        subtitle={`Neuer Zugang für ${user.displayName}.`}
+        title="Passwort ändern"
+      />
 
-        <form className="admin-user-modal-form" onSubmit={handleSubmit}>
-          <Field label="Neues Passwort">
-            <input
-              ref={inputRef}
-              autoComplete="new-password"
-              disabled={submitting}
-              minLength={6}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Mindestens 6 Zeichen"
-              required
-              type="password"
-              value={password}
-            />
-          </Field>
-          <ModalError message={error} />
-          <ModalActions
-            busy={submitting}
-            busyLabel="Wird gespeichert …"
-            onClose={onClose}
-            submitLabel="Passwort speichern"
+      <form className="admin-user-modal-form" onSubmit={handleSubmit}>
+        <Field label="Neues Passwort">
+          <input
+            ref={inputRef}
+            autoComplete="new-password"
+            disabled={submitting}
+            minLength={6}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Mindestens 6 Zeichen"
+            required
+            type="password"
+            value={password}
           />
-        </form>
-      </div>
-    </div>,
-    document.body,
+        </Field>
+        <ModalError message={error} />
+        <ModalActions
+          busy={submitting}
+          busyLabel="Wird gespeichert …"
+          onClose={onClose}
+          submitLabel="Passwort speichern"
+        />
+      </form>
+    </Dialog>
   );
 }

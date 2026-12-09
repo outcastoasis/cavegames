@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useRef } from "react";
+import Dialog from "../ui/Dialog";
 import {
   AlertTriangle,
   CalendarDays,
@@ -21,116 +21,104 @@ export default function YearCloseDialog({
   preview,
   year,
 }) {
-  useEffect(() => {
-    if (!open) return undefined;
 
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [busy, onClose, open]);
-
+  const titleRef = useRef(null);
   if (!open) return null;
 
-  return createPortal(
-    <div className="year-close-overlay">
-      <div
-        aria-labelledby="year-close-title"
-        aria-modal="true"
-        className="year-close-dialog"
-        role="dialog"
-      >
-        <div className="year-close-dialog__header">
-          <span aria-hidden="true">
-            <CheckCircle2 size={23} />
-          </span>
-          <div>
-            <h2 id="year-close-title">Jahr {year} abschliessen</h2>
-            <p>Abende und Punkte vor dem Sperren prüfen.</p>
-          </div>
-        </div>
-
-        {loading ? (
-          <ClosePreviewSkeleton />
-        ) : preview ? (
-          <div className="year-close-dialog__content">
-            <div className="year-close-summary">
-              <SummaryItem
-                icon={<CalendarDays size={18} />}
-                label="Abende"
-                value={preview.summary.eveningsTotal}
-              />
-              <SummaryItem
-                icon={<AlertTriangle size={18} />}
-                label="Blocker"
-                tone={preview.summary.blockersTotal ? "error" : "success"}
-                value={preview.summary.blockersTotal}
-              />
-              <SummaryItem
-                icon={<Info size={18} />}
-                label="Hinweise"
-                tone={preview.summary.warningsTotal ? "warning" : "neutral"}
-                value={preview.summary.warningsTotal}
-              />
-            </div>
-
-            {preview.blockers.length > 0 && (
-              <PreviewSection
-                items={preview.blockers}
-                title="Vor dem Abschluss"
-                tone="error"
-                valuesKey="issues"
-              />
-            )}
-
-            {preview.warnings.length > 0 && (
-              <PreviewSection
-                items={preview.warnings}
-                title="Hinweise"
-                tone="warning"
-                valuesKey="warnings"
-              />
-            )}
-
-            <div
-              className={`year-close-result year-close-result--${
-                preview.canClose ? "success" : "error"
-              }`}
-              role="status"
-            >
-              {preview.canClose ? (
-                <CheckCircle2 size={19} aria-hidden="true" />
-              ) : (
-                <AlertTriangle size={19} aria-hidden="true" />
-              )}
-              <span>
-                {preview.canClose
-                  ? "Bereit: Punkte werden neu berechnet und alle Abende gesperrt."
-                  : "Der Abschluss ist noch nicht möglich."}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <p className="year-close-dialog__unavailable">
-            Die Abschlussprüfung ist nicht verfügbar.
-          </p>
-        )}
-
-        <div className="year-close-dialog__actions">
-          <Button disabled={busy} onClick={onClose} variant="secondary">
-            Abbrechen
-          </Button>
-          <Button
-            disabled={busy || loading || !preview?.canClose}
-            onClick={onConfirm}
-          >
-            {busy ? "Wird abgeschlossen …" : "Jahr abschliessen"}
-          </Button>
+  return (
+    <Dialog overlayClassName="year-close-overlay"
+      onClose={onClose} busy={busy} loading={loading} initialFocusRef={titleRef}
+      aria-labelledby="year-close-title"
+      className="year-close-dialog"
+    >
+      <div className="year-close-dialog__header">
+        <span aria-hidden="true">
+          <CheckCircle2 size={23} />
+        </span>
+        <div>
+          <h2 ref={titleRef} tabIndex={-1} id="year-close-title">Jahr {year} abschliessen</h2>
+          <p>Abende und Punkte vor dem Sperren prüfen.</p>
         </div>
       </div>
-    </div>,
-    document.body,
+
+      {loading ? (
+        <ClosePreviewSkeleton />
+      ) : preview ? (
+        <div className="year-close-dialog__content">
+          <div className="year-close-summary">
+            <SummaryItem
+              icon={<CalendarDays size={18} />}
+              label="Abende"
+              value={preview.summary.eveningsTotal}
+            />
+            <SummaryItem
+              icon={<AlertTriangle size={18} />}
+              label="Blocker"
+              tone={preview.summary.blockersTotal ? "error" : "success"}
+              value={preview.summary.blockersTotal}
+            />
+            <SummaryItem
+              icon={<Info size={18} />}
+              label="Hinweise"
+              tone={preview.summary.warningsTotal ? "warning" : "neutral"}
+              value={preview.summary.warningsTotal}
+            />
+          </div>
+
+          {preview.blockers.length > 0 && (
+            <PreviewSection
+              items={preview.blockers}
+              title="Vor dem Abschluss"
+              tone="error"
+              valuesKey="issues"
+            />
+          )}
+
+          {preview.warnings.length > 0 && (
+            <PreviewSection
+              items={preview.warnings}
+              title="Hinweise"
+              tone="warning"
+              valuesKey="warnings"
+            />
+          )}
+
+          <div
+            className={`year-close-result year-close-result--${
+              preview.canClose ? "success" : "error"
+            }`}
+            role="status"
+          >
+            {preview.canClose ? (
+              <CheckCircle2 size={19} aria-hidden="true" />
+            ) : (
+              <AlertTriangle size={19} aria-hidden="true" />
+            )}
+            <span>
+              {preview.canClose
+                ? "Bereit: Punkte werden neu berechnet und alle Abende gesperrt."
+                : "Der Abschluss ist noch nicht möglich."}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <p className="year-close-dialog__unavailable">
+          Die Abschlussprüfung ist nicht verfügbar.
+        </p>
+      )}
+
+      <div className="year-close-dialog__actions">
+        <Button disabled={busy} onClick={onClose} variant="secondary">
+          Abbrechen
+        </Button>
+        <Button
+          disabled={busy || loading || !preview?.canClose}
+          onClick={onConfirm}
+        >
+          {busy ? "Wird abgeschlossen …" : "Jahr abschliessen"}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

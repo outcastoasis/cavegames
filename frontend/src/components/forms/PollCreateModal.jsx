@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
+import Dialog from "../ui/Dialog";
 import { CalendarPlus, Plus, Trash2 } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
@@ -87,100 +87,96 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
     }
   };
 
-  return createPortal(
-    <div className="poll-modal-overlay">
-      <div
-        aria-labelledby="poll-modal-title"
-        aria-modal="true"
-        className="poll-modal"
-        role="dialog"
-      >
-        <div className="poll-modal__header">
-          <span className="poll-modal__icon" aria-hidden="true">
-            <CalendarPlus size={23} />
-          </span>
-          <div>
-            <h2 id="poll-modal-title">Umfrage erstellen</h2>
-            <p>Zwei bis fünf Terminvorschläge.</p>
-          </div>
+  return (
+    <Dialog overlayClassName="poll-modal-overlay"
+      onClose={onClose} busy={submitting}
+      aria-labelledby="poll-modal-title"
+      className="poll-modal"
+    >
+      <div className="poll-modal__header">
+        <span className="poll-modal__icon" aria-hidden="true">
+          <CalendarPlus size={23} />
+        </span>
+        <div>
+          <h2 id="poll-modal-title">Umfrage erstellen</h2>
+          <p>Zwei bis fünf Terminvorschläge.</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="poll-modal-form">
+        <div className="poll-modal-options">
+          {options.map((option, index) => (
+            <div key={index} className="poll-option-row">
+              <label className="poll-modal-field poll-modal-field--datetime">
+                <span>Datum und Uhrzeit</span>
+                <input
+                  aria-label={`Datum und Uhrzeit für Vorschlag ${index + 1}`}
+                  className="poll-modal-input"
+                  disabled={submitting}
+                  min={`${getSwissTodayInputValue()}T00:00`}
+                  onBlur={(event) =>
+                    handleChange(
+                      index,
+                      roundDateTimeToQuarterHour(event.target.value),
+                    )
+                  }
+                  onChange={(event) =>
+                    handleChange(index, event.target.value)
+                  }
+                  step="900"
+                  type="datetime-local"
+                  value={option.value}
+                />
+              </label>
+
+              {options.length > 1 && (
+                <Button
+                  aria-label={`Terminvorschlag ${index + 1} entfernen`}
+                  className="poll-option-row__remove"
+                  disabled={submitting}
+                  iconOnly
+                  onClick={() => removeOption(index)}
+                  size="sm"
+                  title="Terminvorschlag entfernen"
+                  variant="danger-ghost"
+                >
+                  <Trash2 size={18} />
+                </Button>
+              )}
+            </div>
+          ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="poll-modal-form">
-          <div className="poll-modal-options">
-            {options.map((option, index) => (
-              <div key={index} className="poll-option-row">
-                <label className="poll-modal-field poll-modal-field--datetime">
-                  <span>Datum und Uhrzeit</span>
-                  <input
-                    aria-label={`Datum und Uhrzeit für Vorschlag ${index + 1}`}
-                    className="poll-modal-input"
-                    disabled={submitting}
-                    min={`${getSwissTodayInputValue()}T00:00`}
-                    onBlur={(event) =>
-                      handleChange(
-                        index,
-                        roundDateTimeToQuarterHour(event.target.value),
-                      )
-                    }
-                    onChange={(event) =>
-                      handleChange(index, event.target.value)
-                    }
-                    step="900"
-                    type="datetime-local"
-                    value={option.value}
-                  />
-                </label>
+        <Button
+          className="poll-modal-add"
+          disabled={submitting || options.length >= 5}
+          leadingIcon={<Plus size={18} />}
+          onClick={addOption}
+          size="sm"
+          variant="secondary"
+        >
+          Termin hinzufügen
+        </Button>
 
-                {options.length > 1 && (
-                  <Button
-                    aria-label={`Terminvorschlag ${index + 1} entfernen`}
-                    className="poll-option-row__remove"
-                    disabled={submitting}
-                    iconOnly
-                    onClick={() => removeOption(index)}
-                    size="sm"
-                    title="Terminvorschlag entfernen"
-                    variant="danger-ghost"
-                  >
-                    <Trash2 size={18} />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
+        {error && (
+          <p className="poll-error-text" role="alert">
+            {error}
+          </p>
+        )}
 
+        <div className="poll-modal-actions">
           <Button
-            className="poll-modal-add"
-            disabled={submitting || options.length >= 5}
-            leadingIcon={<Plus size={18} />}
-            onClick={addOption}
-            size="sm"
+            disabled={submitting}
+            onClick={onClose}
             variant="secondary"
           >
-            Termin hinzufügen
+            Abbrechen
           </Button>
-
-          {error && (
-            <p className="poll-error-text" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="poll-modal-actions">
-            <Button
-              disabled={submitting}
-              onClick={onClose}
-              variant="secondary"
-            >
-              Abbrechen
-            </Button>
-            <Button disabled={submitting} type="submit">
-              {submitting ? "Wird gespeichert..." : "Umfrage speichern"}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
+          <Button disabled={submitting} type="submit">
+            {submitting ? "Wird gespeichert..." : "Umfrage speichern"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

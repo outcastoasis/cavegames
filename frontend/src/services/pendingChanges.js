@@ -12,12 +12,27 @@ export function shouldWarnBeforeUnload() {
   if (approvedUnload) { approvedUnload = false; return false; }
   return hasPendingChanges();
 }
-export function confirmDiscardChanges(key) {
+// The request is shared by local cancel, navigation, logout and scope changes.
+const listeners = new Set();
+let request = null;
+export const subscribeConfirmation = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
+export const getConfirmation = () => request;
+const notify = () => listeners.forEach((listener) => listener());
+export function resolveConfirmation(approved) {
+  if (!request) return;
+  const current = request;
+  request = null;
+  notify();
+  current.resolve(approved && !hasPendingSaves());
+}
+export async function confirmDiscardChanges(key) {
   const entries = key ? [pending.get(key)].filter(Boolean) : [...pending.values()];
-  if (entries.some((entry) => entry.saving)) {
-    window.alert("Speichern läuft noch. Bitte warte, bis die Aktion abgeschlossen ist.");
-    return false;
-  }
-  return !entries.some((entry) => entry.dirty) ||
-    window.confirm("Ungespeicherte Änderungen verwerfen? Deine Eingaben wurden noch nicht gespeichert.");
+  const saving = entries.some((entry) => entry.saving);
+  if (!saving && !entries.some((entry) => entry.dirty)) return true;
+  // A second action must never inherit approval intended for the first action.
+  if (request) return false;
+  return new Promise((resolve) => {
+    request = { saving, resolve };
+    notify();
+  });
 }

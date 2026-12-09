@@ -456,8 +456,11 @@ test("discarding a queued answer cancels its debounce before any write", async (
   await page.clock.pauseAt(new Date());
   await decline(page).check();
   expect(await guarded(page)).toBe(true);
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.clock.runFor(1000);
+  expect(state.votes).toHaveLength(0);
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
   await expect(page).toHaveURL(/\/abende$/);
   await page.clock.runFor(500);
   expect(state.votes).toHaveLength(0);
@@ -598,12 +601,12 @@ test("link navigation asks before discarding a failed answer and cancels future 
   await decline(page).check();
   await failed(page);
   const link = page.getByRole("navigation").getByRole("link", { name: "Abende" });
-  page.once("dialog", (dialog) => dialog.dismiss());
   await link.click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(page).toHaveURL(/\/umfragen$/);
   await expect(decline(page)).toBeChecked();
-  page.once("dialog", (dialog) => dialog.accept());
   await link.click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
   await expect(page).toHaveURL(/\/abende$/);
   expect(state.votes).toHaveLength(1);
 });
@@ -615,12 +618,12 @@ test("browser back preserves a failed decline when leaving is cancelled", async 
   await page.getByRole("navigation").getByRole("link", { name: "Umfragen" }).click();
   await decline(page, 1).check();
   await failed(page, 1);
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.goBack();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(page).toHaveURL(/\/umfragen$/);
   await expect(decline(page, 1)).toBeChecked();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.goBack();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
   await expect(page).toHaveURL(/\/abende$/);
 });
 
@@ -654,12 +657,10 @@ test("navigation blocks while a request runs and resumes after saving", async ({
   await page.goto("/umfragen");
   await decline(page).check();
   await expect.poll(() => state.votes.length).toBe(1);
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("alert");
-    expect(dialog.message()).toContain("Speichern läuft noch");
-    await dialog.accept();
-  });
   await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
+  const notice = page.getByRole("dialog", { name: "Speichern läuft noch" });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Verstanden" }).click();
   await expect(page).toHaveURL(/\/umfragen$/);
   state.holdVotes.clear();
   state.releases.get(ids[0])();
@@ -885,4 +886,33 @@ test("history preserves a manually corrected fixed date outside the original sug
   await expect(card(page, 3).locator(".polls-corrected-date")).toContainText("20:00");
   await expect(card(page, 3).locator(".poll-option--readonly")).toHaveCount(2);
   await expect(card(page, 3).getByRole("checkbox")).toHaveCount(0);
+});
+
+
+test("discard confirmation hides background error feedback and restores it when inputs are kept", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 400 });
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  state.failVoteMessage = "Die Verbindung ist unterbrochen. Bitte erneut versuchen. ".repeat(12);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  const toast = page.locator(".toast");
+  await expect(toast).toBeVisible();
+  const link = page.getByRole("navigation").getByRole("link", { name: "Abende" });
+  await link.click();
+  const dialog = page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" });
+  await expect(dialog.getByRole("button", { name: "Behalten" })).toBeFocused();
+  await expect(toast).toHaveAttribute("inert", "");
+  await expect(toast).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("discard-with-background-error.png") });
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(link).toBeFocused();
+  await expect(toast).toBeVisible();
+  await expect(decline(page)).toBeChecked();
+  await link.click();
+  await dialog.getByRole("button", { name: "Verwerfen", exact: true }).click();
+  await expect(page).toHaveURL(/\/abende$/);
+  expect(state.votes).toHaveLength(1);
 });

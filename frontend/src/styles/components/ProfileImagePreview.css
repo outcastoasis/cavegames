@@ -106,3 +106,5 @@
     transform: scale(0.96);
   }
 }
+
+.profile-image-preview-panel { width: min(100%, 42rem); }

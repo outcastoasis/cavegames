@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
+import Dialog from "../ui/Dialog";
 import { KeyRound } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
@@ -13,15 +13,6 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const currentPasswordRef = useRef(null);
-
-  useEffect(() => {
-    currentPasswordRef.current?.focus();
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [busy, onClose]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -52,80 +43,76 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
     }
   };
 
-  return createPortal(
-    <div className="modal-overlay password-dialog-overlay">
-      <div
-        className="modal password-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="password-dialog-title"
-      >
-        <div className="password-dialog-heading">
-          <span className="password-dialog-icon" aria-hidden="true">
-            <KeyRound size={22} />
-          </span>
-          <div>
-            <h2 id="password-dialog-title">Passwort ändern</h2>
-            <p>Danach meldest du dich mit dem neuen Passwort wieder an.</p>
-          </div>
+  return (
+    <Dialog overlayClassName="modal-overlay password-dialog-overlay"
+      onClose={onClose} busy={busy} initialFocusRef={currentPasswordRef}
+      className="modal password-dialog"
+      aria-labelledby="password-dialog-title"
+    >
+      <div className="password-dialog-heading">
+        <span className="password-dialog-icon" aria-hidden="true">
+          <KeyRound size={22} />
+        </span>
+        <div>
+          <h2 id="password-dialog-title">Passwort ändern</h2>
+          <p>Danach meldest du dich mit dem neuen Passwort wieder an.</p>
         </div>
-
-        <form className="modal-form" onSubmit={handleSubmit}>
-          <label htmlFor="current-password">Aktuelles Passwort</label>
-          <input
-            ref={currentPasswordRef}
-            id="current-password"
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            disabled={busy}
-          />
-
-          <label htmlFor="new-password">Neues Passwort</label>
-          <input
-            id="new-password"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            disabled={busy}
-          />
-
-          <label htmlFor="confirm-password">Neues Passwort bestätigen</label>
-          <input
-            id="confirm-password"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-            disabled={busy}
-          />
-
-          {error && (
-            <p className="error-text" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="modal-actions">
-            <Button
-              onClick={onClose}
-              disabled={busy}
-              variant="secondary"
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Wird geändert..." : "Passwort ändern"}
-            </Button>
-          </div>
-        </form>
       </div>
-    </div>,
-    document.body,
+
+      <form className="modal-form" onSubmit={handleSubmit}>
+        <label htmlFor="current-password">Aktuelles Passwort</label>
+        <input
+          ref={currentPasswordRef}
+          id="current-password"
+          className="input"
+          type="password"
+          autoComplete="current-password"
+          value={currentPassword}
+          onChange={(event) => setCurrentPassword(event.target.value)}
+          disabled={busy}
+        />
+
+        <label htmlFor="new-password">Neues Passwort</label>
+        <input
+          id="new-password"
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={newPassword}
+          onChange={(event) => setNewPassword(event.target.value)}
+          disabled={busy}
+        />
+
+        <label htmlFor="confirm-password">Neues Passwort bestätigen</label>
+        <input
+          id="confirm-password"
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          disabled={busy}
+        />
+
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="modal-actions">
+          <Button
+            onClick={onClose}
+            disabled={busy}
+            variant="secondary"
+          >
+            Abbrechen
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Wird geändert..." : "Passwort ändern"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

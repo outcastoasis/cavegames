@@ -65,8 +65,8 @@ export default function Header({ title = "Cavegames" }) {
     navigate(path);
   };
 
-  const handleLogout = () => {
-    if (!confirmDiscardChanges()) return;
+  const handleLogout = async () => {
+    if (!(await confirmDiscardChanges())) return;
     approveNextUnload();
     setMenuOpen(false);
     logout();
@@ -74,6 +74,7 @@ export default function Header({ title = "Cavegames" }) {
 
   useEffect(() => {
     const handlePointerDown = (event) => {
+      if (document.querySelector(".ui-dialog-overlay")) return;
       if (
         menuWrapperRef.current &&
         !menuWrapperRef.current.contains(event.target)

@@ -154,3 +154,5 @@
     flex: 0 0 auto;
   }
 }
+
+.evening-photo-preview { display: flex; justify-content: center; width: 100%; }

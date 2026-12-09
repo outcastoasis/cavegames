@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
+import Dialog from "../ui/Dialog";
 import { Pencil } from "lucide-react";
 import API from "../../services/api";
 import { useAuth } from "../../context/authState";
@@ -24,15 +24,6 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
   const [submitting, setSubmitting] = useState(false);
   const firstInputRef = useRef(null);
   const submittingRef = useRef(false);
-
-  useEffect(() => {
-    firstInputRef.current?.focus();
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -82,82 +73,78 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
     }
   };
 
-  return createPortal(
-    <div className="admin-user-modal-overlay">
-      <div
-        aria-labelledby="user-edit-title"
-        aria-modal="true"
-        className="admin-user-modal"
-        role="dialog"
-      >
-        <ModalHeader
-          icon={<Pencil size={21} />}
-          id="user-edit-title"
-          subtitle={`@${user.username}`}
-          title="Benutzer bearbeiten"
-        />
+  return (
+    <Dialog overlayClassName="admin-user-modal-overlay"
+      onClose={onClose} busy={submitting} initialFocusRef={firstInputRef}
+      aria-labelledby="user-edit-title"
+      className="admin-user-modal"
+    >
+      <ModalHeader
+        icon={<Pencil size={21} />}
+        id="user-edit-title"
+        subtitle={`@${user.username}`}
+        title="Benutzer bearbeiten"
+      />
 
-        <form className="admin-user-modal-form" onSubmit={handleSubmit}>
-          <Field label="Anzeigename">
-            <input
-              ref={firstInputRef}
-              autoComplete="name"
-              disabled={submitting}
-              name="displayName"
-              onChange={handleChange}
-              required
-              value={form.displayName}
-            />
-          </Field>
-          <Field label="Rolle">
-            <select
-              disabled={submitting}
-              name="role"
-              onChange={handleChange}
-              value={form.role}
-            >
-              <option value="spieler">Spieler</option>
-              <option value="admin">Admin</option>
-            </select>
-          </Field>
-          <Field label="Neues Passwort (optional)">
-            <input
-              autoComplete="new-password"
-              disabled={submitting}
-              minLength={6}
-              name="password"
-              onChange={handleChange}
-              placeholder="Leer lassen, um es beizubehalten"
-              type="password"
-              value={form.password}
-            />
-          </Field>
-          {user._id === currentUser?._id && form.role !== "admin" &&
-            <p>Mit der Rolle Spieler verlierst du deinen Zugriff auf die Verwaltung. Mindestens ein anderer aktiver Admin muss vorhanden sein.</p>}
-
-          <div className="admin-user-modal-switch">
-            <Switch
-              checked={form.active}
-              description="Deaktivierte Konten können sich nicht anmelden."
-              disabled={submitting}
-              label={form.active ? "Konto aktiv" : "Konto deaktiviert"}
-              name="active"
-              onChange={(active) =>
-                setForm((current) => ({ ...current, active }))
-              }
-            />
-          </div>
-
-          <ModalError message={error} />
-          <ModalActions
-            busy={submitting}
-            busyLabel="Wird gespeichert …"
-            onClose={onClose}
-            submitLabel="Speichern"
+      <form className="admin-user-modal-form" onSubmit={handleSubmit}>
+        <Field label="Anzeigename">
+          <input
+            ref={firstInputRef}
+            autoComplete="name"
+            disabled={submitting}
+            name="displayName"
+            onChange={handleChange}
+            required
+            value={form.displayName}
           />
-        </form>
-      </div>
-    </div>,
-    document.body,
+        </Field>
+        <Field label="Rolle">
+          <select
+            disabled={submitting}
+            name="role"
+            onChange={handleChange}
+            value={form.role}
+          >
+            <option value="spieler">Spieler</option>
+            <option value="admin">Admin</option>
+          </select>
+        </Field>
+        <Field label="Neues Passwort (optional)">
+          <input
+            autoComplete="new-password"
+            disabled={submitting}
+            minLength={6}
+            name="password"
+            onChange={handleChange}
+            placeholder="Leer lassen, um es beizubehalten"
+            type="password"
+            value={form.password}
+          />
+        </Field>
+        {user._id === currentUser?._id && form.role !== "admin" &&
+          <p>Mit der Rolle Spieler verlierst du deinen Zugriff auf die Verwaltung. Mindestens ein anderer aktiver Admin muss vorhanden sein.</p>}
+
+        <div className="admin-user-modal-switch">
+          <Switch
+            checked={form.active}
+            description="Deaktivierte Konten können sich nicht anmelden."
+            disabled={submitting}
+            label={form.active ? "Konto aktiv" : "Konto deaktiviert"}
+            name="active"
+            onChange={(active) =>
+              setForm((current) => ({ ...current, active }))
+            }
+          />
+        </div>
+
+        <ModalError message={error} />
+        <ModalActions
+          busy={submitting}
+          busyLabel="Wird gespeichert …"
+          onClose={onClose}
+          submitLabel="Speichern"
+        />
+      </form>
+    </Dialog>
   );
 }

@@ -1,0 +1,262 @@
+import { test, expect } from "@playwright/test";
+import { mockApi, detail, eveningId, entryId } from "./fixtures/dialogApi";
+
+test.use({ reducedMotion: "reduce" });
+
+async function checkDialog(page, dialog) {
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(page.locator("#root")).toHaveAttribute("inert", "");
+  expect(await page.locator(".refresh-scroll").evaluate((el) => getComputedStyle(el).overflowY)).toBe("hidden");
+  const controls = dialog.locator("button:enabled:visible, input:enabled:visible, select:enabled:visible, textarea:enabled:visible, a[href]:visible");
+  const first = controls.first();
+  const last = controls.last();
+  await last.focus();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Programmatic focus cannot escape to background content either.
+  await page.getByRole("navigation", { includeHidden: true }).locator("a").first().evaluate((el) => el.focus());
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  const bounds = await dialog.boundingBox();
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize().height + 1);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+}
+
+test("login labels, autofill, keyboard submission and a single announced error", async ({ page }, testInfo) => {
+  const state = await mockApi(page, { signedOut: true });
+  await page.goto("/login");
+  const username = page.getByLabel("Benutzername", { exact: true });
+  const password = page.getByLabel("Passwort", { exact: true });
+  await expect(username).toBeEnabled();
+  await expect(username).toHaveAttribute("autocomplete", "username");
+  await expect(password).toHaveAttribute("autocomplete", "current-password");
+  await username.fill("admin");
+  await page.keyboard.press("Tab");
+  await expect(password).toBeFocused();
+  await password.fill("incorrect");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Zugangsdaten ungültig.");
+  await expect(password).toHaveValue("incorrect");
+  await expect(username).toHaveAttribute("aria-describedby", "login-error");
+  expect(state.loginAttempts).toHaveLength(1);
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", page.viewportSize().width);
+  await page.screenshot({ path: testInfo.outputPath("login-labels.png") });
+});
+
+const modalCases = [
+  ["new user", "/admin/users", "Neuer Benutzer", "Neuer Benutzer", "Anzeigename"],
+  ["edit user", "/admin/users", "Lena bearbeiten", "Benutzer bearbeiten", "Anzeigename"],
+  ["reset password", "/admin/users", "Passwort von Lena ändern", "Passwort ändern", "Neues Passwort"],
+  ["profile image", "/admin/users", "Profilbild von Lena ändern", "Profilbild", null],
+  ["new game", "/admin/games", "Neues Spiel", "Neues Spiel", "Name"],
+  ["edit game", "/admin/games", "Codenames bearbeiten", "Spiel bearbeiten", "Name"],
+  ["password settings", "/einstellungen", "Ändern", "Passwort ändern", "Aktuelles Passwort"],
+  ["new evening", "/abende", "Neuer Abend", "Neuer Abend", "Spieljahr"],
+  ["edit evening", "/admin/years/2026", "Abend bearbeiten", "Abend bearbeiten", "Spieljahr"],
+  ["fix evening", "/admin/years/2026", "Termin fixieren", "Termin fixieren", "Datum und Uhrzeit"],
+  ["close year", "/admin/years/2026", "Abschluss prüfen", "Jahr 2026 abschliessen", null],
+  ["new poll", "/abende", "Umfrage erstellen", "Umfrage erstellen", "Datum und Uhrzeit für Vorschlag 1"],
+];
+for (const [name, path, button, title, label] of modalCases) {
+  test(`${name}: focus containment, backdrop protection and Escape restoration`, async ({ page }, testInfo) => {
+    const state = await mockApi(page);
+    if (["fix evening", "new poll"].includes(name)) { state.evening.status = "offen"; state.evening.date = null; }
+    await page.goto(path);
+    const trigger = page.getByRole("button", { name: button, exact: true }).first();
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    await expect(dialog).toBeVisible();
+    if (label) await expect(label === "Spieljahr" ? dialog.getByRole("combobox", { name: label, exact: true }) : dialog.getByLabel(label, { exact: true })).toBeFocused();
+    if (name === "close year") await expect(dialog.getByRole("heading", { name: title })).toBeFocused();
+    await checkDialog(page, dialog);
+    await page.mouse.click(2, 2);
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`${name.replaceAll(" ", "-")}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page.locator("#root")).not.toHaveAttribute("inert");
+    expect(await page.locator(".refresh-scroll").evaluate((el) => getComputedStyle(el).overflowY)).not.toBe("hidden");
+  });
+}
+
+test("date editor retains input and announces validation beside its field", async ({ page }, testInfo) => {
+  await mockApi(page);
+  await page.goto(detail);
+  const trigger = page.getByRole("button", { name: "Termin bearbeiten", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Termin bearbeiten" });
+  const input = dialog.getByLabel("Datum und Uhrzeit");
+  await expect(input).toBeFocused();
+  await checkDialog(page, dialog);
+  await input.fill("");
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Bitte Datum und Uhrzeit auswählen.");
+  await expect(input).toHaveAttribute("aria-describedby", "evening-date-error");
+  await input.fill("2026-12-15T19:00");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await page.mouse.click(2, 2);
+  await expect(input).toHaveValue("2026-12-15T19:00");
+  await page.screenshot({ path: testInfo.outputPath("date-editor.png") });
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("nested discard dialog traps focus and Escape only cancels the top dialog", async ({ page }, testInfo) => {
+  await mockApi(page);
+  await page.goto(detail);
+  const trigger = page.getByRole("button", { name: "Spiel hinzufügen", exact: true });
+  await trigger.click();
+  const form = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
+  await expect(form.getByRole("combobox")).toBeFocused();
+  await form.getByLabel("Spielname", { exact: true }).fill("Entwurf");
+  const cancel = form.getByRole("button", { name: "Abbrechen" });
+  await cancel.click();
+  const discard = page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" });
+  const keep = discard.getByRole("button", { name: "Behalten" });
+  await expect(keep).toBeFocused();
+  await expect(form.locator("..")).toHaveAttribute("inert", "");
+  await page.keyboard.press("Shift+Tab");
+  await expect(discard.getByRole("button", { name: "Verwerfen", exact: true })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("nested-discard.png") });
+  await page.keyboard.press("Escape");
+  await expect(discard).toHaveCount(0);
+  await expect(cancel).toBeFocused();
+  await expect(form.getByLabel("Spielname", { exact: true })).toHaveValue("Entwurf");
+  await expect(page.locator("#root")).toHaveAttribute("inert", "");
+  await page.keyboard.press("Escape");
+  await discard.getByRole("button", { name: "Verwerfen", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.locator("#root")).not.toHaveAttribute("inert");
+});
+
+for (const action of ["delete", "finish", "recalculate"]) {
+  test(`${action}: app confirmation, busy lock, retry and focus restoration`, async ({ page }, testInfo) => {
+    const state = await mockApi(page, { holdAction: true, failAction: true });
+    if (action === "recalculate") state.evening.status = "abgeschlossen";
+    await page.goto(detail);
+    const label = action === "delete" ? "Spiel löschen" : action === "finish" ? "Abend abschliessen" : "Statistik neu berechnen";
+    const trigger = page.getByRole("button", { name: label, exact: true });
+    await trigger.click();
+    const dialog = page.getByRole(action === "delete" ? "alertdialog" : "dialog");
+    await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+    await checkDialog(page, dialog);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    expect(state.actions).toHaveLength(0);
+    await trigger.click();
+    const confirm = dialog.getByRole("button", { name: action === "delete" ? "Löschen" : action === "finish" ? "Abschliessen" : "Neu berechnen", exact: true });
+    await page.screenshot({ path: testInfo.outputPath(`${action}-confirmation.png`) });
+    await confirm.evaluate((el) => { el.click(); el.click(); });
+    await expect.poll(() => state.actions.length).toBe(1);
+    await expect(dialog).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    state.releaseAction();
+    await expect(dialog.getByRole("alert")).toContainText("Aktion vorübergehend nicht möglich");
+    state.failAction = false;
+    state.holdAction = false;
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.actions).toHaveLength(2);
+    if (action === "delete") {
+      expect(state.actions[1].path).toBe(`/evenings/${eveningId}/games/${entryId}`);
+      await expect(page.getByRole("heading", { name: "Codenames", exact: true })).toHaveCount(0);
+      await expect(page.locator("main h1, main h2").first()).toBeFocused();
+    }
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    await expect(page.locator("#root")).not.toHaveAttribute("inert");
+  });
+}
+
+test("score fields reuse names and game context and restore the edit trigger", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(detail);
+  const trigger = page.getByRole("button", { name: "Punkte bearbeiten", exact: true });
+  await trigger.click();
+  const input = page.getByRole("spinbutton", { name: "Punkte für Admin", exact: true });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAccessibleDescription("Codenames");
+  await expect(page.locator("[id^=score-label-]")).toBeHidden();
+  await input.fill("-1");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("alert")).toHaveText("Bitte gültige Punkte ab 0 eingeben.");
+  await input.fill("3");
+  await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await expect(trigger).toBeFocused();
+});
+
+const image = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#ede9fe"/></svg>');
+for (const [name, path, button, title] of [
+  ["evening game image", detail, "Codenames Bild vergrössern", "Bildvorschau von Codenames"],
+  ["catalog game image", "/admin/games", "Bild von Codenames vergrössern", "Bildvorschau von Codenames"],
+  ["profile image preview", detail, "Admin: Profilbild vergrössern", "Admin: Profilbild in grosser Ansicht"],
+  ["evening photo", detail, "Abendfoto vergrössern", "Abendfoto Vorschau"],
+]) {
+  test(`${name}: keyboard close, backdrop close and focus restoration`, async ({ page }, testInfo) => {
+    const state = await mockApi(page);
+    state.game.imageUrl = image;
+    state.user.profileImageUrl = image;
+    state.evening.groupPhotoUrl = image;
+    await page.goto(path);
+    const trigger = page.getByRole("button", { name: button, exact: true }).first();
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    await checkDialog(page, dialog);
+    await page.screenshot({ path: testInfo.outputPath(`${name.replaceAll(" ", "-")}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.mouse.click(2, 2);
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test("short viewport keeps game form and actions reachable without background scroll", async ({ page }, testInfo) => {
+  await mockApi(page);
+  await page.setViewportSize({ width: page.viewportSize().width, height: 280 });
+  await page.goto(detail);
+  await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
+  await checkDialog(page, dialog);
+  expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await dialog.getByRole("button", { name: "Abbrechen" }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("short-dialog.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("approved logout and external data-scope changes complete only after explicit discard", async ({ page }) => {
+  const state = await mockApi(page);
+  await page.goto(detail);
+  const edit = async () => {
+    await page.getByRole("button", { name: "Punkte bearbeiten", exact: true }).click();
+    await page.getByRole("spinbutton", { name: "Punkte für Admin" }).fill("77");
+  };
+  await edit();
+  await page.evaluate(() => {
+    localStorage.setItem("testModeEnabled", "true");
+    window.dispatchEvent(new StorageEvent("storage", { key: "testModeEnabled" }));
+  });
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("testModeEnabled"))).toBe("false");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Verwerfen", exact: true }).click();
+  await expect(page.getByText("Du bist im Testmodus")).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Punkte für Admin" })).toHaveCount(0);
+  await edit();
+  await page.getByRole("button", { name: "Menü öffnen" }).click();
+  await page.getByRole("menuitem", { name: /Abmelden/ }).click();
+  state.signedOut = true;
+  await page.getByRole("alertdialog").getByRole("button", { name: "Verwerfen", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel("Benutzername", { exact: true })).toBeVisible();
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import Dialog from "../ui/Dialog";
 import { CalendarPlus, MapPinHouse } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
@@ -58,19 +58,6 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!dataLoading) yearSelectRef.current?.focus();
-  }, [dataLoading]);
-
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
-
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
@@ -102,103 +89,99 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
     (user) => user._id === selectedUserId,
   );
 
-  return createPortal(
-    <div className="evening-create-overlay">
-      <div
-        aria-labelledby="evening-create-title"
-        aria-describedby="evening-create-description"
-        aria-modal="true"
-        className="evening-create-modal"
-        role="dialog"
-      >
-        <div className="evening-create-header">
-          <span className="evening-create-header__icon" aria-hidden="true">
-            <CalendarPlus size={23} />
-          </span>
-          <div>
-            <h2 id="evening-create-title">Neuer Abend</h2>
-            <p id="evening-create-description">
-              Spieljahr und Standardort festlegen.
-            </p>
-          </div>
+  return (
+    <Dialog overlayClassName="evening-create-overlay"
+      onClose={onClose} busy={submitting} initialFocusRef={yearSelectRef} loading={dataLoading}
+      aria-labelledby="evening-create-title"
+      aria-describedby="evening-create-description"
+      className="evening-create-modal"
+    >
+      <div className="evening-create-header">
+        <span className="evening-create-header__icon" aria-hidden="true">
+          <CalendarPlus size={23} />
+        </span>
+        <div>
+          <h2 id="evening-create-title">Neuer Abend</h2>
+          <p id="evening-create-description">
+            Spieljahr und Standardort festlegen.
+          </p>
         </div>
-
-        <form className="evening-create-form" onSubmit={handleSubmit}>
-          <label className="evening-create-field">
-            <span>Spieljahr</span>
-            <select
-              ref={yearSelectRef}
-              disabled={dataLoading || submitting}
-              onChange={(event) => setSelectedYear(event.target.value)}
-              required
-              value={selectedYear}
-            >
-              <option value="">Bitte wählen</option>
-              {years.map((year) => {
-                const status = getYearStatus(year);
-                return (
-                  <option
-                    disabled={status === YEAR_STATUSES.CLOSED}
-                    key={year._id}
-                    value={year.year}
-                  >
-                    {year.year} ({getYearStatusMeta(year).optionLabel})
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-
-          <label className="evening-create-field">
-            <span>Spielleiter</span>
-            <select
-              disabled={dataLoading || submitting}
-              onChange={(event) => setSelectedUserId(event.target.value)}
-              required
-              value={selectedUserId}
-            >
-              <option value="">Bitte wählen</option>
-              {users.map((user) => (
-                <option key={user._id} value={user._id}>
-                  {user.displayName} ({user.username})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {selectedGameLeader && (
-            <div className="evening-create-location">
-              <MapPinHouse size={18} aria-hidden="true" />
-              <span>
-                Ort <strong>Bei {selectedGameLeader.displayName}</strong>
-              </span>
-            </div>
-          )}
-
-          {error && (
-            <p className="evening-create-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="evening-create-actions">
-            <Button
-              disabled={submitting}
-              onClick={onClose}
-              variant="secondary"
-            >
-              Abbrechen
-            </Button>
-            <Button
-              disabled={dataLoading || submitting}
-              type="submit"
-            >
-              {submitting ? "Wird erstellt …" : "Abend erstellen"}
-            </Button>
-          </div>
-        </form>
       </div>
-    </div>,
-    document.body,
+
+      <form className="evening-create-form" onSubmit={handleSubmit}>
+        <label className="evening-create-field">
+          <span>Spieljahr</span>
+          <select
+            ref={yearSelectRef}
+            disabled={dataLoading || submitting}
+            onChange={(event) => setSelectedYear(event.target.value)}
+            required
+            value={selectedYear}
+          >
+            <option value="">Bitte wählen</option>
+            {years.map((year) => {
+              const status = getYearStatus(year);
+              return (
+                <option
+                  disabled={status === YEAR_STATUSES.CLOSED}
+                  key={year._id}
+                  value={year.year}
+                >
+                  {year.year} ({getYearStatusMeta(year).optionLabel})
+                </option>
+              );
+            })}
+          </select>
+        </label>
+
+        <label className="evening-create-field">
+          <span>Spielleiter</span>
+          <select
+            disabled={dataLoading || submitting}
+            onChange={(event) => setSelectedUserId(event.target.value)}
+            required
+            value={selectedUserId}
+          >
+            <option value="">Bitte wählen</option>
+            {users.map((user) => (
+              <option key={user._id} value={user._id}>
+                {user.displayName} ({user.username})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {selectedGameLeader && (
+          <div className="evening-create-location">
+            <MapPinHouse size={18} aria-hidden="true" />
+            <span>
+              Ort <strong>Bei {selectedGameLeader.displayName}</strong>
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <p className="evening-create-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="evening-create-actions">
+          <Button
+            disabled={submitting}
+            onClick={onClose}
+            variant="secondary"
+          >
+            Abbrechen
+          </Button>
+          <Button
+            disabled={dataLoading || submitting}
+            type="submit"
+          >
+            {submitting ? "Wird erstellt …" : "Abend erstellen"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

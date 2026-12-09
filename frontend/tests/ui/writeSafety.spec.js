@@ -1,77 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-const userId = "64b000000000000000000001";
-const playerId = "64b000000000000000000002";
-const eveningId = "64b000000000000000000010";
-const gameId = "64b000000000000000000020";
-const entryId = "64b000000000000000000030";
-const detail = `/abende/${eveningId}`;
+import { mockApi, detail, eveningId, userId, gameId, playerId } from "./fixtures/dialogApi";
 
 test.use({ reducedMotion: "reduce" });
-
-async function mockApi(page) {
-  const user = { _id: userId, displayName: "Admin", username: "admin", role: "admin", active: true };
-  const player = { _id: playerId, displayName: "Lena", username: "lena", role: "spieler", active: true };
-  const game = { _id: gameId, name: "Codenames", category: "Karten" };
-  const evening = { _id: eveningId, __v: 7, spieljahr: 2026, yearStatus: "active", status: "fixiert",
-    date: "2026-12-10T18:00:00.000Z", spielleiterRef: user, participantRefs: [user, player], participantIds: [userId, playerId],
-    games: [{ _id: entryId, gameId: game, scores: [
-      { userId, userName: "Admin", points: 3 }, { userId: playerId, userName: "Lena", points: 4 },
-    ] }],
-  };
-  const state = { user, player, evening, additions: [], scoreSaves: [], userSaves: [], holdAdd: false, holdScore: false,
-    releaseAdd: null, releaseScore: null, failAdd: false, lostAddResponse: false, conflictScores: false, failUser: true, reads: 0 };
-  const receipts = new Set();
-  await page.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    return ["127.0.0.1", "localhost"].includes(url.hostname) || !["http:", "https:"].includes(url.protocol)
-      ? route.continue() : route.abort();
-  });
-  await page.route("**/api/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname.slice(4);
-    const method = request.method();
-    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (path === "/health") return json({ status: "ok" });
-    if (path === "/auth/refresh") return json({ token: "isolated-write-safety-token", user });
-    if (path === `/evenings/${eveningId}`) { state.reads += 1; return json(evening); }
-    if (path === `/evenings/${eveningId}/eligible-users`) return json([]);
-    if (path === "/evenings") return json([evening]);
-    if (path === "/games" && method === "GET") return json([game]);
-    if (path === `/evenings/${eveningId}/games` && method === "POST") {
-      const body = request.postDataJSON();
-      state.additions.push(body);
-      if (state.holdAdd) await new Promise((resolve) => { state.releaseAdd = resolve; });
-      if (state.failAdd) return json({ error: "Temporär nicht verfügbar" }, 503);
-      if (!receipts.has(body.requestId)) {
-        receipts.add(body.requestId);
-        evening.games.push({ _id: "64b000000000000000000031", gameId: body.newGame ? { _id: gameId, ...body.newGame } : game,
-          scores: evening.games[0].scores.map((score) => ({ ...score, points: 0 })) });
-        evening.__v += 1;
-      }
-      if (state.lostAddResponse) { state.lostAddResponse = false; return route.abort("connectionreset"); }
-      return json({ message: "Spiel hinzugefügt" }, 201);
-    }
-    if (path === `/evenings/${eveningId}/games/${entryId}` && method === "PATCH") {
-      const body = request.postDataJSON();
-      state.scoreSaves.push(body);
-      if (state.holdScore) await new Promise((resolve) => { state.releaseScore = resolve; });
-      if (state.conflictScores) return json({ error: "Der Abend wurde inzwischen geändert. Deine Eingaben bleiben erhalten." }, 409);
-      evening.games[0].scores = body.scores.map((score) => ({ ...score, userName: score.userId === userId ? "Admin" : "Lena" }));
-      evening.__v += 1;
-      return json({ message: "Gespeichert" });
-    }
-    if (path === "/users" && method === "GET") return json([user, player]);
-    if (path === `/users/${userId}` && method === "PATCH") {
-      state.userSaves.push(request.postDataJSON());
-      if (state.failUser) return json({ code: "LAST_ACTIVE_ADMIN", error: "Mindestens ein aktiver Admin muss erhalten bleiben." }, 409);
-      Object.assign(user, request.postDataJSON());
-      return json({ message: "Benutzer aktualisiert" });
-    }
-    throw new Error(`Unexpected API access: ${method} ${path}`);
-  });
-  return state;
-}
 
 const openAdd = async (page) => {
   await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).click();
@@ -129,14 +60,14 @@ test("game dialog cancellation and Escape preserve inputs unless discard is conf
   await page.goto(detail);
   const modal = await openAdd(page);
   await modal.getByLabel("Spielname", { exact: true }).fill("Entwurf");
-  page.once("dialog", (dialog) => dialog.dismiss());
   await modal.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(modal.getByLabel("Spielname", { exact: true })).toHaveValue("Entwurf");
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(modal).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
   await expect(modal).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Spiel hinzufügen", exact: true })).toBeFocused();
 });
@@ -146,18 +77,18 @@ test("score navigation, cancel and browser reload protect the draft", async ({ p
   await page.goto(detail);
   const input = await editScores(page);
   await input.fill("27");
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${eveningId}$`));
   await expect(input).toHaveValue("27");
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(input).toHaveValue("27");
   // Deterministically check handler registration even on browsers suppressing
   // native beforeunload UI on mobile. Desktop additionally tests the real UI.
   expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
   await expect(input).toHaveCount(0);
   await expect(page.getByRole("button", { name: "3 Punkte", exact: true })).toBeVisible();
 });
@@ -222,14 +153,14 @@ test("logout and an external mode switch cannot silently discard score inputs", 
   const input = await editScores(page);
   await input.fill("28");
   await page.getByRole("button", { name: "Menü öffnen" }).click();
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("menuitem", { name: /Abmelden/ }).click();
+  await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();
   await expect(input).toHaveValue("28");
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.evaluate(() => {
     localStorage.setItem("testModeEnabled", "true");
     window.dispatchEvent(new StorageEvent("storage", { key: "testModeEnabled" }));
   });
+  await page.getByRole("alertdialog").getByRole("button", { name: "Behalten" }).click();
   await expect(input).toHaveValue("28");
   expect(await page.evaluate(() => localStorage.getItem("testModeEnabled"))).toBe("false");
   await expect(page.getByText("Du bist im Testmodus")).toHaveCount(0);

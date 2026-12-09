@@ -534,6 +534,26 @@ On small screens, complex dialogs may use most of the available screen width or 
 
 The primary action should be visually dominant over `Abbrechen`.
 
+All form, confirmation and image dialogs use `components/ui/Dialog` with the
+existing panel styles. Mount it only while open. It owns focus containment,
+Escape, focus restoration and the inert, scroll-locked background, including
+the dashboard scroller. Only the top dialog handles keyboard input; closing a
+nested confirmation restores focus to its parent. If a deleted trigger no longer
+exists, focus moves to the page heading.
+
+Initially focus the first input, the title of a long preview, or `Abbrechen` in a
+confirmation. Loading and saving retain a focusable dialog even when all controls
+are disabled. Escape follows the cancel action and is blocked during saving.
+Backdrop dismissal is opt-in for image previews; input and confirmation dialogs
+require explicit cancellation. Use unique title IDs and short descriptions only
+when they add information.
+
+Login fields have visible labels and browser autofill metadata. Score inputs
+reuse the displayed player name and reference the game title as context. Keep
+validation beside the affected form and announce it once. The shared pending
+changes confirmation pauses queued poll saves until the decision is resolved;
+native `beforeunload` remains responsible for browser reload and tab closing.
+
 ## Feedback & States
 
 The dashboard owns one vertically scrolling content region between the fixed
