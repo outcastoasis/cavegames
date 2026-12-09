@@ -81,6 +81,7 @@ The primary visual priority is smartphone usage.
 
 - Design mobile first, then expand layouts for larger screens.
 - Prioritize clarity and usability over decoration.
+- Use flat color surfaces. Do not use gradients.
 - Keep information density balanced.
 - Important actions and current states must be immediately recognizable.
 - Preserve existing functionality when redesigning UI.
@@ -508,6 +509,22 @@ Use avatars where they improve recognition, especially for:
 - winners
 
 Provide a clean initials fallback when no image exists.
+
+## Sign-in
+
+Use a compact white card on a flat light lavender background, with the 96px
+Cavegames logo, the heading `Anmelden` and one primary action. Keep the existing Poppins
+typography, design tokens and Lucide icons. Username and password labels remain
+above empty inputs. The password has a keyboard-accessible show/hide control and
+browser autofill metadata. Password recovery is not exposed on this screen.
+
+Inputs are available immediately. During an actual login request they remain
+readable and focused but cannot be edited; the submit button shows the pending
+state and prevents repeat requests. Distinguish missing inputs, rejected
+credentials, connection failures, request timeouts and rate limiting. Show one
+concise error, preserve the entered values and restore focus after failure.
+Abort requests when leaving and ignore late responses. Login styles must be
+scoped to the page and must not redefine document or shared button styles.
 
 ## Forms
 

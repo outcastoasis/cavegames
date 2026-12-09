@@ -63,7 +63,7 @@ test("an unknown URL without a session offers login", async ({ page }) => {
   await noDeveloperDetails(page);
   await page.getByRole("button", { name: "Zur Anmeldung" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "Login", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Anmelden", exact: true })).toBeVisible();
 });
 
 test("known protected pages still require authentication", async ({ page }) => {

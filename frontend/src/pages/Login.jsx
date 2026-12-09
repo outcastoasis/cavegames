@@ -1,196 +1,201 @@
-// frontend/src/pages/Login.jsx
-
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Eye, EyeOff, LogIn } from "lucide-react";
 import { useAuth } from "../context/authState";
-import "../styles/pages/Login.css";
-import logo from "../assets/images/icon-512.png";
-import { LogIn, User, Lock } from "lucide-react";
+import Button from "../components/ui/Button";
 import Spinner from "../components/ui/Spinner";
 import Toast from "../components/ui/Toast";
+import logo from "../assets/images/icon-512.png";
+import "../styles/pages/Login.css";
+
+const unavailableMessage = "Die Anmeldung ist derzeit nicht möglich. Bitte erneut versuchen.";
+const timeoutMessage = "Die Anmeldung dauert zu lange. Bitte erneut versuchen.";
 
 export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [restored, setRestored] = useState(() => sessionStorage.getItem("cavegames:restored") === "true");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [backendWaiting, setBackendWaiting] = useState(false);
-  const [backendAvailable, setBackendAvailable] = useState(null);
-
+  const [restored, setRestored] = useState(() => sessionStorage.getItem("cavegames:restored") === "true");
+  const usernameRef = useRef(null);
+  const passwordRef = useRef(null);
+  const requestRef = useRef(null);
+  const returnFocusRef = useRef(null);
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => {
-    let active = true;
-    let retryTimer;
-
-    const checkBackend = async () => {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 2500);
-      let isAvailable = false;
-
-      try {
-        const res = await fetch(
-          `${import.meta.env.VITE_API_BASE_URL}/health`,
-          {
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        );
-        isAvailable = res.ok;
-      } catch {
-        isAvailable = false;
-      } finally {
-        window.clearTimeout(timeout);
-      }
-
-      if (!active) return;
-
-      setBackendAvailable(isAvailable);
-
-      if (!isAvailable) {
-        retryTimer = window.setTimeout(checkBackend, 3000);
-      }
-    };
-
-    checkBackend();
-
-    return () => {
-      active = false;
-      window.clearTimeout(retryTimer);
-    };
+  useEffect(() => () => {
+    const request = requestRef.current;
+    requestRef.current = null;
+    if (request) {
+      window.clearTimeout(request.timer);
+      request.controller.abort();
+    }
   }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isSubmitting || backendAvailable === false) return;
+  useEffect(() => {
+    if (error?.field === "username") usernameRef.current?.focus();
+    if (error?.field === "password") passwordRef.current?.focus();
+  }, [error]);
 
-    setError("");
-    setIsSubmitting(true);
-    setBackendWaiting(false);
+  useEffect(() => {
+    if (isSubmitting || !returnFocusRef.current) return;
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    if (document.activeElement === document.body && target.isConnected) {
+      target.focus({ preventScroll: true });
+    }
+  }, [isSubmitting]);
 
-    const controller = new AbortController();
-    const backendWaitingTimer = window.setTimeout(() => {
-      setBackendWaiting(true);
-    }, 1200);
-    const requestTimeout = window.setTimeout(() => {
-      controller.abort();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (requestRef.current) return;
+    if (!username.trim()) {
+      setError({ field: "username", message: "Bitte deinen Benutzernamen eingeben." });
+      return;
+    }
+    if (!password) {
+      setError({ field: "password", message: "Bitte dein Passwort eingeben." });
+      return;
+    }
+
+    const request = { controller: new AbortController(), timedOut: false, timer: null };
+    requestRef.current = request;
+    returnFocusRef.current = document.activeElement;
+    request.timer = window.setTimeout(() => {
+      request.timedOut = true;
+      request.controller.abort();
     }, 12000);
+    setError(null);
+    setShowPassword(false);
+    setIsSubmitting(true);
 
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL}/auth/login`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
-          signal: controller.signal,
-        }
-      );
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL.replace(/\/$/, "")}/auth/login`, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), password }),
+        signal: request.controller.signal,
+      });
+      const data = await response.json().catch(() => null);
+      if (requestRef.current !== request) return;
+      if (request.timedOut) {
+        setError({ message: timeoutMessage });
+        return;
+      }
+      if (!response.ok) {
+        setError(response.status === 401
+          ? { credentials: true, message: "Benutzername oder Passwort stimmt nicht." }
+          : { message: response.status === 429
+            ? "Zu viele Anmeldeversuche. Bitte später erneut versuchen."
+            : unavailableMessage });
+        return;
+      }
+      if (!data?.user?._id || typeof data.token !== "string" || !data.token) {
+        setError({ message: unavailableMessage });
+        return;
+      }
 
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) throw new Error(data.error || "Login fehlgeschlagen");
-
-      setBackendAvailable(true);
       login(data.user, data.token);
       const returnTarget = location.state?.from;
-      navigate(
-        typeof returnTarget === "string" && returnTarget.startsWith("/")
-          ? returnTarget
-          : "/",
-        { replace: true },
-      );
-    } catch (err) {
-      if (err.name === "AbortError") {
-        setError(
-          "Das Backend antwortet noch nicht. Bitte kurz warten und erneut versuchen."
-        );
-      } else {
-        setError(
-          err.message === "Failed to fetch"
-            ? "Backend nicht erreichbar. Der Server startet vermutlich noch."
-            : err.message
-        );
-      }
+      const internalTarget = typeof returnTarget === "string" && returnTarget.startsWith("/") &&
+        !returnTarget.startsWith("//") && !returnTarget.includes("\\");
+      navigate(internalTarget ? returnTarget : "/", { replace: true });
+    } catch {
+      if (requestRef.current !== request) return;
+      setError({ message: request.timedOut ? timeoutMessage : "Keine Verbindung zum Server. Bitte erneut versuchen." });
     } finally {
-      window.clearTimeout(backendWaitingTimer);
-      window.clearTimeout(requestTimeout);
-      setBackendWaiting(false);
-      setIsSubmitting(false);
+      window.clearTimeout(request.timer);
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setIsSubmitting(false);
+      }
     }
   };
 
-  return (
-    <div className="login-wrapper">
-      {restored && <Toast message="Backup wiederhergestellt. Bitte erneut anmelden." onClose={() => { sessionStorage.removeItem("cavegames:restored"); setRestored(false); }} />}
-      <div className="login-header">
-        <img src={logo} alt="Logo" />
-      </div>
+  const usernameInvalid = error?.field === "username" || error?.credentials;
+  const passwordInvalid = error?.field === "password" || error?.credentials;
 
-      <div className="login-card">
-        <h2>
-          <LogIn size={20} /> Login
-        </h2>
-        <form onSubmit={handleSubmit} aria-busy={isSubmitting}>
-          <label htmlFor="login-username">Benutzername</label>
-          <div className="icon-input">
-            <User size={18} aria-hidden="true" />
+  return (
+    <main className="login-wrapper">
+      {restored && <Toast message="Backup wiederhergestellt. Bitte erneut anmelden." onClose={() => {
+        sessionStorage.removeItem("cavegames:restored");
+        setRestored(false);
+      }} />}
+      <section className="login-card" aria-labelledby="login-title">
+        <header className="login-brand">
+          <img src={logo} alt="Cavegames" width="96" height="96" />
+          <h1 id="login-title">Anmelden</h1>
+        </header>
+        <form className="login-form" onSubmit={handleSubmit} noValidate aria-busy={isSubmitting}>
+          <div className="login-field">
+            <label htmlFor="login-username">Benutzername</label>
             <input
-              type="text"
+              ref={usernameRef}
+              className="login-input"
               id="login-username"
+              type="text"
               name="username"
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
-              aria-describedby={error ? "login-error" : undefined}
+              aria-invalid={usernameInvalid || undefined}
+              aria-describedby={usernameInvalid ? "login-error" : undefined}
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={isSubmitting || backendAvailable === false}
+              onChange={(event) => { setUsername(event.target.value); setError(null); }}
+              readOnly={isSubmitting}
               required
             />
           </div>
-
-          <label htmlFor="login-password">Passwort</label>
-          <div className="icon-input">
-            <Lock size={18} aria-hidden="true" />
-            <input
-              type="password"
-              id="login-password"
-              name="password"
-              autoComplete="current-password"
-              aria-describedby={error ? "login-error" : undefined}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={isSubmitting || backendAvailable === false}
-              required
-            />
+          <div className="login-field">
+            <label htmlFor="login-password">Passwort</label>
+            <div className="login-password-wrap">
+              <input
+                ref={passwordRef}
+                className="login-input login-input--password"
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="current-password"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={passwordInvalid || undefined}
+                aria-describedby={passwordInvalid ? "login-error" : undefined}
+                value={password}
+                onChange={(event) => { setPassword(event.target.value); setError(null); }}
+                readOnly={isSubmitting}
+                required
+              />
+              <Button
+                className="login-password-toggle"
+                iconOnly
+                variant="ghost"
+                aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
+                aria-controls="login-password"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              </Button>
+            </div>
           </div>
-
-          <button
+          {error && <p id="login-error" className="login-error" role="alert">{error.message}</p>}
+          <Button
             type="submit"
-            className="button login-button"
-            disabled={isSubmitting || backendAvailable === false}
+            fullWidth
+            disabled={isSubmitting}
+            leadingIcon={isSubmitting ? <Spinner size="small" /> : null}
+            trailingIcon={isSubmitting ? null : <LogIn />}
           >
-            {isSubmitting && <Spinner size="small" label="Login läuft" />}
-            <span>{isSubmitting ? "Einloggen..." : "Einloggen"}</span>
-          </button>
-          {backendAvailable === false && (
-            <div className="login-status login-status--warning" role="status">
-              Backend wird gestartet. Wir prüfen automatisch erneut...
-            </div>
-          )}
-          {backendWaiting && (
-            <div className="login-status" role="status">
-              Backend wird gestartet. Bitte kurz warten...
-            </div>
-          )}
-          {error && <p id="login-error" role="alert" className="login-error">{error}</p>}
+            {isSubmitting ? "Wird angemeldet…" : "Anmelden"}
+          </Button>
         </form>
-      </div>
-    </div>
+        <p className="login-announcement" role="status">{isSubmitting ? "Wird angemeldet…" : ""}</p>
+      </section>
+    </main>
   );
 }

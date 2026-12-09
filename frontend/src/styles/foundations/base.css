@@ -16,7 +16,8 @@ html {
 }
 
 body {
-  min-width: 20rem;
+  /* The minimum viewport must not grow when users enlarge text. */
+  min-width: 320px;
   min-height: 100%;
   margin: 0;
   background: var(--color-background);

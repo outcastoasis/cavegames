@@ -38,7 +38,7 @@ test("login labels, autofill, keyboard submission and a single announced error",
   await expect(password).toBeFocused();
   await password.fill("incorrect");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert")).toHaveText("Zugangsdaten ungültig.");
+  await expect(page.getByRole("alert")).toHaveText("Benutzername oder Passwort stimmt nicht.");
   await expect(password).toHaveValue("incorrect");
   await expect(username).toHaveAttribute("aria-describedby", "login-error");
   expect(state.loginAttempts).toHaveLength(1);
