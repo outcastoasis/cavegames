@@ -95,6 +95,16 @@
   color: var(--color-warning-text);
 }
 
+.settings-push-test {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.settings-push-test p {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .settings-category-trigger {
   width: 100%;
   min-height: var(--control-height-md);

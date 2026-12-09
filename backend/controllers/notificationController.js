@@ -2,6 +2,7 @@ const PushSubscription = require("../models/PushSubscription");
 const NotificationPreference = require("../models/NotificationPreference");
 const {
   getPushConfiguration,
+  sendTestNotification,
 } = require("../services/pushNotificationService");
 const {
   normalizeNotificationPreferences,
@@ -10,6 +11,39 @@ const {
 
 const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_KEY_LENGTH = 512;
+
+function isValidEndpoint(endpoint) {
+  return typeof endpoint === "string" && endpoint.startsWith("https://") && endpoint.length <= MAX_ENDPOINT_LENGTH;
+}
+
+exports.getSubscriptionStatus = async (req, res) => {
+  const endpoint = req.body?.endpoint;
+  if (!isValidEndpoint(endpoint)) return res.status(400).json({ error: "Ungültiger Push-Endpunkt." });
+  const config = getPushConfiguration();
+  const registered = Boolean(await PushSubscription.exists({ userId: req.user._id, endpoint }));
+  return res.json({
+    registered,
+    configured: config.configured,
+    configurationError: config.configurationError,
+    publicKey: config.configured ? config.publicKey : null,
+  });
+};
+
+exports.testNotification = async (req, res) => {
+  const endpoint = req.body?.endpoint;
+  if (!isValidEndpoint(endpoint)) return res.status(400).json({ error: "Ungültiger Push-Endpunkt." });
+  const result = await sendTestNotification({ userId: req.user._id, endpoint });
+  if (result.sent) return res.json({ sent: true, message: "Test-Push vom Push-Dienst angenommen. Prüfe die Mitteilungen auf diesem Gerät." });
+  const failures = {
+    "missing-vapid-settings": [503, "Push ist auf dem Server nicht vollständig konfiguriert."],
+    "invalid-vapid-settings": [503, "Die VAPID-Konfiguration auf dem Server ist ungültig. Öffentliches und privates Schlüsselpaar prüfen."],
+    "no-subscription": [404, "Dieses Gerät ist auf dem Server nicht registriert. Bitte Push erneut aktivieren."],
+    "expired-subscription": [410, "Das Push-Abonnement ist abgelaufen. Bitte Push erneut aktivieren."],
+    "push-service-error": [502, "Der Push-Dienst hat den Versand abgelehnt oder ist nicht erreichbar. Railway-Logs prüfen."],
+  };
+  const [status, error] = failures[result.reason];
+  return res.status(status).json({ error, reason: result.reason, statusCode: result.statusCode || null });
+};
 
 function validateSubscription(subscription) {
   if (!subscription || typeof subscription !== "object") {

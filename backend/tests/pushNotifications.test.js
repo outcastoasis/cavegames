@@ -19,6 +19,7 @@ const {
 } = require("../utils/notificationPreferences");
 const {
   getIsoWeekKey,
+  getUpcomingEveningDateKey,
   getUsersWithoutPollVote,
   getZonedDateKey,
   isPollReminderDue,
@@ -189,6 +190,11 @@ test("weekly poll reminders only target users without any vote", () => {
     getUsersWithoutPollVote(poll, users).map((user) => user._id),
     ["user-b"],
   );
+});
+
+test("seven-day reminders follow Zurich calendar days across daylight-saving changes", () => {
+  assert.equal(getUpcomingEveningDateKey("2026-03-28T22:30:00Z", "Europe/Zurich"), "2026-04-04");
+  assert.equal(getUpcomingEveningDateKey("2026-10-24T22:30:00Z", "Europe/Zurich"), "2026-11-01");
 });
 
 test("recognizes subscriptions rejected permanently by the push provider", () => {

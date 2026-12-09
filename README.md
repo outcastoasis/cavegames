@@ -90,6 +90,25 @@ CLOUDINARY_API_SECRET=...
 
 `MONGODB_URI`, `JWT_SECRET` und `CLIENT_ORIGIN` werden für den lokalen Start benötigt. Zugriffstokens sind standardmässig 15 Minuten gültig und werden über eine rotierende, in MongoDB gespeicherte 90-Tage-Sitzung automatisch erneuert. Der dauerhafte Sitzungsschlüssel wird ausschliesslich als `HttpOnly`-Cookie gespeichert. Bei getrennten Vercel- und Railway-Domains müssen auf Railway `AUTH_COOKIE_SAME_SITE=none` und `AUTH_COOKIE_SECURE=true` gesetzt werden. Für iOS/Safari sind eigene Subdomains unter derselben Hauptdomain oder ein Same-Origin-API-Proxy zuverlässiger als Drittanbieter-Cookies. Die drei `VAPID_*`-Werte aktivieren Push-Benachrichtigungen und müssen auf Railway als Service-Variablen mit denselben, dauerhaft beibehaltenen Schlüsseln gesetzt werden. `NOTIFICATION_SCHEDULER_ENABLED=true` aktiviert die wöchentlichen Erinnerungen an noch nicht beantwortete Umfragen sowie die Meldung sieben Tage vor einem Spieleabend. Die Zustellungen werden in MongoDB dedupliziert und deshalb auch bei stündlicher Prüfung nur einmal pro Zeitraum versendet. Die Cloudinary-Werte werden für Bild-Uploads verwendet. `TRUST_PROXY_HOPS` muss beim Deployment auf die tatsächliche Anzahl vertrauenswürdiger Reverse-Proxy-Hops gesetzt werden, damit das Login-Limit die echte Client-IP verwendet.
 
+### Push-Benachrichtigungen überprüfen
+
+Unter **Einstellungen → Benachrichtigungen** wird die Registrierung dieses Geräts mit dem angemeldeten Konto auf dem Server und dem aktuellen VAPID-Schlüssel verglichen. Bei einer fehlenden oder veralteten Registrierung **Erneut aktivieren** wählen. Eine Browser-Berechtigung allein genügt nicht.
+
+**Testbenachrichtigung senden** testet den echten Versand vom Backend an genau dieses Gerät, unabhängig von den Benachrichtigungsarten. Die Bestätigung bedeutet, dass der Push-Dienst die Nachricht angenommen hat; die sichtbare Anzeige auf dem Gerät muss zusätzlich geprüft werden. Abgelaufene Abonnements (HTTP 404/410) werden entfernt. Andere Fehler werden mit dem HTTP-Status des Push-Dienstes in Railway protokolliert.
+
+- **Neue Umfrage:** Der Ersteller erhält selbst keine Meldung. Testdaten lösen keine Pushs aus.
+- **Offene Abstimmungen:** Mit den Standardwerten montags ab 18 Uhr in `Europe/Zurich`, nur wenn noch keine Stimme abgegeben wurde.
+- **Abend in einer Woche:** Am lokalen Kalendertag sieben Tage vorher, beim nächsten Scheduler-Durchlauf, nur für echte Abende mit Status `fixiert`. `NOTIFICATION_REMINDER_WEEKDAY` und `NOTIFICATION_REMINDER_HOUR` betreffen ausschliesslich offene Abstimmungen.
+- **Railway-Logs:** Beim Start muss `Push-Scheduler läuft alle 60 Minuten.` erscheinen. Jeder abgeschlossene Durchlauf protokolliert auch null Zustellungen. Bei `Push-Konfiguration fehlerhaft` die drei `VAPID_*`-Variablen prüfen; öffentliches und privates Schlüsselpaar müssen zusammenpassen und dauerhaft beibehalten werden.
+- **Betrieb:** Der Scheduler läuft innerhalb des Backend-Prozesses. In Railway muss dieser für verlässliche Erinnerungen durchgehend laufen (Serverless/App Sleeping deaktivieren). Ausfallzeiten über das gesamte Versandfenster werden nicht nachgeholt.
+
+Gezielte lokale Prüfung ohne Produktionsdaten oder echte Push-Nachrichten:
+
+```powershell
+cd backend
+node --test tests/pushNotifications.test.js tests/notificationDelivery.integration.test.js
+```
+
 ### 3. Frontend konfigurieren
 
 Datei `frontend/.env` anlegen:

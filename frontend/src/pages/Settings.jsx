@@ -27,6 +27,7 @@ import {
   disablePushNotifications,
   enablePushNotifications,
   getPushNotificationState,
+  testPushNotification,
 } from "../utils/pushNotifications";
 import "../styles/pages/Settings.css";
 
@@ -58,7 +59,7 @@ const notificationCategories = [
   {
     key: "pollCreated",
     title: "Neue Umfragen",
-    description: "Sobald eine neue Termin-Umfrage bereit ist.",
+    description: "Wenn jemand anderes eine neue Termin-Umfrage erstellt.",
     icon: ListChecks,
   },
   {
@@ -98,6 +99,8 @@ export default function Settings() {
   const { logout } = useAuth();
   const [pushState, setPushState] = useState(initialPushState);
   const [updatingPush, setUpdatingPush] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushTestMessage, setPushTestMessage] = useState("");
   const [preferences, setPreferences] = useState(initialPreferences);
   const [loadingPreferences, setLoadingPreferences] = useState(true);
   const [savingPreference, setSavingPreference] = useState("");
@@ -145,13 +148,14 @@ export default function Settings() {
       request.finish();
     }
   }, [startRequest]);
-  usePageRefresh(loadSettings, { blocked: updatingPush || Boolean(savingPreference) });
+  usePageRefresh(loadSettings, { blocked: updatingPush || testingPush || Boolean(savingPreference) });
   useEffect(() => { loadSettings(); }, [loadSettings]);
 
   const handlePushToggle = async () => {
     if (updatingPush) return;
 
     setUpdatingPush(true);
+    setPushTestMessage("");
     try {
       const nextState = pushState.subscribed
         ? await disablePushNotifications()
@@ -177,6 +181,21 @@ export default function Settings() {
       }
     } finally {
       setUpdatingPush(false);
+    }
+  };
+
+  const handlePushTest = async () => {
+    if (testingPush) return;
+    setTestingPush(true);
+    setPushTestMessage("");
+    try {
+      const result = await testPushNotification();
+      setPushTestMessage(result.message);
+    } catch (error) {
+      setPushTestMessage(error.response?.data?.error || error.message || "Testversand fehlgeschlagen.");
+      await loadSettings();
+    } finally {
+      setTestingPush(false);
     }
   };
 
@@ -217,10 +236,11 @@ export default function Settings() {
         ? "Nicht unterstützt"
         : pushState.subscribed
           ? "Deaktivieren"
-          : "Aktivieren";
+          : pushState.needsRepair ? "Erneut aktivieren" : "Aktivieren";
   const pushDisabled = Boolean(loadError) ||
     pushState.loading ||
     updatingPush ||
+    testingPush ||
     !pushState.supported ||
     pushState.needsIosInstallation ||
     (!pushState.subscribed && pushState.permission === "denied");
@@ -248,8 +268,10 @@ export default function Settings() {
               <strong>Push auf diesem Gerät</strong>
               <span>
                 {pushState.subscribed
-                  ? "Dieses Gerät empfängt deine Auswahl."
-                  : "Push-Mitteilungen für dieses Gerät aktivieren."
+                  ? "Dieses Gerät ist für deine Auswahl registriert."
+                  : pushState.needsRepair
+                    ? "Die Registrierung ist nicht mehr aktuell. Bitte erneut aktivieren."
+                    : "Push-Mitteilungen für dieses Gerät aktivieren."
                 }
               </span>
             </div>
@@ -262,6 +284,21 @@ export default function Settings() {
               {pushButtonText}
             </Button>
           </div>
+
+          {pushState.serverConfigured === false && (
+            <p className="settings-notice settings-notice--warning">
+              Push ist auf dem Server nicht korrekt konfiguriert. VAPID-Einstellungen prüfen.
+            </p>
+          )}
+          {pushState.subscribed && (
+            <div className="settings-push-test">
+              <Button size="sm" variant="secondary" disabled={pushDisabled} onClick={handlePushTest}>
+                {testingPush ? "Test wird gesendet …" : "Testbenachrichtigung senden"}
+              </Button>
+              <p>Sendet eine Testmitteilung nur an dieses Gerät.</p>
+            </div>
+          )}
+          {pushTestMessage && <p className="settings-notice" role="status">{pushTestMessage}</p>}
 
           {pushState.needsIosInstallation && (
             <p className="settings-notice">

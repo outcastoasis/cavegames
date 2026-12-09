@@ -59,13 +59,30 @@ export async function getPushNotificationState() {
 
   const registration = await getRegistration();
   const subscription = await registration.pushManager.getSubscription();
+  const status = subscription
+    ? (await API.post("/notifications/subscriptions/status", { endpoint: subscription.endpoint })).data
+    : null;
+  const keyMatches = Boolean(status?.publicKey && applicationServerKeysMatch(
+    subscription?.options?.applicationServerKey,
+    urlBase64ToUint8Array(status.publicKey),
+  ));
 
   return {
     supported: true,
     permission: Notification.permission,
-    subscribed: Boolean(subscription),
+    subscribed: Boolean(subscription && Notification.permission === "granted" && status?.registered && status?.configured && keyMatches),
+    needsRepair: Boolean(subscription && (!status?.registered || !keyMatches)),
+    serverConfigured: status?.configured,
     needsIosInstallation: isIosDevice() && !isStandaloneApp(),
   };
+}
+
+export async function testPushNotification() {
+  const registration = await getRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) throw new Error("Bitte Push auf diesem Gerät zuerst aktivieren.");
+  const response = await API.post("/notifications/test", { endpoint: subscription.endpoint });
+  return response.data;
 }
 
 export async function enablePushNotifications() {

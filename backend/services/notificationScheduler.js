@@ -8,6 +8,7 @@ const {
   buildPollReminderPayload,
   getEligibleUsersForCategory,
   getNotificationTimeZone,
+  getPushConfiguration,
   sendNotificationToUsers,
 } = require("./pushNotificationService");
 
@@ -46,6 +47,12 @@ function getZonedDateKey(value, timeZone = getNotificationTimeZone()) {
   return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(
     parts.day,
   ).padStart(2, "0")}`;
+}
+
+function getUpcomingEveningDateKey(value, timeZone = getNotificationTimeZone()) {
+  const parts = getZonedDateParts(value, timeZone);
+  // Add calendar days, so the target does not shift around midnight at DST changes.
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 7)).toISOString().slice(0, 10);
 }
 
 function getIsoWeekKey(value, timeZone = getNotificationTimeZone()) {
@@ -163,8 +170,7 @@ async function sendOpenPollReminders(now = new Date()) {
 
 async function sendUpcomingEveningReminders(now = new Date()) {
   const timeZone = getNotificationTimeZone();
-  const targetDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const targetDateKey = getZonedDateKey(targetDate, timeZone);
+  const targetDateKey = getUpcomingEveningDateKey(now, timeZone);
   const rangeStart = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
   const rangeEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
 
@@ -209,7 +215,10 @@ async function runNotificationScheduler(now = new Date()) {
   const { withAppOperation } = require("./appOperationService");
   try { return await withAppOperation("notification-scheduler", () => runAdmittedScheduler(now)); }
   catch (error) {
-    if (error.status === 423) return { skipped: true };
+    if (error.status === 423) {
+      console.warn("Push-Scheduler übersprungen: Wiederherstellung läuft.");
+      return { skipped: true };
+    }
     throw error;
   }
 }
@@ -223,11 +232,9 @@ async function runAdmittedScheduler(now) {
       sendOpenPollReminders(now),
       sendUpcomingEveningReminders(now),
     ]);
-    if (pollReminders || upcomingEvenings) {
-      console.log(
-        `Geplante Pushs gesendet: ${pollReminders} Umfragen, ${upcomingEvenings} Spieleabende`,
-      );
-    }
+    console.log(
+      `Push-Scheduler ${now.toISOString()}: ${pollReminders} Umfrage-Erinnerungen, ${upcomingEvenings} Abend-Erinnerungen gesendet.`,
+    );
     return { pollReminders, upcomingEvenings, skipped: false };
   } finally {
     schedulerRunning = false;
@@ -257,6 +264,9 @@ function startNotificationScheduler() {
   initialTimer.unref?.();
   interval.unref?.();
   console.log(`Push-Scheduler läuft alle ${intervalMinutes} Minuten.`);
+  const config = getPushConfiguration();
+  if (!config.configured) console.warn(`Push-Konfiguration fehlerhaft: ${config.configurationError}`);
+  console.log(`Push-Zeitzone: ${getNotificationTimeZone()}; Umfrage-Erinnerung: Wochentag ${getIntegerSetting("NOTIFICATION_REMINDER_WEEKDAY", 1, 0, 6)} ab ${getIntegerSetting("NOTIFICATION_REMINDER_HOUR", 18, 0, 23)} Uhr.`);
 
   return { initialTimer, interval };
 }
@@ -264,6 +274,7 @@ function startNotificationScheduler() {
 module.exports = {
   deliverScheduledNotification,
   getIsoWeekKey,
+  getUpcomingEveningDateKey,
   getUsersWithoutPollVote,
   getZonedDateKey,
   getZonedDateParts,

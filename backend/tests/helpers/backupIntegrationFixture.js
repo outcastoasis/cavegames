@@ -100,6 +100,7 @@ async function routeServer(t) {
   app.use("/api/years", require("../../routes/yearRoutes"));
   app.use("/api/evenings", require("../../routes/eveningRoutes"));
   app.use("/api/polls", require("../../routes/pollRoutes"));
+  app.use("/api/notifications", require("../../routes/notificationRoutes"));
   app.use("/api/test-mode", require("../../routes/testModeRoutes"));
   app.use("/api/photo-cleanup", require("../../routes/photoCleanupRoutes"));
   let slowStarts = 0;

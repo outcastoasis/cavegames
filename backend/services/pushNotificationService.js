@@ -1,4 +1,5 @@
 const webPush = require("web-push");
+const { createECDH } = require("node:crypto");
 const NotificationPreference = require("../models/NotificationPreference");
 const PushSubscription = require("../models/PushSubscription");
 const User = require("../models/User");
@@ -14,12 +15,30 @@ function getPushConfiguration() {
   const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
   const subject = process.env.VAPID_SUBJECT?.trim();
+  let configurationError = null;
+  if (!publicKey || !privateKey || !subject) {
+    configurationError = "missing-vapid-settings";
+  } else {
+    try {
+      const contact = new URL(subject);
+      if (!["mailto:", "https:"].includes(contact.protocol)) throw new Error();
+      if (!/^[A-Za-z0-9_-]+$/.test(publicKey) || !/^[A-Za-z0-9_-]+$/.test(privateKey)) throw new Error();
+      const privateBytes = Buffer.from(privateKey, "base64url");
+      if (privateBytes.length !== 32) throw new Error();
+      const curve = createECDH("prime256v1");
+      curve.setPrivateKey(privateBytes);
+      if (curve.getPublicKey().toString("base64url") !== publicKey) throw new Error();
+    } catch {
+      configurationError = "invalid-vapid-settings";
+    }
+  }
 
   return {
     publicKey,
     privateKey,
     subject,
-    configured: Boolean(publicKey && privateKey && subject),
+    configured: configurationError === null,
+    configurationError,
   };
 }
 
@@ -27,7 +46,7 @@ function configureWebPush() {
   const config = getPushConfiguration();
   if (!config.configured) return false;
 
-  const nextKey = `${config.subject}:${config.publicKey}`;
+  const nextKey = `${config.subject}:${config.publicKey}:${config.privateKey}`;
   if (configuredKey !== nextKey) {
     webPush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
     configuredKey = nextKey;
@@ -171,6 +190,50 @@ function isExpiredSubscriptionError(error) {
   return error?.statusCode === 404 || error?.statusCode === 410;
 }
 
+async function sendPushToSubscription(subscription, payload, options = {}) {
+  try {
+    await webPush.sendNotification(
+      {
+        endpoint: subscription.endpoint,
+        expirationTime: subscription.expirationTime,
+        keys: subscription.keys,
+      },
+      JSON.stringify(payload),
+      { TTL: 60 * 60 * 24, timeout: 10_000, ...options },
+    );
+    return { sent: true, userId: subscription.userId.toString() };
+  } catch (error) {
+    if (isExpiredSubscriptionError(error)) {
+      await PushSubscription.deleteOne({ _id: subscription._id });
+      return { removed: true };
+    }
+    throw error;
+  }
+}
+
+// Explicit device test: ignore category preferences and never target other devices.
+async function sendTestNotification({ userId, endpoint }) {
+  if (!configureWebPush()) {
+    return { sent: false, reason: getPushConfiguration().configurationError };
+  }
+  const subscription = await PushSubscription.findOne({ userId, endpoint });
+  if (!subscription) return { sent: false, reason: "no-subscription" };
+  try {
+    const result = await sendPushToSubscription(subscription, basePayload({
+      title: "Cavegames Testbenachrichtigung",
+      body: "Der Push-Versand an dieses Gerät funktioniert.",
+      tag: "cavegames-push-test",
+      url: "/einstellungen",
+    }), { TTL: 300, urgency: "high" });
+    return result.removed
+      ? { sent: false, reason: "expired-subscription" }
+      : { sent: true };
+  } catch (error) {
+    console.error("Push-Test fehlgeschlagen:", { statusCode: error.statusCode || null });
+    return { sent: false, reason: "push-service-error", statusCode: error.statusCode || null };
+  }
+}
+
 function normalizeIds(values = []) {
   return [...new Set(values.filter(Boolean).map((value) => value.toString()))];
 }
@@ -222,6 +285,7 @@ async function sendNotificationToUsers({
   isTestData = false,
 }) {
   if (isTestData || !configureWebPush()) {
+    if (!isTestData) console.warn(`Push (${category}) übersprungen: ${getPushConfiguration().configurationError}`);
     return { sent: 0, failed: 0, removed: 0, users: 0, skipped: true };
   }
 
@@ -232,34 +296,15 @@ async function sendNotificationToUsers({
   });
   const eligibleUserIds = users.map((user) => user._id);
   if (eligibleUserIds.length === 0) {
+    console.log(`Push (${category}): keine berechtigten Empfänger.`);
     return { sent: 0, failed: 0, removed: 0, users: 0, skipped: false };
   }
 
   const subscriptions = await PushSubscription.find({
     userId: { $in: eligibleUserIds },
   });
-  const serializedPayload = JSON.stringify(payload);
   const results = await Promise.allSettled(
-    subscriptions.map(async (subscription) => {
-      try {
-        await webPush.sendNotification(
-          {
-            endpoint: subscription.endpoint,
-            expirationTime: subscription.expirationTime,
-            keys: subscription.keys,
-          },
-          serializedPayload,
-          { TTL: 60 * 60 * 24 },
-        );
-        return { sent: true, userId: subscription.userId.toString() };
-      } catch (error) {
-        if (isExpiredSubscriptionError(error)) {
-          await PushSubscription.deleteOne({ _id: subscription._id });
-          return { removed: true };
-        }
-        throw error;
-      }
-    }),
+    subscriptions.map((subscription) => sendPushToSubscription(subscription, payload)),
   );
 
   const sentUserIds = new Set();
@@ -269,7 +314,7 @@ async function sendNotificationToUsers({
         counts.failed += 1;
         console.error(
           `Push-Benachrichtigung (${category}) fehlgeschlagen:`,
-          result.reason?.message,
+          { statusCode: result.reason?.statusCode || null },
         );
       } else if (result.value.removed) {
         counts.removed += 1;
@@ -282,6 +327,11 @@ async function sendNotificationToUsers({
     { sent: 0, failed: 0, removed: 0, users: 0, skipped: false },
   );
   summary.users = sentUserIds.size;
+  console.log(`Push (${category}):`, {
+    eligibleUsers: eligibleUserIds.length,
+    subscriptions: subscriptions.length,
+    ...summary,
+  });
   return summary;
 }
 
@@ -380,6 +430,7 @@ module.exports = {
   sendPollCreatedNotification,
   sendPollFinalizedNotification,
   sendResultsAvailableNotification,
+  sendTestNotification,
 };
 
 // Notifications scheduled after an HTTP response also participate in the
