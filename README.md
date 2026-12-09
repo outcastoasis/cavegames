@@ -119,6 +119,16 @@ node scripts/notifyPoll.js --poll-id UMFRAGE_ID
 node scripts/notifyPoll.js --poll-id UMFRAGE_ID --send
 ```
 
+Falls die Railway-Shell `node: command not found` meldet, den Befehl über die vorhandene Mise-Laufzeit starten:
+
+```sh
+mise exec -- node scripts/notifyPoll.js --list
+mise exec -- node scripts/notifyPoll.js --poll-id UMFRAGE_ID
+mise exec -- node scripts/notifyPoll.js --poll-id UMFRAGE_ID --send
+```
+
+Jeden Befehl auf einer Zeile ohne abschliessenden Backslash eingeben. Railway beschreibt `mise exec --` als [Workaround für fehlende Node-Werkzeuge in der Service-Konsole](https://station.railway.com/questions/service-console-no-longer-recognizes-npm-899afb6f).
+
 `--list` zeigt die IDs offener echter Umfragen, der zweite Befehl nur Nachricht und Empfängerzahlen. Ausschliesslich `--send` versendet. Der Nachversand schliesst den Ersteller ein und respektiert aktive Konten, vorhandene Geräte-Abonnements und die Kategorie „Neue Umfragen“. Er ist auf offene Umfragen in aktiven oder geplanten Spieljahren beschränkt. Erfolgreich benachrichtigte Nutzer werden in MongoDB vermerkt und bei erneutem oder parallelem Aufruf übersprungen; vollständig fehlgeschlagene Zustellungen bleiben wiederholbar. Ein Nutzer kann die Meldung auf mehreren registrierten Geräten erhalten. Der Bericht zählt vom Push-Dienst angenommene Zustellungen pro Nutzer, keine bestätigten Anzeigen auf den Geräten. Bei `inProgressUsers` zunächst laufende Aufrufe bzw. unvollständige Zustellungsbelege prüfen. Das Skript wird beim Serverstart nie automatisch ausgeführt.
 
 ### 3. Frontend konfigurieren

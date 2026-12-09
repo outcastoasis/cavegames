@@ -22,10 +22,7 @@
 .evening-photo-preview-button {
   position: relative;
   width: 100%;
-  max-height: min(55vh, 27.5rem);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--color-border);

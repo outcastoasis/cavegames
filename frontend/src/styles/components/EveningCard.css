@@ -1,8 +1,9 @@
 .evening-card {
+  --evening-card-padding: var(--space-4);
   --evening-card-status-color: var(--color-border-strong);
   position: relative;
   overflow: hidden;
-  padding: var(--space-4);
+  padding: var(--evening-card-padding);
   border: 1px solid var(--color-border);
   border-inline-start: 4px solid var(--evening-card-status-color);
   border-radius: var(--radius-lg);
@@ -39,15 +40,16 @@
 }
 
 .evening-card--with-photo {
-  padding-top: 0;
+  padding-block-start: 0;
 }
 
 .evening-card__photo {
   display: block;
-  width: calc(100% + 2rem);
-  height: clamp(10.625rem, 52vw, 18.75rem);
-  margin: 0 -1rem var(--space-4);
-  object-fit: cover;
+  width: calc(100% + 2 * var(--evening-card-padding));
+  max-width: none;
+  height: auto;
+  margin: 0 calc(-1 * var(--evening-card-padding)) var(--evening-card-padding);
+  object-fit: contain;
 }
 
 .evening-card__header {
@@ -284,23 +286,13 @@
 
 @media (min-width: 700px) {
   .evening-card {
-    padding: var(--space-5);
-  }
-
-  .evening-card__photo {
-    width: calc(100% + 2.5rem);
-    margin: 0 -1.25rem var(--space-5);
+    --evening-card-padding: var(--space-5);
   }
 }
 
 @media (max-width: 380px) {
   .evening-card {
-    padding: 0.875rem;
-  }
-
-  .evening-card__photo {
-    width: calc(100% + 1.75rem);
-    margin-inline: -0.875rem;
+    --evening-card-padding: 0.875rem;
   }
 
   .evening-card__location {
