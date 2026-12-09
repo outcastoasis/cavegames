@@ -49,6 +49,8 @@
 .polls-card__location { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 
 .polls-save-status { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-3); color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.polls-answer-hint { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.polls-feedback .ui-button { margin: 0 var(--space-2) var(--space-2) 0; }
 
 .polls-feedback { margin-top: var(--space-3); }
 .polls-feedback p { margin: 0 0 var(--space-3); }
@@ -312,10 +314,6 @@
 .poll-option__finalize {
   width: calc(100% - 1.5rem);
   margin: 0 var(--space-3) var(--space-3);
-}
-
-.polls-vote-button {
-  margin-top: var(--space-4);
 }
 
 .polls-history {

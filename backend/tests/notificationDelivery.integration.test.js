@@ -137,6 +137,24 @@ test("push delivery and diagnostics with isolated MongoDB and no external push t
     assert.equal(await NotificationDelivery.countDocuments({ sentAt: { $exists: true } }), 1);
   });
 
+  await t.test("weekly poll reminders exclude declines and legacy voters, then include withdrawn answers", async () => {
+    await reset();
+    await subscribe(admin, "admin");
+    await subscribe(player, "player");
+    const poll = await Poll.create({ eveningId: new (require("mongoose").Types.ObjectId)(), createdBy: admin._id,
+      options: [{ date: "2026-12-10T18:00:00Z", votes: [admin._id] }],
+      responses: [{ userId: player._id, status: "unavailable" }] });
+    const now = new Date("2026-12-14T18:00:00Z");
+    assert.equal(await scheduler.sendOpenPollReminders(now), 0);
+    assert.equal(calls.length, 0);
+    poll.responses = [];
+    await poll.save();
+    assert.equal(await scheduler.sendOpenPollReminders(now), 1);
+    assert.equal(calls[0].subscription.endpoint, endpoint("player"));
+    assert.equal(await scheduler.sendOpenPollReminders(now), 0);
+    assert.equal(calls.length, 1);
+  });
+
   await t.test("failed scheduled delivery can retry and is only recorded after acceptance", async () => {
     await reset();
     await subscribe(player, "player");

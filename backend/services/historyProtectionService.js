@@ -29,7 +29,7 @@ function valuesAtPath(value, path) {
 
 const userReferences = [
   [Evening, "Abende", ["organizerId", "spielleiterId", "participantIds", "games.scores.userId", "winnerIds", "placements.userId", "playerPoints.userId"]],
-  [Poll, "Umfragen", ["createdBy", "options.votes"]],
+  [Poll, "Umfragen", ["createdBy", "options.votes", "responses.userId"]],
   [UserStat, "Statistiken", ["userId"]],
   [Game, "Erstellte Spiele", ["createdBy"]],
 ];

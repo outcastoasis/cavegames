@@ -1,4 +1,5 @@
 const settledAll = require("../utils/settledAll");
+const { getRespondedUserIds } = require("../utils/pollResponses");
 const Evening = require("../models/Evening");
 const NotificationDelivery = require("../models/NotificationDelivery");
 const Poll = require("../models/Poll");
@@ -85,12 +86,8 @@ function isPollReminderDue(value, timeZone = getNotificationTimeZone()) {
 }
 
 function getUsersWithoutPollVote(poll, users) {
-  const votedUserIds = new Set(
-    (poll?.options || []).flatMap((option) =>
-      (option.votes || []).map((userId) => userId.toString()),
-    ),
-  );
-  return users.filter((user) => !votedUserIds.has(user._id.toString()));
+  const respondedUserIds = getRespondedUserIds(poll);
+  return users.filter((user) => !respondedUserIds.has(user._id.toString()));
 }
 
 async function deliverScheduledNotification({
@@ -146,7 +143,7 @@ async function sendOpenPollReminders(now = new Date()) {
     Poll.find({
       finalizedOption: null,
       isTestData: { $ne: true },
-    }).select("_id options.votes"),
+    }).select("_id options.votes responses"),
     getEligibleUsersForCategory({ category: "pollReminder" }),
   ]);
   const periodKey = getIsoWeekKey(now, timeZone);

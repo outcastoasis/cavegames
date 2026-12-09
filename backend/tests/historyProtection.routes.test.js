@@ -12,6 +12,7 @@ const references = [
   ["Evening", "playerPoints.userId", (id) => ({ playerPoints: [{ userId: id, points: 10 }] })],
   ["Poll", "createdBy", (id) => ({ createdBy: id })],
   ["Poll", "options.votes", (id) => ({ options: [{ date: "2026-01-01", votes: [id] }] })],
+  ["Poll", "responses.userId", (id) => ({ responses: [{ userId: id, status: "unavailable" }] })],
   ["UserStat", "userId", (id) => ({ userId: id })],
   ["Game", "createdBy", (id) => ({ name: "Previously created game", createdBy: id })],
 ];

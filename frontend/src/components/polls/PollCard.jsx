@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight, CalendarDays, Check, CheckCircle2, Clock3,
@@ -11,27 +11,26 @@ import Button from "../ui/Button";
 import Card from "../ui/Card";
 import StatusBadge from "../ui/StatusBadge";
 import { formatSwissDate, formatSwissTime } from "../../utils/swissDateTime";
+import { equalResponse, pollResponse } from "../../utils/pollResponses";
+import PollResponses from "./PollResponses";
 
 const toId = (value) => String(value?._id ?? value ?? "");
-const equal = (a, b) => [...a].sort().join("|") === [...b].sort().join("|");
-const savedSelection = (poll, userId) => (poll.options || [])
-  .filter((option) => option.votes?.some((voter) => toId(voter) === toId(userId)))
-  .map((option) => new Date(option.date).toISOString());
 const dateLabel = (value) => formatSwissDate(value, {
   weekday: "short", day: "2-digit", month: "short", year: "numeric",
 });
 const timeLabel = (value) => formatSwissTime(value, { hour: "2-digit", minute: "2-digit" });
 
-export default function PollCard({ poll, user, readOnly = false, busy = false, onRefresh, onFinalize }) {
+export default function PollCard({ poll, user, readOnly = false, busy = false, onRefresh, onFinalize, onSaveError }) {
   const [form, setForm] = useState(() => {
-    const dates = savedSelection(poll, user?._id);
-    return { selected: dates, saved: dates, hasSaved: dates.length > 0, saving: false, error: "", conflict: false };
+    const response = pollResponse(poll, user?._id);
+    return { draft: response, saved: response, saving: false, error: "", conflict: false, uncertain: false };
   });
   const savingRef = useRef(false);
-  const changed = !equal(form.selected, form.saved);
+  const mounted = useRef(true);
+  const changed = !equalResponse(form.draft, form.saved) || form.uncertain || Boolean(form.error);
   const key = `${readOnly ? "poll-history" : "poll"}:${poll._id}`;
   usePendingChanges(key, !readOnly && changed, form.saving);
-  const disabled = busy || form.saving;
+  const disabled = busy;
   const evening = poll.eveningId;
   const leader = evening.spielleiterId;
   const canFinalize = !readOnly && toId(leader) === toId(user?._id);
@@ -39,40 +38,69 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
     +new Date(option.date) === +new Date(poll.finalizedOption));
 
   useEffect(() => {
-    const dates = savedSelection(poll, user?._id);
-    // Refresh server votes without replacing drafts in this or another card.
-    setForm((previous) => ({
-      ...previous,
-      selected: !previous.saving && equal(previous.selected, previous.saved)
-        ? dates : previous.selected,
-      saved: dates,
-      hasSaved: previous.hasSaved || dates.length > 0,
-    }));
+    const response = pollResponse(poll, user?._id);
+    // Reads started by other cards may predate this card's commit. Only adopt
+    // server state while idle; drafts, failed writes and in-flight writes win.
+    setForm((previous) => previous.saving || previous.error || previous.uncertain ||
+      !equalResponse(previous.draft, previous.saved) ? previous :
+      { ...previous, draft: response, saved: response });
   }, [poll, user?._id]);
 
-  const save = async () => {
-    if (savingRef.current || disabled || !changed) return;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const save = useCallback(async () => {
+    if (savingRef.current || busy || readOnly || !changed) return;
     savingRef.current = true;
-    const submitted = [...form.selected];
+    const submitted = form.draft;
     setForm((previous) => ({ ...previous, saving: true, error: "", conflict: false }));
     try {
-      await API.patch(`/polls/${poll._id}/vote`, { optionDates: submitted });
-      setForm((previous) => ({ ...previous, saved: submitted, hasSaved: true }));
+      await API.patch(`/polls/${poll._id}/vote`, { optionDates: submitted.optionDates, responseStatus: submitted.status });
+      if (!mounted.current) return;
+      setForm((previous) => ({ ...previous, saved: submitted, uncertain: false }));
       await onRefresh();
     } catch (error) {
+      if (!mounted.current) return;
       setForm((previous) => ({
         ...previous,
-        error: error.response?.data?.error || "Auswahl konnte nicht gespeichert werden.",
+        error: error.response?.data?.error || "Antwort konnte nicht gespeichert werden.",
         conflict: [404, 409].includes(error.response?.status),
+        // A lost response may still have committed. Even reverting the draft
+        // to its old value must then write again rather than claim success.
+        uncertain: true,
       }));
       // A conflict alone does not prove finalization (it may be a concurrent
       // vote). Refresh before removing a draft; failed reads keep it intact.
       if ([404, 409].includes(error.response?.status)) await onRefresh();
     } finally {
       savingRef.current = false;
-      setForm((previous) => ({ ...previous, saving: false }));
+      if (mounted.current) setForm((previous) => ({ ...previous, saving: false }));
     }
-  };
+  }, [busy, readOnly, changed, form.draft, poll._id, onRefresh]);
+
+  useEffect(() => {
+    const retrying = form.saving && form.uncertain && !form.error;
+    onSaveError?.(poll._id, form.error || retrying
+      ? { message: form.error, retry: save, disabled: busy || form.saving, retrying } : null);
+  }, [onSaveError, poll._id, form.error, form.uncertain, busy, form.saving, save]);
+
+  useEffect(() => () => onSaveError?.(poll._id, null), [onSaveError, poll._id]);
+
+  useEffect(() => {
+    if (readOnly || busy || form.saving || form.error || !changed) return;
+    // Debounce quick choices, serialize requests, and send the latest draft
+    // after a running request finishes. Failures require an explicit retry.
+    const timer = setTimeout(save, 350);
+    return () => clearTimeout(timer);
+  }, [readOnly, busy, form.saving, form.error, changed, save]);
+
+  const chooseDates = (date) => setForm((previous) => {
+    const optionDates = previous.draft.optionDates.includes(date)
+      ? previous.draft.optionDates.filter((entry) => entry !== date) : [...previous.draft.optionDates, date];
+    return { ...previous, draft: { optionDates, status: optionDates.length ? "available" : "pending" }, error: "", conflict: false };
+  });
 
   return (
     <Card as="article" id={`poll-${poll._id}`} tabIndex={-1}
@@ -105,7 +133,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
       <div className={`polls-options${readOnly ? " polls-options--readonly" : ""}`}>
         {[...(poll.options || [])].sort((a, b) => new Date(a.date) - new Date(b.date)).map((option) => {
           const date = new Date(option.date).toISOString();
-          const selected = form.selected.includes(date);
+          const selected = form.draft.optionDates.includes(date);
           const chosen = readOnly && date === new Date(poll.finalizedOption).toISOString();
           const voters = [...new Map((option.votes || []).filter((voter) => voter?.displayName)
             .map((voter) => [toId(voter), voter])).values()];
@@ -130,35 +158,43 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
               <label className="poll-option__choice">
                 <input className="poll-option__input" type="checkbox" checked={selected} disabled={disabled}
                   aria-label={`${dateLabel(date)}, ${timeLabel(date)}`}
-                  onChange={() => setForm((previous) => ({
-                    ...previous, error: "", conflict: false,
-                    selected: previous.selected.includes(date)
-                      ? previous.selected.filter((entry) => entry !== date) : [...previous.selected, date],
-                  }))} />
+                  onChange={() => chooseDates(date)} />
                 <span className="poll-option__selection" aria-hidden="true">{selected && <Check size={16} />}</span>
                 <span className="poll-option__body">{body}</span>
               </label>}
-            {canFinalize && <Button className="poll-option__finalize" disabled={disabled}
+            {canFinalize && <Button className="poll-option__finalize" disabled={disabled || form.saving}
               leadingIcon={<LockKeyhole size={17} />} variant="secondary" size="sm"
               onClick={() => onFinalize({ poll, date: option.date, dirty: changed })}>Fixieren</Button>}
             {chosen && <span className="poll-option__chosen-label"><CheckCircle2 size={17} aria-hidden="true" />Gewählt</span>}
           </div>;
         })}
+        {!readOnly && <div className={`poll-option${form.draft.status === "unavailable" ? " poll-option--selected" : ""}`}>
+          <label className="poll-option__choice">
+            <input className="poll-option__input" type="checkbox" checked={form.draft.status === "unavailable"}
+              disabled={disabled} aria-label="Kein Termin möglich"
+              onChange={() => setForm((previous) => ({ ...previous, error: "", conflict: false,
+                draft: { optionDates: [], status: previous.draft.status === "unavailable" ? "pending" : "unavailable" },
+              }))} />
+            <span className="poll-option__selection" aria-hidden="true">{form.draft.status === "unavailable" && <Check size={16} />}</span>
+            <span className="poll-option__body"><span className="poll-option__date">Kein Termin möglich</span></span>
+          </label>
+        </div>}
       </div>
       {!readOnly && <>
-        {form.error && <div className="polls-feedback polls-feedback--error" role="alert">
+        {form.error && <div className="polls-feedback polls-feedback--error"
+          role={onSaveError ? "group" : "alert"} aria-label={onSaveError ? "Speicherfehler" : undefined}>
           <p>{form.error}</p>
-          {form.conflict && <Button variant="secondary" leadingIcon={<RefreshCw size={18} />} onClick={onRefresh}>Neu laden</Button>}
+          <Button variant="secondary" disabled={form.saving || busy} leadingIcon={<RefreshCw size={18} />} onClick={save}>Erneut versuchen</Button>
+          {form.conflict && <Button variant="secondary" disabled={form.saving || busy} onClick={onRefresh}>Neu laden</Button>}
         </div>}
-        {!form.saving && (changed || form.hasSaved) && <div className="polls-save-status" role="status" aria-live="polite">
-          {!changed && <CheckCircle2 size={16} aria-hidden="true" />}
-          {changed ? "Nicht gespeichert" : "Gespeichert"}
-        </div>}
-        <Button className="polls-vote-button" fullWidth disabled={disabled || !changed} aria-busy={form.saving}
-          leadingIcon={<Vote size={18} />} onClick={save}>
-          {form.saving ? "Wird gespeichert…" : "Auswahl speichern"}
-        </Button>
+        <div className="polls-save-status" role="status" aria-live="polite">
+          {!changed && !form.saving && form.saved.status !== "pending" && <CheckCircle2 size={16} aria-hidden="true" />}
+          {form.error ? "Nicht gespeichert – erneut versuchen" : form.saving || changed ? "Wird gespeichert…" :
+            form.saved.status === "pending" ? "Noch keine Antwort" : "Gespeichert"}
+        </div>
+        {form.draft.status === "pending" && <p className="polls-answer-hint">Wenn kein Termin passt, wähle «Kein Termin möglich».</p>}
       </>}
+      <PollResponses poll={poll} />
     </Card>
   );
 }

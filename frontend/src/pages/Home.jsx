@@ -8,6 +8,7 @@ import { useAuth } from "../context/authState";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import API from "../services/api";
 import { pollLink } from "../utils/pollLink";
+import { pollResponse } from "../utils/pollResponses";
 import {
   Lightbulb,
   Megaphone,
@@ -155,26 +156,7 @@ export default function Home() {
         const pollRes = await API.get(`/polls/${pollId}`, { signal: request.signal });
         const poll = pollRes.data;
 
-        let hasVoted = false;
-
-        if (Array.isArray(poll.options)) {
-          for (const option of poll.options) {
-            const optionVotes = Array.isArray(option.votes)
-              ? option.votes
-              : [];
-
-            if (
-              optionVotes.some(
-                (v) => String(v?._id ?? v) === String(user._id),
-              )
-            ) {
-              hasVoted = true;
-              break;
-            }
-          }
-        }
-
-        if (!hasVoted) {
+        if (pollResponse(poll, user._id).status === "pending") {
           notes.push({
             type: "poll",
             title: "Offene Umfrage",

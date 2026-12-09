@@ -3,7 +3,7 @@ const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
 const { scopedFilter } = require("../utils/testMode");
 const { allowsPlanning, getYearStatus } = require("../utils/yearLifecycle");
-const { historicalUser } = require("../utils/historicalPopulation");
+const { historicalUser, historicalPollObject } = require("../utils/historicalPopulation");
 
 // Read evening/year metadata first. Archived poll documents (including their
 // options and voters) never enter the player query, even through a direct link.
@@ -34,19 +34,20 @@ async function loadPlayerPolls(req) {
   if (!selectedEvenings.length) return { ...empty, historyYears, targetHistoryYear };
 
   const eveningsById = new Map(selectedEvenings.map((evening) => [String(evening._id), evening]));
-  const loaded = await Poll.find(scopedFilter(req, {
+  const loadedDocuments = await Poll.find(scopedFilter(req, {
     _id: { $in: selectedEvenings.map((evening) => evening.pollId) },
     eveningId: { $in: selectedEvenings.map((evening) => evening._id) },
     finalizedOption: history ? { $ne: null } : null,
   }))
-    .select("eveningId options finalizedOption")
+    .select("eveningId options responses finalizedOption")
     .populate({
       path: "eveningId",
       select: "date status spielleiterId spieljahr location pollId",
       populate: historicalUser("spielleiterId"),
     })
     .populate(historicalUser("options.votes"))
-    .lean();
+    .populate(historicalUser("responses.userId"));
+  const loaded = loadedDocuments.map(historicalPollObject);
 
   const polls = loaded.filter((poll) => {
     const evening = eveningsById.get(String(poll.eveningId?._id));

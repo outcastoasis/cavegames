@@ -12,6 +12,7 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import PageLoader from "../components/ui/PageLoader";
+import Toast from "../components/ui/Toast";
 import { formatSwissDate, formatSwissTime } from "../utils/swissDateTime";
 import "../styles/pages/Polls.css";
 
@@ -32,6 +33,21 @@ export default function Polls() {
   const [loadError, setLoadError] = useState("");
   const [pendingFinalize, setPendingFinalize] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
+  const [saveErrors, setSaveErrors] = useState({});
+  const reportSaveError = useCallback((id, error) => {
+    setSaveErrors((previous) => {
+      if (!error) {
+        if (!previous[id]) return previous;
+        const { [id]: _removed, ...remaining } = previous;
+        return remaining;
+      }
+      return { ...previous, [id]: {
+        ...error,
+        message: error.message || previous[id]?.message || "Antwort konnte nicht gespeichert werden.",
+        dismissed: error.retrying || previous[id]?.retrying ? false : previous[id]?.dismissed || false,
+      } };
+    });
+  }, []);
   const notice = data.notice || "";
   const setNotice = (message) => setData((previous) => ({ ...previous, notice: message }));
   const [historyVersions, setHistoryVersions] = useState({});
@@ -77,6 +93,11 @@ export default function Polls() {
   }, [fetchPolls, setTitle]);
 
   const targetedOpenPoll = data.polls.some((poll) => String(poll._id) === targetId);
+  // One popup for the page, including when several independent cards fail.
+  // Closed polls disappear immediately; dismissing never discards the draft.
+  const failedPolls = data.polls.filter((poll) => saveErrors[poll._id] && !saveErrors[poll._id].dismissed);
+  const failedPoll = failedPolls[0];
+  const saveError = failedPoll && saveErrors[failedPoll._id];
   useEffect(() => {
     if (!loading && targetedOpenPoll) focusPoll(targetId);
   }, [loading, targetId, targetedOpenPoll]);
@@ -110,6 +131,11 @@ export default function Polls() {
   };
 
   return <div className="page-shell page-shell--compact polls-page">
+    {saveError && !pendingFinalize && <Toast tone="error"
+      message={`Spieljahr ${failedPoll.eveningId.spieljahr}: ${saveError.message}${failedPolls.length > 1 ? ` Weitere betroffene Umfragen: ${failedPolls.length - 1}.` : ""}`}
+      onAction={saveError.retry} actionLabel={saveError.retrying ? "Wird gespeichert…" : "Erneut versuchen"} actionDisabled={saveError.disabled}
+      onClose={() => setSaveErrors((previous) => previous[failedPoll._id]
+        ? { ...previous, [failedPoll._id]: { ...previous[failedPoll._id], dismissed: true } } : previous)} />}
     {loading ? <PageLoader compact title="Umfragen werden geladen" /> : <>
       <Feedback message={loadError} onRetry={() => fetchPolls()} />
       {notice && <Card className="polls-notice" variant="muted" role="status">
@@ -122,7 +148,8 @@ export default function Polls() {
         <div className="polls-section-heading"><h2 id="open-polls-title">Offene Umfragen</h2><span>{data.polls.length}</span></div>
         <div className="polls-list">
           {data.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user}
-            busy={pendingFinalize?.poll._id === poll._id} onRefresh={fetchPolls} onFinalize={setPendingFinalize} />)}
+            busy={pendingFinalize?.poll._id === poll._id} onRefresh={fetchPolls} onFinalize={setPendingFinalize}
+            onSaveError={reportSaveError} />)}
           {!data.polls.length && !loadError && <Card className="polls-empty-state" variant="muted">
             <span className="polls-empty-state__icon" aria-hidden="true"><Vote size={23} /></span>
             <h3>Keine offenen Umfragen</h3>

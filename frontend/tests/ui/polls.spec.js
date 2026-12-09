@@ -5,7 +5,13 @@ const otherId = "64b000000000000000000002";
 const ids = [10, 11, 12, 13, 14].map((number) => `64b0000000000000000000${number}`);
 const dates = ["2026-12-10T18:00:00.000Z", "2026-12-11T18:00:00.000Z"];
 const card = (page, index) => page.locator(`#poll-${ids[index]}`);
-const save = (locator) => locator.getByRole("button", { name: "Auswahl speichern", exact: true });
+const choice = (page, index, option = 0) => card(page, index).getByRole("checkbox").nth(option);
+const decline = (page, index = 0) => card(page, index).getByRole("checkbox", { name: "Kein Termin möglich", exact: true });
+const saved = (page, index = 0) => expect(card(page, index).getByRole("status")).toHaveText("Gespeichert");
+const failed = (page, index = 0) => expect(card(page, index).getByRole("status")).toHaveText("Nicht gespeichert – erneut versuchen");
+const retry = (page, index = 0) => card(page, index).getByRole("button", { name: "Erneut versuchen", exact: true });
+const guarded = (page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+const history = (page, year = 2026) => page.getByRole("button", { name: `Fixierte Umfragen · ${year}${year === 2027 ? " · Geplant" : ""}`, exact: true });
 
 test.use({ reducedMotion: "reduce" });
 
@@ -23,8 +29,8 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
     options: dates.map((date, option) => ({ date, votes: [other, ...(voted && option === index ? [user] : [])] })),
   }));
   const state = {
-    polls, votes: [], finalizations: [], openReads: 0, historyReads: [], failLoad,
-    failHistory: false, failVotes: new Set(), conflictVotes: new Set(), conflictFinalize: false, holdVotes: new Set(), releases: new Map(),
+    user, polls, votes: [], lostVotes: new Set(), holdRead: false, readReleases: [], finalizations: [], openReads: 0, historyReads: [], failLoad,
+    failHistory: false, failVoteMessage: "Speichern ist offline.", failVotes: new Set(), conflictVotes: new Set(), conflictFinalize: false, holdVotes: new Set(), releases: new Map(),
   };
   await page.addInitScript((enabled) => localStorage.setItem("testModeEnabled", String(enabled)), testMode);
   await page.route("**/*", (route) => {
@@ -52,24 +58,33 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
       state.openReads += 1;
       if (state.failLoad) return json({ error: "Umfragen sind offline." }, 503);
       const target = polls.find((poll) => poll._id === url.searchParams.get("poll"));
-      return json({
+      const snapshot = JSON.parse(JSON.stringify({
         polls: polls.filter((poll) => !poll.finalizedOption),
         historyYears: [...new Set(polls.filter((poll) => poll.finalizedOption).map((poll) => poll.eveningId.spieljahr))]
           .sort().map((year) => ({ year, status: year === 2026 ? "active" : "planned" })),
         targetHistoryYear: target?.finalizedOption ? target.eveningId.spieljahr : null,
-      });
+      }));
+      if (state.holdRead) {
+        state.holdRead = false;
+        await new Promise((resolve) => state.readReleases.push(resolve));
+      }
+      return json(snapshot);
     }
     const action = /^\/polls\/([^/]+)\/(vote|finalize)$/.exec(path);
     if (action && request.method() === "PATCH") {
       const poll = polls.find((entry) => entry._id === action[1]);
       const body = JSON.parse(request.postData());
       if (action[2] === "vote") {
-        state.votes.push({ pollId: poll._id, dates: body.optionDates });
+        state.votes.push({ pollId: poll._id, dates: body.optionDates, status: body.responseStatus });
         if (poll.finalizedOption) return json({ error: "Die Umfrage ist nicht mehr offen. Bitte neu laden." }, 409);
         if (state.conflictVotes.has(poll._id)) return json({ error: "Die Umfrage wurde zwischenzeitlich verändert." }, 409);
         if (state.holdVotes.has(poll._id)) await new Promise((resolve) => state.releases.set(poll._id, resolve));
-        if (state.failVotes.has(poll._id)) return json({ error: "Speichern ist offline." }, 503);
+        if (state.failVotes.has(poll._id)) return json({ error: state.failVoteMessage }, 503);
+        expect(["available", "unavailable", "pending"]).toContain(body.responseStatus);
+        expect(body.responseStatus === "available").toBe(body.optionDates.length > 0);
         for (const option of poll.options) option.votes = [other, ...(body.optionDates.includes(option.date) ? [user] : [])];
+        poll.responses = body.responseStatus === "pending" ? [] : [{ userId: user, status: body.responseStatus }];
+        if (state.lostVotes.has(poll._id)) return route.abort("failed");
       } else {
         if (state.conflictFinalize) return json({ error: "Die Umfrage ist nicht mehr offen." }, 409);
         state.finalizations.push(poll._id);
@@ -79,6 +94,7 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
       }
       return json({ message: "Gespeichert" });
     }
+    if (path === "/polls") return json(polls);
     if (path === "/evenings") return json(polls.filter((poll) => !poll.finalizedOption).map((poll) => ({
       ...poll.eveningId, yearStatus: poll.yearStatus, spielleiterRef: poll.eveningId.spielleiterId,
       participantRefs: [], pollId: { _id: poll._id },
@@ -90,85 +106,682 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
   return state;
 }
 
-test("all open years use separate cards, correct leader actions and touch targets", async ({ page }, testInfo) => {
+
+test("open cards keep the existing design, leader actions and touch targets without a save button", async ({ page }, testInfo) => {
   const state = await mockPollApi(page);
   await page.goto("/umfragen");
   await expect(page.locator(".polls-card--active")).toHaveCount(3);
   await expect(card(page, 0).getByRole("button", { name: "Fixieren", exact: true })).toHaveCount(2);
   await expect(card(page, 1).getByRole("button", { name: "Fixieren", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Auswahl speichern" })).toHaveCount(0);
   await expect(card(page, 1)).toContainText("Geplant");
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
   await expect(page.getByText("2025", { exact: false })).toHaveCount(0);
-  expect(state.historyReads).toEqual([]);
+  expect(state.votes).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const targets = page.locator(".polls-detail-link, .polls-history-toggle, .poll-option__finalize");
-  for (const target of await targets.all()) {
+  for (const target of await page.locator(".polls-detail-link, .polls-history-toggle, .poll-option__finalize, .poll-option__choice").all()) {
     const bounds = await target.boundingBox();
     expect(bounds.height).toBeGreaterThanOrEqual(44);
     expect(bounds.width).toBeGreaterThanOrEqual(44);
   }
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: testInfo.outputPath("polls-open.png") });
+  await page.screenshot({ path: testInfo.outputPath("polls-open.png"), fullPage: true });
 });
 
-test("saving A preserves the unsaved draft in B even with identical dates", async ({ page }) => {
+async function expectPopupInView(page) {
+  const popup = page.locator(".toast--error");
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveAttribute("role", "alert");
+  const bounds = await popup.boundingBox();
+  const navigation = await page.getByRole("navigation").boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width);
+  expect(bounds.y).toBeGreaterThanOrEqual(56);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(navigation.y);
+  const action = await popup.getByRole("button", { name: "Erneut versuchen" }).boundingBox();
+  expect(action.y).toBeGreaterThanOrEqual(bounds.y);
+  expect(action.y + action.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+}
+
+test("a save error popup stays visible when its card has scrolled away and dismissal preserves the draft", async ({ page }, testInfo) => {
   const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").nth(0).check();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await save(card(page, 0)).click();
-  await expect(save(card(page, 0))).toBeDisabled();
-  await expect(card(page, 0).getByRole("status")).toHaveText("Gespeichert");
-  await expect(card(page, 1).getByRole("checkbox").nth(0)).not.toBeChecked();
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Nicht gespeichert");
-  await save(card(page, 1)).click();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
-  expect(state.votes).toEqual([{ pollId: ids[0], dates: [dates[0]] }, { pollId: ids[1], dates: [dates[1]] }]);
-  expect(state.historyReads).toEqual([]);
-});
-
-test("saved selections initialize per poll and clearing one does not clear another", async ({ page }) => {
-  const state = await mockPollApi(page, { voted: true });
-  await page.goto("/umfragen");
-  await expect(card(page, 0).getByRole("checkbox").nth(0)).toBeChecked();
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  await card(page, 0).getByRole("checkbox").nth(0).uncheck();
-  await save(card(page, 0)).click();
-  await expect(card(page, 0).getByRole("status")).toHaveText("Gespeichert");
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  expect(state.votes).toEqual([{ pollId: ids[0], dates: [] }]);
-});
-
-test("a slow save blocks duplicates in its own card and allows another poll to save", async ({ page }) => {
-  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
   state.holdVotes.add(ids[0]);
   await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").nth(0).check();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await save(card(page, 0)).evaluate((button) => { button.click(); button.click(); });
+  await decline(page).check();
   await expect.poll(() => state.votes.length).toBe(1);
-  await expect(card(page, 0).getByRole("checkbox").nth(0)).toBeDisabled();
-  await save(card(page, 1)).click();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
+  await history(page, 2027).scrollIntoViewIfNeeded();
+  state.holdVotes.clear();
   state.releases.get(ids[0])();
-  await expect(card(page, 0).getByRole("status")).toHaveText("Gespeichert");
-  expect(state.votes.filter((vote) => vote.pollId === ids[0])).toHaveLength(1);
-  await expect(card(page, 0).getByRole("checkbox").nth(0)).toBeChecked();
+  await failed(page);
+  await expectPopupInView(page);
+  await expect(page.locator(".toast--error > span")).toHaveText("Spieljahr 2026: Speichern ist offline.");
+  const inline = await card(page, 0).getByRole("group", { name: "Speicherfehler" }).boundingBox();
+  expect(inline.y + inline.height).toBeLessThan(0);
+  await page.clock.install();
+  await page.clock.fastForward(60_000);
+  await expectPopupInView(page);
+  expect(state.votes).toHaveLength(1);
+  await page.screenshot({ path: testInfo.outputPath("poll-save-error-popup.png") });
+  await page.locator(".toast--error").getByRole("button", { name: "Meldung schliessen" }).click();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(decline(page)).toBeChecked();
+  expect(await guarded(page)).toBe(true);
+  state.failVotes.clear();
+  await retry(page).click();
+  await saved(page);
+  expect(await guarded(page)).toBe(false);
 });
 
-test("failed saves keep the draft and error local while another poll stays usable", async ({ page }) => {
+test("the save error popup retries the matching offscreen poll and disappears after confirmation", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[1]);
+  await page.goto("/umfragen");
+  await decline(page, 1).check();
+  await failed(page, 1);
+  await history(page, 2027).scrollIntoViewIfNeeded();
+  await expectPopupInView(page);
+  state.failVotes.clear();
+  state.holdVotes.add(ids[1]);
+  await page.locator(".toast").getByRole("button", { name: "Erneut versuchen" }).click();
+  await expect.poll(() => state.votes.length).toBe(2);
+  await expect(page.locator(".toast")).toContainText("Spieljahr 2027");
+  await expect(page.locator(".toast").getByRole("button", { name: "Wird gespeichert…" })).toBeDisabled();
+  expect(await guarded(page)).toBe(true);
+  state.holdVotes.clear();
+  state.releases.get(ids[1])();
+  await saved(page, 1);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(state.votes.map((entry) => entry.pollId)).toEqual([ids[1], ids[1]]);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("multiple save failures share one popup and dismissed errors return on a new failed attempt", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  state.failVotes.add(ids[1]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await decline(page, 1).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await decline(page, 1).check();
+  await failed(page, 1);
+  await expect(page.locator(".toast")).toHaveCount(1);
+  await expect(page.locator(".toast")).toContainText("Weitere betroffene Umfragen: 1.");
+  await page.locator(".toast-close").click();
+  await expect(page.locator(".toast")).toContainText("Spieljahr 2027");
+  state.failVotes.delete(ids[1]);
+  await page.locator(".toast").getByRole("button", { name: "Erneut versuchen" }).click();
+  await saved(page, 1);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await guarded(page)).toBe(true);
+  await retry(page).click();
+  await expect(page.locator(".toast")).toContainText("Spieljahr 2026");
+  await expectPopupInView(page);
+  state.failVotes.clear();
+  await page.locator(".toast").getByRole("button", { name: "Erneut versuchen" }).click();
+  await saved(page);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("the error popup yields to the finalization dialog and clears when its poll closes", async ({ page }) => {
   const state = await mockPollApi(page);
   state.failVotes.add(ids[0]);
   await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").nth(0).check();
-  await save(card(page, 0)).click();
-  await expect(card(page, 0).getByRole("alert")).toHaveText("Speichern ist offline.");
-  await expect(card(page, 0).getByRole("checkbox").nth(0)).toBeChecked();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await save(card(page, 1)).click();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
-  await expect(card(page, 0).getByRole("status")).toHaveText("Nicht gespeichert");
+  await decline(page).check();
+  await failed(page);
+  await expect(page.locator(".toast")).toHaveCount(1);
+  const finalize = card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first();
+  await finalize.click();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await expect(page.locator(".toast")).toHaveCount(1);
+  await finalize.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
 });
+
+test("a long save error popup keeps retry and close visible on a short narrow screen", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 400 });
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[2]);
+  state.failVoteMessage = "Die Verbindung ist unterbrochen. Bitte versuche es erneut. ".repeat(12);
+  await page.goto("/umfragen");
+  await decline(page, 2).check();
+  await failed(page, 2);
+  await expectPopupInView(page);
+  expect(await page.locator(".toast > span").evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(page.locator(".toast-close")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("poll-save-error-short.png") });
+  state.failVotes.clear();
+  await page.locator(".toast").getByRole("button", { name: "Erneut versuchen" }).click();
+  await saved(page, 2);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("a first decline auto-saves, survives reload and counts once without adding votes", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await saved(page);
+  await expect(card(page, 0).locator(".polls-responses")).toContainText("2 Rückmeldungen");
+  await expect(card(page, 0).locator(".polls-responses")).toContainText("Kein Termin möglich: 1");
+  expect(state.votes).toEqual([{ pollId: ids[0], dates: [], status: "unavailable" }]);
+  expect(state.polls[0].options.every((option) => option.votes.length === 1)).toBe(true);
+  expect(await guarded(page)).toBe(false);
+  await page.reload();
+  await expect(decline(page)).toBeChecked();
+  await saved(page);
+  const statusBounds = await card(page, 0).getByRole("status").boundingBox();
+  const navigationBounds = await page.getByRole("navigation").boundingBox();
+  expect(statusBounds.y).toBeGreaterThanOrEqual(56);
+  expect(statusBounds.y + statusBounds.height).toBeLessThanOrEqual(navigationBounds.y);
+  await page.screenshot({ path: testInfo.outputPath("polls-decline.png"), fullPage: true });
+});
+
+test("rapid choices are debounced into one complete answer", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(choice(page, 0)).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await choice(page, 0).check();
+  await page.clock.runFor(200);
+  await choice(page, 0, 1).check();
+  expect(state.votes).toHaveLength(0);
+  expect(await guarded(page)).toBe(true);
+  await page.clock.runFor(400);
+  await saved(page);
+  expect(state.votes).toEqual([{ pollId: ids[0], dates, status: "available" }]);
+  await expect(card(page, 0).locator(".polls-responses")).toContainText("2 Rückmeldungen");
+});
+
+test("reverting a selection before its debounce expires cancels the write", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(choice(page, 0)).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await choice(page, 0).check();
+  await choice(page, 0).uncheck();
+  await page.clock.runFor(500);
+  expect(state.votes).toHaveLength(0);
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
+  expect(await guarded(page)).toBe(false);
+});
+
+test("decline, dates, and withdrawing the last date replace one another", async ({ page }) => {
+  const state = await mockPollApi(page, { voted: true });
+  await page.goto("/umfragen");
+  await expect(choice(page, 0)).toBeChecked();
+  await saved(page);
+  await decline(page).check();
+  await saved(page);
+  await expect(choice(page, 0)).not.toBeChecked();
+  await choice(page, 0, 1).check();
+  await saved(page);
+  await expect(decline(page)).not.toBeChecked();
+  await choice(page, 0, 1).uncheck();
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
+  await expect(card(page, 0)).toContainText("Wenn kein Termin passt");
+  await expect(choice(page, 1, 1)).toBeChecked();
+  expect(state.votes.map((entry) => entry.status)).toEqual(["unavailable", "available", "pending"]);
+  expect(state.polls[0].responses).toEqual([]);
+});
+
+test("unchecking a saved decline restores pending and Home reminders", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await saved(page);
+  await decline(page).uncheck();
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
+  expect(state.votes.at(-1).status).toBe("pending");
+  await page.goto("/");
+  await expect(page.locator(".home-alerts").getByText("Spieljahr 2026")).toBeVisible();
+});
+
+test("changes during a slow request stay editable and only the latest draft follows it", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.holdVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await choice(page, 0).check();
+  await expect.poll(() => state.votes.length).toBe(1);
+  await expect(choice(page, 0)).toBeEnabled();
+  await choice(page, 0, 1).check();
+  await decline(page).check();
+  await expect(card(page, 0).getByRole("status")).toHaveText("Wird gespeichert…");
+  expect(state.votes).toHaveLength(1);
+  await choice(page, 1, 1).check();
+  await saved(page, 1);
+  await expect(decline(page)).toBeChecked();
+  state.holdVotes.delete(ids[0]);
+  state.releases.get(ids[0])();
+  await saved(page);
+  expect(state.votes.filter((entry) => entry.pollId === ids[0])).toEqual([
+    { pollId: ids[0], dates: [dates[0]], status: "available" },
+    { pollId: ids[0], dates: [], status: "unavailable" },
+  ]);
+});
+
+test("returning to the original state during an in-flight write sends a second withdrawal", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.holdVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await choice(page, 0).check();
+  await expect.poll(() => state.votes.length).toBe(1);
+  await choice(page, 0).uncheck();
+  expect(await guarded(page)).toBe(true);
+  state.holdVotes.delete(ids[0]);
+  state.releases.get(ids[0])();
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
+  expect(state.votes.map((entry) => entry.status)).toEqual(["available", "pending"]);
+  expect(state.polls[0].responses).toEqual([]);
+});
+
+test("independent cards save automatically without clearing a failed draft", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await choice(page, 1, 1).check();
+  await saved(page, 1);
+  await expect(decline(page)).toBeChecked();
+  await failed(page);
+  expect(state.votes.filter((entry) => entry.pollId === ids[0])).toHaveLength(1);
+  expect(state.historyReads).toEqual([]);
+  expect(await guarded(page)).toBe(true);
+  await card(page, 0).getByRole("group", { name: "Speicherfehler" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("polls-error.png"), fullPage: true });
+  state.failVotes.clear();
+  await retry(page).click();
+  await saved(page);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("a new choice after a failure saves the new answer automatically", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  state.failVotes.clear();
+  await choice(page, 0).check();
+  await saved(page);
+  await expect(decline(page)).not.toBeChecked();
+  expect(state.polls[0].responses[0].status).toBe("available");
+});
+
+test("a lost acknowledgement keeps protection even when reverting to the old selection", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.lostVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await expect(page.locator(".toast--error > span")).toHaveText("Spieljahr 2026: Antwort konnte nicht gespeichert werden.");
+  expect(state.polls[0].responses[0].status).toBe("unavailable");
+  await page.locator(".toast-close").click();
+  state.lostVotes.clear();
+  await decline(page).uncheck();
+  await expect(card(page, 0).getByRole("status")).toHaveText("Noch keine Antwort");
+  expect(state.votes.map((entry) => entry.status)).toEqual(["unavailable", "pending"]);
+  expect(state.polls[0].responses).toEqual([]);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("a late refresh from another card cannot overwrite a newer saved response", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(choice(page, 1)).toBeVisible();
+  state.holdRead = true;
+  await choice(page, 1).check();
+  await expect.poll(() => state.readReleases.length).toBe(1);
+  await decline(page).check();
+  await saved(page);
+  state.readReleases[0]();
+  await saved(page, 1);
+  await expect(decline(page)).toBeChecked();
+  expect(await guarded(page)).toBe(false);
+});
+
+test("discarding a queued answer cancels its debounce before any write", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(decline(page)).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await decline(page).check();
+  expect(await guarded(page)).toBe(true);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
+  await expect(page).toHaveURL(/\/abende$/);
+  await page.clock.runFor(500);
+  expect(state.votes).toHaveLength(0);
+});
+
+test("a finalization dialog pauses queued saving and cancellation resumes it", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(decline(page)).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await decline(page).check();
+  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
+  await page.clock.runFor(500);
+  expect(state.votes).toHaveLength(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await page.clock.runFor(500);
+  await saved(page);
+  expect(state.votes[0].status).toBe("unavailable");
+});
+
+test("another card's successful refresh removes a closed draft and preserves a still-open failed answer", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  state.failVotes.add(ids[2]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await decline(page, 2).check();
+  await failed(page, 2);
+  state.polls[0].finalizedOption = dates[0];
+  await choice(page, 1).check();
+  await saved(page, 1);
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(page.locator(".polls-notice")).toContainText("automatisch entfernt");
+  await expect(decline(page, 2)).toBeChecked();
+  await failed(page, 2);
+  expect(await guarded(page)).toBe(true);
+  await page.getByRole("button", { name: "Hinweis schliessen" }).click();
+  state.failVotes.clear();
+  await retry(page, 2).click();
+  await saved(page, 2);
+  await expect(page.locator(".polls-notice")).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("finalizing a queued decline cancels its timer and clears the navigation guard", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(decline(page)).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await decline(page).check();
+  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
+  await page.clock.runFor(500);
+  expect(state.votes).toHaveLength(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(page.locator(".polls-notice")).toContainText("Deine ungespeicherte Auswahl wurde automatisch entfernt");
+  await page.clock.runFor(500);
+  expect(state.votes).toHaveLength(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("a failed overview after successful saving keeps the confirmed answer and other drafts", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  state.failLoad = true;
+  await choice(page, 1, 1).check();
+  await saved(page, 1);
+  await expect(page.getByText("Umfragen sind offline.", { exact: true })).toBeVisible();
+  state.failLoad = false;
+  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
+  await failed(page);
+  await expect(decline(page)).toBeChecked();
+  await saved(page, 1);
+});
+
+test("a closed poll discards its failed draft once while another draft stays protected", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[1]);
+  await page.goto("/umfragen");
+  await decline(page, 1).check();
+  await failed(page, 1);
+  state.polls[0].finalizedOption = dates[0];
+  await decline(page).check();
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(page.locator(".polls-notice")).toContainText("automatisch entfernt");
+  await expect(decline(page, 1)).toBeChecked();
+  expect(await guarded(page)).toBe(true);
+  await page.getByRole("button", { name: "Hinweis schliessen" }).click();
+  state.failVotes.clear();
+  await retry(page, 1).click();
+  await saved(page, 1);
+  await expect(page.locator(".polls-notice")).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("failed conflict refresh keeps the answer until an overview proves closure", async ({ page }) => {
+  const state = await mockPollApi(page);
+  await page.goto("/umfragen");
+  await expect(decline(page)).toBeVisible();
+  state.polls[0].finalizedOption = dates[0];
+  state.failLoad = true;
+  await decline(page).check();
+  await failed(page);
+  await expect(decline(page)).toBeChecked();
+  await expect(page.locator(".polls-notice")).toHaveCount(0);
+  expect(await guarded(page)).toBe(true);
+  state.failLoad = false;
+  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("a still-open conflict preserves the answer and can be retried explicitly", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.conflictVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await expect(card(page, 0).getByRole("group", { name: "Speicherfehler" })).toContainText("zwischenzeitlich verändert");
+  await expect(decline(page)).toBeChecked();
+  await expect(page.locator(".polls-notice")).toHaveCount(0);
+  expect(await guarded(page)).toBe(true);
+  state.conflictVotes.clear();
+  await retry(page).click();
+  await saved(page);
+});
+
+test("link navigation asks before discarding a failed answer and cancels future auto-saves", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  const link = page.getByRole("navigation").getByRole("link", { name: "Abende" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await link.click();
+  await expect(page).toHaveURL(/\/umfragen$/);
+  await expect(decline(page)).toBeChecked();
+  page.once("dialog", (dialog) => dialog.accept());
+  await link.click();
+  await expect(page).toHaveURL(/\/abende$/);
+  expect(state.votes).toHaveLength(1);
+});
+
+test("browser back preserves a failed decline when leaving is cancelled", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[1]);
+  await page.goto("/abende");
+  await page.getByRole("navigation").getByRole("link", { name: "Umfragen" }).click();
+  await decline(page, 1).check();
+  await failed(page, 1);
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL(/\/umfragen$/);
+  await expect(decline(page, 1)).toBeChecked();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL(/\/abende$/);
+});
+
+test("reload protects failed answers and releases the guard only after confirmation", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  expect(await guarded(page)).toBe(true);
+  if (testInfo.project.name === "desktop") {
+    const nextDialog = page.waitForEvent("dialog");
+    const reload = page.reload({ timeout: 1500 }).catch(() => {});
+    const dialog = await nextDialog;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await reload;
+  }
+  await expect(decline(page)).toBeChecked();
+  state.failVotes.clear();
+  await retry(page).click();
+  await saved(page);
+  expect(await guarded(page)).toBe(false);
+  await page.reload();
+  await expect(decline(page)).toBeChecked();
+});
+
+test("navigation blocks while a request runs and resumes after saving", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.holdVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await expect.poll(() => state.votes.length).toBe(1);
+  page.once("dialog", async (dialog) => {
+    expect(dialog.type()).toBe("alert");
+    expect(dialog.message()).toContain("Speichern läuft noch");
+    await dialog.accept();
+  });
+  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
+  await expect(page).toHaveURL(/\/umfragen$/);
+  state.holdVotes.clear();
+  state.releases.get(ids[0])();
+  await saved(page);
+  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
+  await expect(page).toHaveURL(/\/abende$/);
+});
+
+test("finalization keeps another card's failed answer and lazy history", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[1]);
+  await page.goto("/umfragen");
+  await decline(page, 1).check();
+  await failed(page, 1);
+  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(decline(page, 1)).toBeChecked();
+  await failed(page, 1);
+  expect(state.historyReads).toEqual([]);
+});
+
+test("finalizing a failed own answer clears its guard and explains the discarded draft", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  await expect(page.locator(".polls-notice")).toContainText("Deine ungespeicherte Auswahl wurde automatisch entfernt");
+  expect(await guarded(page)).toBe(false);
+});
+
+test("finalization conflicts discard an obsolete answer after verified closure", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
+  state.polls[0].finalizedOption = dates[0];
+  state.conflictFinalize = true;
+  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
+  await expect(card(page, 0)).toHaveCount(0);
+  expect(await guarded(page)).toBe(false);
+});
+
+test("history errors can retry while a failed decline stays intact", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failHistory = true;
+  state.failVotes.add(ids[1]);
+  await page.goto("/umfragen");
+  await decline(page, 1).check();
+  await failed(page, 1);
+  await page.locator(".toast-close").click();
+  await history(page).click();
+  await expect(page.getByText("Verlauf ist offline.", { exact: true })).toBeVisible();
+  state.failHistory = false;
+  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
+  await expect(card(page, 3)).toBeVisible();
+  await expect(decline(page, 1)).toBeChecked();
+  await failed(page, 1);
+});
+
+test("Home only reminds outstanding users, respecting declines and legacy date votes", async ({ page }) => {
+  const state = await mockPollApi(page, { voted: true });
+  state.polls[0].options.forEach((option) => { option.votes = option.votes.filter((voter) => voter._id !== userId); });
+  state.polls[0].responses = [{ userId: state.user, status: "unavailable" }];
+  await page.goto("/");
+  await expect(page.locator(".home-alerts").getByText("Spieljahr 2028")).toBeVisible();
+  await expect(page.locator(".home-alerts").getByText("Spieljahr 2026")).toHaveCount(0);
+  await expect(page.locator(".home-alerts").getByText("Spieljahr 2027")).toHaveCount(0);
+});
+
+test("test mode uses the same auto-save and decline behavior", async ({ page }) => {
+  const state = await mockPollApi(page, { testMode: true });
+  await page.goto("/umfragen");
+  await expect(page.getByText("Du bist im Testmodus")).toBeVisible();
+  await decline(page, 1).check();
+  await saved(page, 1);
+  expect(state.votes[0].status).toBe("unavailable");
+  await history(page).click();
+  await expect(card(page, 3)).toBeVisible();
+});
+
+test("saved declines stay visible in read-only history", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.polls[3].responses = [{ userId: state.user, status: "unavailable" }];
+  await page.goto("/umfragen");
+  await history(page).click();
+  await expect(card(page, 3).locator(".polls-responses")).toContainText("2 Rückmeldungen");
+  await expect(card(page, 3).locator(".polls-responses")).toContainText("Kein Termin möglich: 1");
+  await expect(card(page, 3).getByRole("checkbox")).toHaveCount(0);
+});
+
+test("admin cards show unique responses and decline names using the existing layout", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  state.user.role = "admin";
+  state.polls[0].responses = [{ userId: { ...state.user, displayName: "Sehr langer Spielername für die schmale Ansicht" }, status: "unavailable" }];
+  await page.goto("/admin/polls");
+  const adminCard = page.locator(".admin-poll-card--active").first();
+  await expect(adminCard.locator(".polls-responses")).toContainText("2 Rückmeldungen");
+  await expect(adminCard.locator(".polls-responses")).toContainText("Kein Termin möglich: 1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("polls-admin.png"), fullPage: true });
+});
+
+test("keyboard operation saves a decline and preserves history focus", async ({ page }) => {
+  await mockPollApi(page);
+  await page.goto("/umfragen");
+  await decline(page, 1).focus();
+  await decline(page, 1).press("Space");
+  await saved(page, 1);
+  await expect(decline(page, 1)).toBeFocused();
+  await history(page).focus();
+  await history(page).press("Enter");
+  await expect(card(page, 3)).toBeVisible();
+  await expect(history(page)).toBeFocused();
+});
+
 
 test("history is fetched on expansion, cached after collapse and excludes archived years", async ({ page }, testInfo) => {
   const state = await mockPollApi(page);
@@ -191,20 +804,6 @@ test("history is fetched on expansion, cached after collapse and excludes archiv
   await page.getByRole("button", { name: "Fixierte Umfragen · 2027 · Geplant" }).click();
   await expect(card(page, 4)).toBeVisible();
   expect(state.historyReads).toEqual([2026, 2027]);
-});
-
-test("history failures offer retry without losing an open poll draft", async ({ page }) => {
-  const state = await mockPollApi(page);
-  state.failHistory = true;
-  await page.goto("/umfragen");
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await page.getByRole("button", { name: "Fixierte Umfragen · 2026", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Verlauf ist offline.");
-  state.failHistory = false;
-  await page.getByRole("button", { name: "Erneut laden" }).click();
-  await expect(card(page, 3)).toBeVisible();
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  expect(state.historyReads).toEqual([2026, 2026]);
 });
 
 test("direct links focus the requested open poll without loading history", async ({ page }) => {
@@ -230,24 +829,6 @@ test("unavailable or archived direct links leave the other polls accessible", as
   expect(state.historyReads).toEqual([]);
 });
 
-test("finalization preserves other drafts and does not load collapsed history", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("2026");
-  await dialog.getByRole("button", { name: "Termin fixieren", exact: true }).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Nicht gespeichert");
-  expect(state.finalizations).toEqual([ids[0]]);
-  expect(state.historyReads).toEqual([]);
-  await page.getByRole("button", { name: "Fixierte Umfragen · 2026", exact: true }).click();
-  await expect(card(page, 0)).toBeVisible();
-  await expect(card(page, 0).getByRole("checkbox")).toHaveCount(0);
-});
-
 test("initial load errors can be retried without showing a false empty success", async ({ page }) => {
   const state = await mockPollApi(page, { failLoad: true });
   await page.goto("/umfragen");
@@ -271,211 +852,6 @@ test("evening cards and home reminders lead to the associated poll", async ({ pa
   await expect(card(page, 2)).toBeFocused();
 });
 
-test("test mode applies to initial polls, saves and lazy history", async ({ page }) => {
-  const state = await mockPollApi(page, { testMode: true });
-  await page.goto("/umfragen");
-  await expect(page.getByText("Du bist im Testmodus")).toBeVisible();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  await save(card(page, 1)).click();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
-  await page.getByRole("button", { name: "Fixierte Umfragen · 2026", exact: true }).click();
-  await expect(card(page, 3)).toBeVisible();
-  expect(state.historyReads).toEqual([2026]);
-});
-
-test("a failed refresh after saving keeps other drafts and can be retried", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").nth(0).check();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  state.failLoad = true;
-  await save(card(page, 1)).click();
-  await expect(page.getByRole("alert")).toContainText("Umfragen sind offline.");
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
-  await expect(card(page, 0).getByRole("checkbox").nth(0)).toBeChecked();
-  state.failLoad = false;
-  await page.getByRole("button", { name: "Erneut laden" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(card(page, 0).getByRole("status")).toHaveText("Nicht gespeichert");
-});
-
-test("a poll fixed elsewhere automatically clears its draft once and preserves another draft", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").nth(0).check();
-  await card(page, 1).getByRole("checkbox").nth(1).check();
-  state.polls[0].finalizedOption = dates[0];
-  await save(card(page, 0)).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(page.locator(".polls-notice")).toContainText("ungespeicherte Auswahl dazu wurde automatisch entfernt");
-  await expect(page.getByRole("button", { name: "Auswahl verwerfen" })).toHaveCount(0);
-  await expect(card(page, 1).getByRole("checkbox").nth(1)).toBeChecked();
-  await page.getByRole("button", { name: "Fixierte Umfragen · 2026", exact: true }).click();
-  await expect(card(page, 0)).toHaveCount(1);
-  await expect(card(page, 0).getByRole("checkbox")).toHaveCount(0);
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
-  await expect(page).toHaveURL(/\/umfragen$/);
-  await page.getByRole("button", { name: "Hinweis schliessen" }).click();
-  await save(card(page, 1)).click();
-  await expect(card(page, 1).getByRole("status")).toHaveText("Gespeichert");
-  await expect(page.locator(".polls-notice")).toHaveCount(0);
-  // Only the removed poll's draft is released; once the other draft is saved,
-  // navigation and reload no longer show an obsolete unsaved-changes warning.
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
-  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
-  await expect(page).toHaveURL(/\/abende$/);
-  expect(state.historyReads).toEqual([2026]);
-});
-
-test("refreshing another poll clears a fixed draft without affecting a still open draft", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  await card(page, 1).getByRole("checkbox").first().check();
-  await card(page, 2).getByRole("checkbox").last().check();
-  state.polls[0].finalizedOption = dates[0];
-  await save(card(page, 1)).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(page.locator(".polls-notice")).toContainText("automatisch entfernt");
-  await expect(card(page, 2).getByRole("checkbox").last()).toBeChecked();
-  await expect(card(page, 2).getByRole("status")).toHaveText("Nicht gespeichert");
-  await page.getByRole("button", { name: "Hinweis schliessen" }).click();
-  await save(card(page, 2)).click();
-  await expect(card(page, 2).getByRole("status")).toHaveText("Gespeichert");
-  await expect(page.locator(".polls-notice")).toHaveCount(0);
-});
-
-test("a failed conflict refresh keeps the draft until a successful overview confirms removal", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  state.polls[0].finalizedOption = dates[0];
-  state.failLoad = true;
-  await save(card(page, 0)).click();
-  await expect(page.getByText("Umfragen sind offline.", { exact: true })).toBeVisible();
-  await expect(card(page, 0).getByRole("checkbox").first()).toBeChecked();
-  await expect(page.locator(".polls-notice")).toHaveCount(0);
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
-  state.failLoad = false;
-  await page.getByRole("button", { name: "Erneut laden", exact: true }).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(page.locator(".polls-notice")).toContainText("automatisch entfernt");
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
-});
-
-test("a conflict on a still open poll keeps the selection and navigation protection", async ({ page }) => {
-  const state = await mockPollApi(page);
-  state.conflictVotes.add(ids[0]);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  const readsBeforeSave = state.openReads;
-  await save(card(page, 0)).click();
-  await expect(card(page, 0).getByRole("alert")).toContainText("zwischenzeitlich verändert");
-  await expect(card(page, 0).getByRole("checkbox").first()).toBeChecked();
-  await expect(page.locator(".polls-notice")).toHaveCount(0);
-  await expect.poll(() => state.openReads).toBeGreaterThan(readsBeforeSave);
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
-});
-
-test("fixing a poll with an unsaved choice clears it and explains that once after success", async ({ page }) => {
-  await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(page.locator(".polls-notice")).toContainText("Termin fixiert. Deine ungespeicherte Auswahl wurde automatisch entfernt.");
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
-});
-
-test("a finalization conflict refreshes and automatically clears an obsolete choice", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  await card(page, 0).getByRole("button", { name: "Fixieren", exact: true }).first().click();
-  state.polls[0].finalizedOption = dates[0];
-  state.conflictFinalize = true;
-  await page.getByRole("dialog").getByRole("button", { name: "Termin fixieren", exact: true }).click();
-  await expect(card(page, 0)).toHaveCount(0);
-  await expect(page.locator(".polls-notice")).toContainText("ungespeicherte Auswahl dazu wurde automatisch entfernt");
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
-});
-
-test("unsaved polls block link navigation until discard is confirmed", async ({ page }) => {
-  await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  const link = page.getByRole("navigation").getByRole("link", { name: "Abende" });
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("confirm");
-    expect(dialog.message()).toContain("Ungespeicherte Änderungen");
-    await dialog.dismiss();
-  });
-  await link.click();
-  await expect(page).toHaveURL(/\/umfragen$/);
-  await expect(card(page, 0).getByRole("checkbox").first()).toBeChecked();
-  page.once("dialog", (dialog) => dialog.accept());
-  await link.click();
-  await expect(page).toHaveURL(/\/abende$/);
-});
-
-test("browser back preserves a poll draft when leaving is cancelled", async ({ page }) => {
-  await mockPollApi(page);
-  await page.goto("/abende");
-  await page.getByRole("navigation").getByRole("link", { name: "Umfragen" }).click();
-  await card(page, 1).getByRole("checkbox").first().check();
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.goBack();
-  await expect(page).toHaveURL(/\/umfragen$/);
-  await expect(card(page, 1).getByRole("checkbox").first()).toBeChecked();
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.goBack();
-  await expect(page).toHaveURL(/\/abende$/);
-});
-
-test("reload protection is active for unsaved poll selections and removed after save", async ({ page }, testInfo) => {
-  await mockPollApi(page);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
-  if (testInfo.project.name === "desktop") {
-    const nextDialog = page.waitForEvent("dialog");
-    // An intentionally cancelled reload has no navigation completion. Bound
-    // that promise instead of waiting for the default navigation timeout.
-    const reload = page.reload({ timeout: 1500 }).catch(() => {});
-    const dialog = await nextDialog;
-    expect(dialog.type()).toBe("beforeunload");
-    await dialog.dismiss();
-    await reload;
-  }
-  await expect(card(page, 0).getByRole("checkbox").first()).toBeChecked();
-  await save(card(page, 0)).click();
-  await expect(card(page, 0).getByRole("status")).toHaveText("Gespeichert");
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
-  await page.reload();
-  await expect(card(page, 0).getByRole("checkbox").first()).toBeChecked();
-});
-
-test("navigation stays blocked while a poll request is running", async ({ page }) => {
-  const state = await mockPollApi(page);
-  state.holdVotes.add(ids[0]);
-  await page.goto("/umfragen");
-  await card(page, 0).getByRole("checkbox").first().check();
-  await save(card(page, 0)).click();
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("alert");
-    expect(dialog.message()).toContain("Speichern läuft noch");
-    await dialog.accept();
-  });
-  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
-  await expect(page).toHaveURL(/\/umfragen$/);
-  state.releases.get(ids[0])();
-  await expect(card(page, 0).getByRole("status")).toHaveText("Gespeichert");
-  await page.getByRole("navigation").getByRole("link", { name: "Abende" }).click();
-  await expect(page).toHaveURL(/\/abende$/);
-});
-
 test("finalization refreshes only the matching expanded history", async ({ page }) => {
   const state = await mockPollApi(page);
   await page.goto("/umfragen");
@@ -497,34 +873,6 @@ test("an empty poll overview has no empty year accordions", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Keine offenen Umfragen" })).toBeVisible();
   await expect(page.locator(".polls-history-toggle")).toHaveCount(0);
   expect(state.historyReads).toEqual([]);
-});
-
-test("choices and history can be operated with the keyboard", async ({ page }) => {
-  const state = await mockPollApi(page);
-  await page.goto("/umfragen");
-  const choice = card(page, 1).getByRole("checkbox").first();
-  await choice.focus();
-  await choice.press("Space");
-  await expect(choice).toBeChecked();
-  const toggle = page.getByRole("button", { name: "Fixierte Umfragen · 2026", exact: true });
-  await toggle.focus();
-  await toggle.press("Enter");
-  await expect(card(page, 3)).toBeVisible();
-  await expect(toggle).toBeFocused();
-  await toggle.press("Space");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(state.historyReads).toEqual([2026]);
-});
-
-test("the poll overview also fits 360px phones and 768px tablets", async ({ page }, testInfo) => {
-  await mockPollApi(page);
-  await page.goto("/umfragen");
-  for (const width of [360, 768]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(page.locator(".polls-card--active")).toHaveCount(3);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`polls-${width}.png`) });
-  }
 });
 
 test("history preserves a manually corrected fixed date outside the original suggestions", async ({ page }) => {

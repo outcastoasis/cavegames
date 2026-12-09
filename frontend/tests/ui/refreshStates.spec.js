@@ -10,7 +10,7 @@ const refreshLogo = (page) => page.locator(".refresh-header cavegames-loader");
 
 async function mockApp(page, { fail = "", testMode = false, sessionFailure = false } = {}) {
   const state = { reads: [], writes: [], fail, hold: "", releases: [], sessionFailure, participants: [], points: 123,
-    pollClosed: false, sessionReads: 0, location: "Spielkeller", games: [], years: [{ year: 2026, status: "active" }, { year: 2025, status: "closed" }] };
+    pollClosed: false, pollDates: [], pollStatus: "pending", sessionReads: 0, location: "Spielkeller", games: [], years: [{ year: 2026, status: "active" }, { year: 2025, status: "closed" }] };
   await page.addInitScript((enabled) => {
     localStorage.setItem("testModeEnabled", String(enabled));
     // Push is unrelated to these tests and must not contact an external service.
@@ -45,7 +45,14 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
       spielleiterRef: user, spielleiterId: user, location: state.location, participantRefs: state.participants,
       games: state.games, pollId: null, __v: 0 };
     const poll = { _id: pollId, yearStatus: "active", eveningId: { ...evening, status: "offen", date: null, pollId },
-      options: [{ date, votes: [] }], finalizedOption: null };
+      options: [{ date, votes: state.pollDates.includes(date) ? [user] : [] }], finalizedOption: null,
+      responses: state.pollStatus === "pending" ? [] : [{ userId: user, status: state.pollStatus }] };
+    if (path === `/polls/${pollId}/vote` && request.method() === "PATCH") {
+      const body = request.postDataJSON();
+      state.pollDates = body.optionDates;
+      state.pollStatus = body.responseStatus;
+      return json({});
+    }
     if (path === "/evenings") return json([evening]);
     if (path === "/evenings/archived") return json([{ ...evening, status: "gesperrt", spieljahr: 2025 }]);
     if (path === `/evenings/${eveningId}`) return json(evening);
@@ -226,22 +233,27 @@ test("a horizontal list accepts a vertical pull on a link after initial finger j
   await expect(page).toHaveURL(/\/abende$/);
 });
 
-test("refresh preserves poll drafts and awaits expanded history", async ({ page }) => {
+test("refresh preserves failed poll answers and awaits expanded history", async ({ page }) => {
   const state = await mockApp(page);
   await page.goto("/umfragen");
   await ready(page);
-  await page.getByRole("checkbox").check();
+  state.fail = `/polls/${pollId}/vote`;
+  const decline = page.getByRole("checkbox", { name: "Kein Termin möglich" });
+  await decline.check();
+  await expect(page.locator(".polls-save-status")).toHaveText("Nicht gespeichert – erneut versuchen");
+  await page.locator(".toast-close").click();
   await page.getByRole("button", { name: "Fixierte Umfragen", exact: false }).click();
   await expect.poll(() => state.reads.filter((key) => key.includes("view=history")).length).toBe(1);
   state.hold = "/polls/player?view=history&year=2026";
   await refresh(page);
   await expect.poll(() => state.releases.length).toBe(1);
   await expect(page.locator(".refresh-scroll")).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(decline).toBeChecked();
   state.hold = "";
   state.releases.splice(0).forEach((release) => release());
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(decline).toBeChecked();
+  await expect(page.locator(".toast")).toHaveCount(0);
 });
 
 test("late year response never overwrites the current profile year", async ({ page }) => {
@@ -496,7 +508,7 @@ test("navigation cancels refresh without stale errors or a second session restor
   await refresh(page);
   await expect.poll(() => state.releases.length).toBe(1);
   await page.getByRole("link", { name: "Umfragen", exact: true }).click();
-  await expect(page.getByRole("checkbox")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Kein Termin möglich" })).toBeVisible();
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
   state.hold = "";
   state.releases.splice(0).forEach((release) => release());

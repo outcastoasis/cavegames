@@ -6,6 +6,11 @@ const optionSchema = new mongoose.Schema({
   votes: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
 });
 
+const responseSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  status: { type: String, enum: ["available", "unavailable"], required: true },
+}, { _id: false });
+
 const pollSchema = new mongoose.Schema(
   {
     eveningId: {
@@ -15,6 +20,22 @@ const pollSchema = new mongoose.Schema(
       unique: true, // nur 1 Umfrage pro Abend erlaubt
     },
     options: [optionSchema],
+    responses: {
+      type: [responseSchema],
+      default: undefined,
+      validate: {
+        validator(responses) {
+          const idOf = (value) => String(value?._id ?? value);
+          const ids = (responses || []).map((response) => idOf(response.userId));
+          return new Set(ids).size === ids.length && (responses || []).every((response) => {
+            const hasVote = this.options.some((option) => option.votes.some((id) =>
+              idOf(id) === idOf(response.userId)));
+            return response.status === "available" ? hasVote : !hasVote;
+          });
+        },
+        message: "Antwortstatus und Terminauswahl müssen übereinstimmen; pro Benutzer ist nur eine Antwort erlaubt.",
+      },
+    },
     finalizedOption: { type: Date },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

@@ -4,6 +4,7 @@ const Poll = require("../models/Poll");
 const { loadPlayerPolls } = require("../services/playerPollService");
 const { scopedFilter } = require("../utils/testMode");
 const { referenceUser } = require("../services/historyProtectionService");
+const { historicalUser, historicalPollObject } = require("../utils/historicalPopulation");
 const {
   PlanningError,
   parsePlanningDate,
@@ -89,7 +90,8 @@ exports.getPoll = async (req, res) => {
   try {
     const poll = await Poll.findOne(
       scopedFilter(req, { _id: req.params.id }),
-    ).populate("options.votes", "displayName profileImageUrl");
+    ).populate(historicalUser("options.votes"))
+      .populate(historicalUser("responses.userId"));
 
     if (!poll) {
       return res.status(404).json({
@@ -98,7 +100,7 @@ exports.getPoll = async (req, res) => {
       });
     }
 
-    res.json(poll);
+    res.json(historicalPollObject(poll));
   } catch (err) {
     res.status(500).json({
       error: "Fehler beim Laden der Umfrage",
@@ -110,13 +112,21 @@ exports.getPoll = async (req, res) => {
 // ✅ Stimme abgeben
 exports.votePoll = async (req, res) => {
   const userId = req.user._id || req.user.userId;
-  const { optionDates } = req.body;
+  const { optionDates, responseStatus } = req.body;
 
   try {
     if (!Array.isArray(optionDates) || optionDates.some((date) => !parsePlanningDate(date))) {
       throw new PlanningError(400, "Ungültige Terminauswahl");
     }
     const selected = new Set(optionDates.map((date) => parsePlanningDate(date).toISOString()));
+    // Old clients can still select/clear dates. A decline always requires an
+    // explicit status, so an empty legacy request never becomes a decline.
+    const status = responseStatus === undefined
+      ? (selected.size ? "available" : "pending") : responseStatus;
+    if (!["available", "unavailable", "pending"].includes(status) ||
+        (status === "available" ? selected.size === 0 : selected.size !== 0)) {
+      throw new PlanningError(400, "Antwortstatus und Terminauswahl stimmen nicht überein.");
+    }
     await withPlanning(req, { pollId: req.params.id }, async ({ evening, poll, session }) => {
       assertOpenPoll(evening, poll);
       await referenceUser(req, userId, session, { account: true });
@@ -128,6 +138,8 @@ exports.votePoll = async (req, res) => {
         option.votes = option.votes.filter((id) => String(id) !== String(userId));
         if (selected.has(option.date.toISOString())) option.votes.push(userId);
       });
+      poll.responses = (poll.responses || []).filter((response) => String(response.userId) !== String(userId));
+      if (status !== "pending") poll.responses.push({ userId, status });
       await poll.save({ session });
     });
     res.json({ message: "Abstimmung erfolgreich gespeichert" });
@@ -252,9 +264,10 @@ exports.getAllPolls = async (req, res) => {
     const polls = await Poll.find(scopedFilter(req))
       .populate("eveningId", "date status spielleiterId spieljahr games")
       .populate("createdBy", "displayName role") // Ersteller der Umfrage
-      .populate("options.votes", "displayName profileImageUrl");
+      .populate(historicalUser("options.votes"))
+      .populate(historicalUser("responses.userId"));
 
-    res.json(polls);
+    res.json(polls.map(historicalPollObject));
   } catch (err) {
     console.error("Fehler beim Laden der Umfragen:", err.message);
     res.status(500).json({

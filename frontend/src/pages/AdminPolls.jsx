@@ -16,6 +16,7 @@ import {
   Vote,
 } from "lucide-react";
 import PollCreateModal from "../components/forms/PollCreateModal";
+import PollResponses from "../components/polls/PollResponses";
 import AvatarStack from "../components/ui/AvatarStack";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
@@ -516,6 +517,7 @@ function PollAdminCard({ onDelete, onFinalize, onOpen, onReopen, poll }) {
         })}
       </div>
 
+      <PollResponses poll={poll} />
       <div className="admin-poll-card__actions">
         {eveningId && (
           <Button

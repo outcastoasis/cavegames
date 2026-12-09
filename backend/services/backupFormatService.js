@@ -207,7 +207,7 @@ async function validate(payload) {
     ["Evening", "Game", ["games.gameId", "gameCount.gameId"]],
     ["Evening", "Poll", ["pollId"]],
     ["Poll", "Evening", ["eveningId"]],
-    ["Poll", "User", ["createdBy", "options.votes"]],
+    ["Poll", "User", ["createdBy", "options.votes", "responses.userId"]],
     ["Game", "User", ["createdBy"]],
     ["UserStat", "User", ["userId"]],
     ["PushSubscription", "User", ["userId"]],

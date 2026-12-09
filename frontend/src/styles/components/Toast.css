@@ -27,6 +27,20 @@
 }
 .toast > span { flex: 1; min-width: 0; }
 .toast-close { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; cursor: pointer; pointer-events: auto; }
+.toast--error { background-color: var(--color-error); }
+.toast--action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 144px - env(safe-area-inset-bottom, 0px));
+  align-items: stretch;
+  overflow: hidden;
+  text-align: left;
+  pointer-events: auto;
+}
+.toast--action > span { grid-column: 1; grid-row: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.toast--action .toast-close { grid-column: 2; grid-row: 1; align-self: start; }
+.toast-action.ui-button { grid-column: 1 / -1; grid-row: 2; justify-self: start; min-height: 44px; }
 
 @keyframes toast-enter {
   from {
