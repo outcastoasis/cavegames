@@ -791,8 +791,7 @@ test("admin editing keeps option IDs and shows vote warnings before saving", asy
   await page.goto("/admin/polls");
   await page.locator(".admin-poll-card--active").first().getByRole("button", { name: "Umfrage bearbeiten" }).click();
   const dialog = page.getByRole("dialog", { name: "Umfrage bearbeiten" });
-  await expect(dialog.getByRole("note")).toContainText("bleiben dessen Stimmen erhalten");
-  await expect(dialog.getByRole("note")).toContainText("dauerhaft gelöscht");
+  await expect(dialog.getByText("1 Stimme bleibt erhalten", { exact: true })).toHaveCount(2);
   await selectPollDateTime(dialog, 1, "2090-12-12T19:15");
   await dialog.getByRole("button", { name: "Umfrage speichern" }).click();
   await expect(dialog).toHaveCount(0);
@@ -816,7 +815,7 @@ test("admin replacing an option warns about deleted votes, new empty options and
   await expect(dialog.getByRole("status")).toContainText("insgesamt 1 Stimme dauerhaft gelöscht");
   await dialog.getByRole("button", { name: "Termin hinzufügen" }).click();
   await selectPollDateTime(dialog, 2, "2090-12-10T19:00");
-  await expect(dialog.getByRole("status")).toContainText("Push-Benachrichtigung");
+  await expect(dialog.getByRole("status")).toContainText("Neue Termine lösen beim Speichern einen Push aus.");
   await expect(dialog.getByText("Neuer Vorschlag · 0 Stimmen", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("admin-poll-edit-warning.png"), fullPage: true });

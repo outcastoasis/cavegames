@@ -103,14 +103,6 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess, poll })
       </div>
 
       <form onSubmit={handleSubmit} className="poll-modal-form">
-        {editing && (
-          <div className="poll-modal-warning" role="note">
-            <strong>Hinweis zu den Stimmen</strong>
-            <p>Änderst du Datum oder Uhrzeit eines Vorschlags, bleiben dessen Stimmen erhalten. Beim Entfernen werden die Stimmen des Vorschlags dauerhaft gelöscht.</p>
-            <p>Neue Vorschläge starten ohne Stimmen – auch beim gleichen Datum. Die übrigen Nutzer mit aktivierten Umfrage-Benachrichtigungen erhalten einen Push.</p>
-            <p>Ohne verbleibende Auswahl gilt eine Antwort wieder als ausstehend. Bei neuen Vorschlägen gilt das auch für bisherige Absagen.</p>
-          </div>
-        )}
         <div className="poll-modal-options">
           {options.map((option, index) => (
             <div key={option.id} className="poll-option-row">
@@ -160,7 +152,7 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess, poll })
         {editing && (removed.length > 0 || hasNewOptions) && (
           <div className="poll-modal-warning" role="status">
             {removed.length > 0 && <p>Beim Speichern {removed.length === 1 ? "wird 1 Vorschlag" : `werden ${removed.length} Vorschläge`} mit insgesamt {removedVotes} {removedVotes === 1 ? "Stimme" : "Stimmen"} dauerhaft gelöscht.</p>}
-            {hasNewOptions && <p>Neue Vorschläge starten mit 0 Stimmen. Beim Speichern wird eine Push-Benachrichtigung ausgelöst.</p>}
+            {hasNewOptions && <p>Neue Termine lösen beim Speichern einen Push aus. Bisherige Absagen werden wieder ausstehend.</p>}
           </div>
         )}
 
