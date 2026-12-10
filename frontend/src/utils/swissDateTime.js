@@ -53,7 +53,7 @@ export const swissDateTimeToIso = (dateValue, timeValue = "00:00") => {
       second: Number(parts.second),
     });
 
-    const offset = actualWallTime - desiredWallTime;
+    const offset = actualWallTime - utcTime;
     const nextUtcTime = desiredWallTime - offset;
     if (nextUtcTime === utcTime) break;
     utcTime = nextUtcTime;

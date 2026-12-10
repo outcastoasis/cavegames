@@ -66,6 +66,8 @@ export default function useModalFocus(dialogRef, overlayRef, { onClose, busy, in
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
+        const dismiss = dialog.querySelector("[data-dialog-escape-dismiss]");
+        if (available(dismiss) && !handlers.current.busy) { dismiss.click(); return; }
         if (!handlers.current.busy) handlers.current.onClose?.();
       }
       if (event.key !== "Tab") return;

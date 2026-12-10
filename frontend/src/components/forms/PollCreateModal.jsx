@@ -11,7 +11,7 @@ import {
 import "../../styles/components/PollCreateModal.css";
 
 export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
-  const [options, setOptions] = useState([{ value: "" }]);
+  const [options, setOptions] = useState([{ id: crypto.randomUUID(), value: "" }]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -27,7 +27,7 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
     if (options.length >= 5) return;
     setOptions((currentOptions) => [
       ...currentOptions,
-      { value: "" },
+      { id: crypto.randomUUID(), value: "" },
     ]);
   };
 
@@ -86,11 +86,10 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
       <form onSubmit={handleSubmit} className="poll-modal-form">
         <div className="poll-modal-options">
           {options.map((option, index) => (
-            <div key={index} className="poll-option-row">
+            <div key={option.id} className="poll-option-row">
               <div className="poll-modal-field poll-modal-field--datetime">
                 <SwissDateTimeInput
-                  dateLabel={`Datum für Vorschlag ${index + 1}`}
-                  timeLabel={`Uhrzeit für Vorschlag ${index + 1} (Schweizer Zeit)`}
+                  dateLabel={`Datum und Zeit für Vorschlag ${index + 1}`}
                   disabled={submitting}
                   min={getSwissTodayInputValue()}
                   onChange={(value) => handleChange(index, value)}

@@ -7,14 +7,18 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "test:unit": "node --test tests/unit/*.test.js",
     "test:ui": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@date-fns/tz": "^1.5.0",
     "axios": "^1.13.1",
     "cavegames-root": "file:..",
+    "date-fns": "^4.4.0",
     "lucide-react": "^0.548.0",
     "react": "^19.1.1",
+    "react-datepicker": "^9.1.0",
     "react-dom": "^19.1.1",
     "react-router-dom": "^7.18.3",
     "recharts": "^3.4.1"

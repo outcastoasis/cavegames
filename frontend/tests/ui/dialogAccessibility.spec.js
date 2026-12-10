@@ -56,9 +56,9 @@ const modalCases = [
   ["password settings", "/einstellungen", "Ändern", "Passwort ändern", "Aktuelles Passwort"],
   ["new evening", "/abende", "Neuer Abend", "Neuer Abend", "Spieljahr"],
   ["edit evening", "/admin/years/2026", "Abend bearbeiten", "Abend bearbeiten", "Spieljahr"],
-  ["fix evening", "/admin/years/2026", "Termin fixieren", "Termin fixieren", "Datum"],
+  ["fix evening", "/admin/years/2026", "Termin fixieren", "Termin fixieren", "Datum und Zeit"],
   ["close year", "/admin/years/2026", "Abschluss prüfen", "Jahr 2026 abschliessen", null],
-  ["new poll", "/abende", "Umfrage erstellen", "Umfrage erstellen", "Datum für Vorschlag 1"],
+  ["new poll", "/abende", "Umfrage erstellen", "Umfrage erstellen", "Datum und Zeit für Vorschlag 1"],
 ];
 for (const [name, path, button, title, label] of modalCases) {
   test(`${name}: focus containment, backdrop protection and Escape restoration`, async ({ page }, testInfo) => {
@@ -89,17 +89,17 @@ test("date editor retains input and announces validation beside its field", asyn
   const trigger = page.getByRole("button", { name: "Termin bearbeiten", exact: true });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Termin bearbeiten" });
-  const input = dialog.getByLabel("Datum", { exact: true });
+  const input = dialog.getByLabel("Datum und Zeit", { exact: true });
   await expect(input).toBeFocused();
   await checkDialog(page, dialog);
   await input.fill("");
   await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Bitte Datum und Uhrzeit auswählen.");
   await expect(input).toHaveAttribute("aria-describedby", "evening-date-error");
-  await input.fill("2026-12-15");
+  await input.fill("15.12.2026 19:00");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await page.mouse.click(2, 2);
-  await expect(input).toHaveValue("2026-12-15");
+  await expect(input).toHaveValue("15.12.2026 19:00");
   await page.screenshot({ path: testInfo.outputPath("date-editor.png") });
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();

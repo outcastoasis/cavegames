@@ -53,7 +53,7 @@ export default function YearEveningModal({
     const parsedDate = form.date && form.date === toSwissDateTimeInputValue(evening.date)
       ? evening.date : form.date ? swissDateTimeInputToIso(form.date) : null;
     if (form.date && !parsedDate) {
-      setError("Bitte einen gültigen Termin in Schweizer Zeit wählen.");
+      setError("Bitte ein gültiges Datum und eine gültige Zeit wählen.");
       return;
     }
 

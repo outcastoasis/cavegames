@@ -1,39 +1,100 @@
-.swiss-date-time {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.swiss-date-time > label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-.swiss-date-time input,
-.swiss-date-time select {
+.swiss-date-time { position: relative; min-width: 0; width: 100%; }
+.swiss-date-time__label { display: block; margin-bottom: var(--space-1); min-width: 0; color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.swiss-date-time__control { position: relative; display: block; min-width: 0; }
+.swiss-date-time input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   min-height: var(--control-height-sm);
-  padding: 0.6rem var(--space-2);
+  padding: 0.6rem 2.4rem 0.6rem var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.swiss-date-time__toggle {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  width: 2.25rem;
+  min-height: var(--control-height-sm);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+.swiss-date-time :is(input, button, select):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.swiss-date-time__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.75rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.swiss-date-time .react-datepicker { width: 100%; min-width: 0; border: 0; background: var(--color-surface); color: var(--color-text); font-family: inherit; font-size: var(--font-size-sm); }
+.swiss-date-time .react-datepicker__month-container { width: 100%; }
+.swiss-date-time .react-datepicker__month { margin: var(--space-1) 0; }
+.swiss-date-time .react-datepicker__header { background: var(--color-surface-muted); border-color: var(--color-border); }
+.swiss-date-time .react-datepicker__current-month { color: var(--color-text); font-size: var(--font-size-sm); }
+.swiss-date-time .react-datepicker__day-names,
+.swiss-date-time .react-datepicker__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.swiss-date-time .react-datepicker__day-name,
+.swiss-date-time .react-datepicker__day { box-sizing: border-box; width: auto; min-width: 0; margin: 1px; line-height: 2rem; color: var(--color-text); }
+.swiss-date-time .react-datepicker__day--disabled { color: var(--color-text-muted); opacity: 0.5; }
+.swiss-date-time .react-datepicker__day--selected,
+.swiss-date-time .react-datepicker__day--keyboard-selected { background: var(--color-primary); color: var(--color-text-inverse, #fff); border-radius: var(--radius-sm); }
+.swiss-date-time .react-datepicker__day:not([aria-disabled="true"]):hover { background: var(--color-primary-soft); color: var(--color-primary); }
+.swiss-date-time .react-datepicker__header__dropdown { display: flex; justify-content: center; gap: var(--space-1); padding: var(--space-1); }
+.swiss-date-time .react-datepicker__month-dropdown-container,
+.swiss-date-time .react-datepicker__year-dropdown-container { margin: 0; min-width: 0; }
+.swiss-date-time .react-datepicker__header select {
+  width: auto;
+  max-width: 100%;
+  min-height: 1.8rem;
+  padding: 0.15rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+}
+.swiss-date-time__times { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.swiss-date-time__caption { text-align: center; color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
+.swiss-date-time__time-list { position: relative; max-height: 17rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.swiss-date-time__time-list button {
+  display: block;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
   font: inherit;
   font-size: var(--font-size-sm);
+  cursor: pointer;
 }
+.swiss-date-time__time-list button[aria-selected="true"] { background: var(--color-primary); color: var(--color-text-inverse, #fff); }
+.swiss-date-time__time-list button:not(:disabled):hover { background: var(--color-primary-soft); color: var(--color-primary); }
+.swiss-date-time__time-list button:disabled { opacity: 0.4; cursor: not-allowed; }
+.swiss-date-time__done { grid-column: 1 / -1; min-height: var(--control-height-sm); border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary-soft); color: var(--color-primary); font: inherit; cursor: pointer; }
+.swiss-date-time__error { margin: var(--space-1) 0 0; color: var(--color-error); font-size: var(--font-size-sm); }
+.swiss-date-time :disabled { cursor: not-allowed; }
 
-.swiss-date-time :is(input, select):focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-@media (max-width: 360px) {
-  .swiss-date-time { grid-template-columns: minmax(0, 1fr); }
+/* The combined field stays on one line at 320px. Only the expanded calendar
+   changes its internal layout so its touch targets retain enough room. */
+@media (max-width: 479px) {
+  .swiss-date-time__panel { grid-template-columns: minmax(0, 1fr); padding: var(--space-1); }
+  .swiss-date-time__time-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: 7.5rem; gap: 2px; }
+  .swiss-date-time__time-list button { padding: 2px; }
 }

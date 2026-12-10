@@ -28,6 +28,23 @@ test("impossible Swiss local times are rejected; autumn's repeated hour round-tr
   assert.equal(toSwissDateTimeInputValue(null), "");
 });
 
+test("valid quarter hours adjacent to both Swiss DST changes remain selectable", async () => {
+  const { swissDateTimeToIso, toSwissDateTimeInputValue } = await import("../../frontend/src/utils/swissDateTime.js");
+  assert.equal(swissDateTimeToIso("2026-03-29", "01:45"), "2026-03-29T00:45:00.000Z");
+  assert.equal(swissDateTimeToIso("2026-03-29", "03:00"), "2026-03-29T01:00:00.000Z");
+  for (const day of ["2026-03-29", "2026-10-25"]) {
+    let valid = 0;
+    for (let index = 0; index < 96; index++) {
+      const time = `${String(Math.floor(index / 4)).padStart(2, "0")}:${String(index % 4 * 15).padStart(2, "0")}`;
+      const iso = swissDateTimeToIso(day, time);
+      if (!iso) { assert.equal(day, "2026-03-29"); assert.ok(time.startsWith("02:")); continue; }
+      valid++;
+      assert.equal(toSwissDateTimeInputValue(iso), `${day}T${time}`);
+    }
+    assert.equal(valid, day === "2026-03-29" ? 92 : 96);
+  }
+});
+
 test("API dates validate calendar days and quarter hours in Switzerland, including offset tricks", () => {
   assert.equal(parsePlanningDate("2026-02-30T19:00:00Z"), null);
   assert.equal(parsePlanningDate("2026-12-10T19:00"), null);

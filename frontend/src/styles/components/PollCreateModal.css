@@ -140,6 +140,11 @@
   align-self: center;
 }
 
+.poll-option-row:has(.swiss-date-time--open) { position: relative; grid-template-columns: minmax(0, 1fr); }
+.poll-option-row:has(.swiss-date-time--open) .poll-option-row__remove { position: absolute; top: 0; right: 0; }
+.poll-option-row:has(.swiss-date-time--open) .swiss-date-time__label { padding-right: var(--control-height-sm); }
+.poll-option-row:has(.swiss-date-time--open) .swiss-date-time__control { margin-right: var(--control-height-sm); }
+
 .poll-modal-add {
   align-self: flex-start;
 }
