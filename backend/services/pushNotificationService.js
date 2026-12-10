@@ -120,6 +120,17 @@ function buildPollAssignmentPayload({ eveningId, spieljahr }) {
   });
 }
 
+function buildPollUpdatedPayload({ pollId, spieljahr }) {
+  return basePayload({
+    title: "Termin-Umfrage geändert",
+    body: spieljahr
+      ? `Die Umfrage für einen Spieleabend ${spieljahr} hat neue Terminvorschläge. Bitte ergänze deine Abstimmung.`
+      : "Eine Umfrage hat neue Terminvorschläge. Bitte ergänze deine Abstimmung.",
+    tag: `poll-updated-${pollId}`,
+    url: `/umfragen?poll=${encodeURIComponent(pollId)}`,
+  });
+}
+
 function buildPollReminderPayload({ pollId }) {
   return basePayload({
     title: "Deine Abstimmung fehlt noch",
@@ -368,6 +379,15 @@ function sendPollAssignmentNotification({
   });
 }
 
+function sendPollUpdatedNotification({ pollId, actorId, spieljahr, isTestData = false }) {
+  return sendNotificationToUsers({
+    category: "pollCreated",
+    payload: buildPollUpdatedPayload({ pollId, spieljahr }),
+    excludeUserIds: [actorId],
+    isTestData,
+  });
+}
+
 function sendPollFinalizedNotification({
   pollId,
   actorId,
@@ -418,6 +438,7 @@ module.exports = {
   buildEveningUpcomingPayload,
   buildPollAssignmentPayload,
   buildPollCreatedPayload,
+  buildPollUpdatedPayload,
   buildPollFinalizedPayload,
   buildPollReminderPayload,
   buildResultsAvailablePayload,
@@ -431,6 +452,7 @@ module.exports = {
   sendNotificationToUsers,
   sendPollAssignmentNotification,
   sendPollCreatedNotification,
+  sendPollUpdatedNotification,
   sendPollFinalizedNotification,
   sendResultsAvailableNotification,
   sendTestNotification,

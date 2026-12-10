@@ -39,7 +39,7 @@ async function loadPlayerPolls(req) {
     eveningId: { $in: selectedEvenings.map((evening) => evening._id) },
     finalizedOption: history ? { $ne: null } : null,
   }))
-    .select("eveningId options responses finalizedOption")
+    .select("eveningId options optionsVersion responses finalizedOption")
     .populate({
       path: "eveningId",
       select: "date status spielleiterId spieljahr location pollId",

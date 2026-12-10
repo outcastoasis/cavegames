@@ -59,7 +59,11 @@ const contracts = {
   },
   poll: {
     createPoll: { body: { eveningId: v.id, options: v.list(v.object({ date: newPollDate }), 2, 5) } },
-    votePoll: { body: { optionDates: v.list(date, 0, 5), responseStatus: opt(v.choice("available", "unavailable", "pending")) } },
+    updatePoll: { body: {
+      options: v.list(v.object({ _id: opt(v.id), date }), 2, 5),
+      expectedOptionsVersion: v.integer(0, Number.MAX_SAFE_INTEGER, "Die Version"),
+    } },
+    votePoll: { body: { optionDates: v.list(date, 0, 5), responseStatus: opt(v.choice("available", "unavailable", "pending")), expectedOptionsVersion: opt(v.integer(0, Number.MAX_SAFE_INTEGER, "Die Version")) } },
     // Existing historical options can be voted/finalized without rewriting them.
     finalizePoll: { body: { finalizedDate: date } },
     getPlayerPolls: { query: { view: opt(v.choice("open", "history")), year: opt(v.yearParameter), poll: opt(v.id) } },

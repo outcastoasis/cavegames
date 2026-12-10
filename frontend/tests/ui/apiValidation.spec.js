@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mockApi, detail, userId } from "./fixtures/dialogApi";
+import { selectPollDateTime } from "./fixtures/datePicker";
 
 // Switzerland remains the event timezone even for someone using the app abroad.
 test.use({ timezoneId: "Australia/Sydney", reducedMotion: "reduce" });
@@ -24,7 +25,8 @@ test("poll picker only offers quarter hours and sends Swiss winter/summer times 
   const day = dialog.getByLabel("Datum und Zeit für Vorschlag 1", { exact: true });
   await day.click();
   await expect(dialog.locator('.react-datepicker__day--008:not(.react-datepicker__day--outside-month)')).toHaveAttribute("aria-disabled", "true");
-  await day.fill("10.07.2099 19:00");
+  await dialog.locator(".react-datepicker__year-select").selectOption("2099");
+  await dialog.locator(".react-datepicker__month-select").selectOption("6");
   await dialog.locator('.react-datepicker__day--011:not(.react-datepicker__day--outside-month)').click();
   const time = dialog.getByRole("listbox", { name: "Zeit", exact: true });
   await expect(time.getByRole("option")).toHaveCount(96);
@@ -33,9 +35,7 @@ test("poll picker only offers quarter hours and sends Swiss winter/summer times 
   await dialog.getByRole("button", { name: "Fertig", exact: true }).click();
   await dialog.getByRole("button", { name: "Termin hinzufügen" }).click();
   const second = dialog.getByLabel("Datum und Zeit für Vorschlag 2", { exact: true });
-  await second.fill("10.12.2099 19:00");
-  await second.click();
-  await dialog.getByRole("option", { name: "19:30", exact: true }).click();
+  await selectPollDateTime(dialog, 2, "2099-12-10T19:30", { close: false });
   await expect(dialog.getByRole("option", { name: "19:30", exact: true })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("swiss-quarter-hour-picker.png") });
   for (const field of [day, second]) {
@@ -60,7 +60,7 @@ test("calendar Escape closes the selection first and restores focus inside the p
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("listbox", { name: "Zeit", exact: true })).toHaveCount(0);
   await expect(dialog).toBeVisible();
-  await expect(input).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Datum und Zeit auswählen", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
@@ -87,7 +87,7 @@ test("Australian DST does not remove Swiss time options and Swiss DST disables i
   await expect(dialog.getByRole("option", { name: "03:00", exact: true })).toBeInViewport();
 });
 
-test("typed non-quarter minutes keep the draft and cannot submit a poll", async ({ page }) => {
+test("poll dates can only be chosen through the picker", async ({ page }) => {
   const state = await mockApi(page);
   Object.assign(state.evening, { status: "offen", date: null, games: [] });
   let writes = 0;
@@ -96,10 +96,18 @@ test("typed non-quarter minutes keep the draft and cannot submit a poll", async 
   await page.getByRole("button", { name: "Umfrage erstellen", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Umfrage erstellen", exact: true });
   const input = dialog.getByLabel("Datum und Zeit für Vorschlag 1", { exact: true });
-  await input.fill("10.12.2099 19:07");
-  await dialog.getByRole("button", { name: "Umfrage speichern", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("Viertelstunden");
-  await expect(input).toHaveValue("10.12.2099 19:07");
+  await expect(input).toHaveAttribute("readonly", "");
+  await expect(input).toHaveAttribute("inputmode", "none");
+  await input.focus();
+  await input.pressSequentially("10.12.2099 19:07");
+  await expect(input).toHaveValue("");
+  await input.press("Enter");
+  await expect(dialog.getByRole("listbox", { name: "Zeit", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Manuell eingeben", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Fertig", exact: true }).click();
+  await dialog.getByRole("button", { name: "Umfrage speichern", exact: true }).press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Mindestens zwei");
+  await expect(input).toHaveValue("");
   expect(writes).toBe(0);
 });
 
@@ -114,8 +122,8 @@ for (const width of [360, 320]) {
     await dialog.getByRole("button", { name: "Termin hinzufügen" }).click();
     const first = dialog.getByLabel("Datum und Zeit für Vorschlag 1", { exact: true });
     const second = dialog.getByLabel("Datum und Zeit für Vorschlag 2", { exact: true });
-    await first.fill("10.12.2099 19:00");
-    await second.fill("11.12.2099 19:15");
+    await selectPollDateTime(dialog, 1, "2099-12-10T19:00");
+    await selectPollDateTime(dialog, 2, "2099-12-11T19:15");
     expect(await first.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await second.click();
     await expect(dialog.locator(".react-datepicker")).toBeVisible();

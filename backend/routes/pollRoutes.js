@@ -5,6 +5,7 @@ const checkRole = require("../middleware/checkRole");
 
 const {
   createPoll,
+  updatePoll,
   getPoll,
   getAllPolls,
   getPlayerPolls,
@@ -25,6 +26,7 @@ router.use(checkAuth);
 router.post("/", checkEveningRole(["spielleiter", "admin"], { fromBody: true }), createPoll); // Umfrage anlegen
 router.get("/player", getPlayerPolls);
 router.get("/:id", getPoll); // Umfrage anzeigen
+router.patch("/:id", checkRole("admin"), updatePoll);
 router.patch("/:id/vote", votePoll); // Stimme abgeben
 router.patch("/:id/finalize", checkPollRole("spielleiter"), finalizePoll);
 router.patch("/:id/reopen", checkRole("admin"), reopenPoll);

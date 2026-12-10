@@ -59,7 +59,7 @@ const notificationCategories = [
   {
     key: "pollCreated",
     title: "Neue Umfragen",
-    description: "Wenn jemand anderes eine neue Termin-Umfrage erstellt.",
+    description: "Wenn jemand anderes eine Termin-Umfrage erstellt oder neue Terminvorschläge ergänzt.",
     icon: ListChecks,
   },
   {

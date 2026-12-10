@@ -15,6 +15,7 @@ const {
 } = require("../services/eveningPlanningService");
 const {
   sendPollCreatedNotification,
+  sendPollUpdatedNotification,
   sendPollFinalizedNotification,
 } = require("../services/pushNotificationService");
 
@@ -87,6 +88,68 @@ exports.createPoll = async (req, res) => {
   }
 };
 
+// Match options by their stable ID, never by date or array position.
+exports.updatePoll = async (req, res) => {
+  try {
+    const { options, expectedOptionsVersion } = req.body;
+    const dates = options.map((option) => parsePlanningDate(option.date));
+    const ids = options.filter((option) => option._id).map((option) => option._id);
+    if (new Set(dates.map(Number)).size !== dates.length || new Set(ids).size !== ids.length) {
+      throw new PlanningError(400, "Terminvorschläge und Auswahl-IDs müssen unterschiedlich sein.");
+    }
+    const result = await withPlanning(req, { pollId: req.params.id, manage: true }, async ({ evening, poll, session }) => {
+      assertOpenPoll(evening, poll);
+      if ((poll.optionsVersion ?? 0) !== expectedOptionsVersion) {
+        throw new PlanningError(409, "Die Umfrage wurde inzwischen bearbeitet. Bitte neu laden und die Änderungen erneut prüfen.");
+      }
+      const existing = new Map(poll.options.map((option) => [String(option._id), option]));
+      const added = options.some((option) => !option._id);
+      const nextOptions = options.map((option, index) => {
+        const previous = option._id ? existing.get(option._id) : null;
+        if (option._id && !previous) {
+          throw new PlanningError(400, "Die Auswahl enthält einen unbekannten Terminvorschlag.");
+        }
+        // Keep unchanged legacy dates valid; corrected/new dates follow creation rules.
+        if (!previous || Number(previous.date) !== Number(dates[index])) {
+          require("../middleware/validateInput").newPollDate(option.date, `body.options.${index}.date`);
+        }
+        return previous
+          ? { _id: previous._id, date: dates[index], votes: previous.votes }
+          : { date: dates[index], votes: [] };
+      });
+      if (nextOptions.length === poll.options.length && nextOptions.every((option, index) =>
+        String(option._id) === String(poll.options[index]._id) && Number(option.date) === Number(poll.options[index].date))) {
+        return { poll, added: false, spieljahr: evening.spieljahr };
+      }
+      poll.options = nextOptions;
+      const voters = new Set(poll.options.flatMap((option) => option.votes.map(String)));
+      // Losing a last selection means pending, never an implicit decline.
+      // Declines only apply to the options the user actually saw.
+      if (poll.responses !== undefined) {
+        poll.responses = poll.responses.filter((response) => response.status === "available"
+          ? voters.has(String(response.userId)) : !added);
+      }
+      poll.optionsVersion = expectedOptionsVersion + 1;
+      await poll.save({ session });
+      return { poll, added, spieljahr: evening.spieljahr };
+    });
+    res.json(result.poll);
+    if (result.added) setImmediate(() => {
+      sendPollUpdatedNotification({
+        pollId: result.poll._id,
+        actorId: req.user._id,
+        spieljahr: result.spieljahr,
+        isTestData: req.isTestMode,
+      }).catch((error) => console.error("Push-Versand für geänderte Umfrage fehlgeschlagen:", error.message));
+    });
+  } catch (err) {
+    if (sendInputError(res, err)) return;
+    if (sendPlanningError(res, err)) return;
+    console.error("Poll Update Error:", err);
+    res.status(500).json({ error: "Umfrage konnte nicht bearbeitet werden" });
+  }
+};
+
 // 📄 Umfrage anzeigen
 exports.getPoll = async (req, res) => {
   try {
@@ -132,6 +195,9 @@ exports.votePoll = async (req, res) => {
     }
     await withPlanning(req, { pollId: req.params.id }, async ({ evening, poll, session }) => {
       assertOpenPoll(evening, poll);
+      if ((poll.optionsVersion ?? 0) !== (req.body.expectedOptionsVersion ?? 0)) {
+        throw new PlanningError(409, "Die Terminvorschläge wurden geändert. Bitte neu laden und deine Auswahl erneut prüfen.");
+      }
       await referenceUser(req, userId, session, { account: true });
       const available = new Set(poll.options.map((option) => option.date.toISOString()));
       if ([...selected].some((date) => !available.has(date))) {

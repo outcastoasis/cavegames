@@ -113,6 +113,24 @@ test("push delivery and diagnostics with isolated MongoDB and no external push t
     assert.equal(calls.length, 1);
   });
 
+  await t.test("new poll options notify existing voters too, respecting preferences and test mode", async () => {
+    await reset();
+    await subscribe(admin, "admin");
+    await subscribe(player, "player");
+    const message = { pollId: "poll-1", actorId: admin._id, spieljahr: 2090 };
+    assert.equal((await push.sendPollUpdatedNotification(message)).sent, 1);
+    assert.equal(calls[0].subscription.endpoint, endpoint("player"));
+    assert.equal(calls[0].payload.title, "Termin-Umfrage geändert");
+    assert.match(calls[0].payload.body, /2090.*neue Terminvorschläge/);
+    assert.equal(calls[0].payload.url, "/umfragen?poll=poll-1");
+    assert.equal(calls[0].payload.tag, "poll-updated-poll-1");
+    assert.equal(calls[0].payload.badge, "/icons/notification-badge.png");
+    await NotificationPreference.create({ userId: player._id, pollCreated: false });
+    assert.equal((await push.sendPollUpdatedNotification(message)).sent, 0);
+    assert.equal((await push.sendPollUpdatedNotification({ ...message, isTestData: true })).skipped, true);
+    assert.equal(calls.length, 1);
+  });
+
   await t.test("week-ahead reminders only send for fixed real evenings on the target day and deduplicate", async () => {
     await reset();
     await subscribe(admin, "admin");

@@ -69,7 +69,11 @@ for (const [name, path, button, title, label] of modalCases) {
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: title, exact: true });
     await expect(dialog).toBeVisible();
-    if (label) await expect(label === "Spieljahr" ? dialog.getByRole("combobox", { name: label, exact: true }) : dialog.getByLabel(label, { exact: true })).toBeFocused();
+    if (label) {
+      const picker = label.startsWith("Datum und Zeit") && await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches);
+      await expect(picker ? dialog.getByRole("button", { name: `${label} auswählen`, exact: true }) :
+        label === "Spieljahr" ? dialog.getByRole("combobox", { name: label, exact: true }) : dialog.getByLabel(label, { exact: true })).toBeFocused();
+    }
     if (name === "close year") await expect(dialog.getByRole("heading", { name: title })).toBeFocused();
     await checkDialog(page, dialog);
     await page.mouse.click(2, 2);
@@ -90,7 +94,8 @@ test("date editor retains input and announces validation beside its field", asyn
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Termin bearbeiten" });
   const input = dialog.getByLabel("Datum und Zeit", { exact: true });
-  await expect(input).toBeFocused();
+  const touch = await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches);
+  await expect(touch ? dialog.getByRole("button", { name: "Datum und Zeit auswählen", exact: true }) : input).toBeFocused();
   await checkDialog(page, dialog);
   await input.fill("");
   await dialog.getByRole("button", { name: "Speichern", exact: true }).click();

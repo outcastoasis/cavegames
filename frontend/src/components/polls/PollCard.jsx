@@ -59,7 +59,10 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
     const submitted = form.draft;
     setForm((previous) => ({ ...previous, saving: true, error: "", conflict: false }));
     try {
-      await API.patch(`/polls/${poll._id}/vote`, { optionDates: submitted.optionDates, responseStatus: submitted.status });
+      await API.patch(`/polls/${poll._id}/vote`, {
+        optionDates: submitted.optionDates, responseStatus: submitted.status,
+        expectedOptionsVersion: poll.optionsVersion ?? 0,
+      });
       if (!mounted.current) return;
       setForm((previous) => ({ ...previous, saved: submitted, uncertain: false }));
       await onRefresh();
@@ -80,7 +83,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
       savingRef.current = false;
       if (mounted.current) setForm((previous) => ({ ...previous, saving: false }));
     }
-  }, [disabled, readOnly, changed, form.draft, poll._id, onRefresh]);
+  }, [disabled, readOnly, changed, form.draft, poll._id, poll.optionsVersion, onRefresh]);
 
   useEffect(() => {
     const retrying = form.saving && form.uncertain && !form.error;

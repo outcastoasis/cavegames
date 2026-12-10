@@ -53,7 +53,12 @@ export default function useModalFocus(dialogRef, overlayRef, { onClose, busy, in
       const field = [...dialog.querySelectorAll("input:not([type='hidden']), select, textarea")].find(available);
       const target = handlers.current.loading ? dialog :
         available(preferred) ? preferred : field || tabbable(dialog)[0] || dialog;
-      target.focus({ preventScroll: true });
+      // Composite pickers can supply a non-text focus target on touch devices.
+      // Initial dialog focus must not summon the mobile keyboard implicitly.
+      const proxyId = target.getAttribute("data-touch-focus-target");
+      const proxy = proxyId && window.matchMedia("(any-pointer: coarse)").matches
+        ? document.getElementById(proxyId) : null;
+      (available(proxy) && dialog.contains(proxy) ? proxy : target).focus({ preventScroll: true });
     };
     entry.focusInitial = focusInitial;
     stack.push(entry);

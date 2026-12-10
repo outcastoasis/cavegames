@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { selectPollDateTime } from "./fixtures/datePicker";
 
 const userId = "64b000000000000000000001";
 const otherId = "64b000000000000000000002";
@@ -26,10 +27,10 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
       spielleiterId: index === 0 ? user : other, location: "Spielkeller", games: [], pollId: _id,
     },
     finalizedOption: index >= 3 ? dates[0] : null,
-    options: dates.map((date, option) => ({ date, votes: [other, ...(voted && option === index ? [user] : [])] })),
+    options: dates.map((date, option) => ({ _id: `64b00000000000000000${index}00${option}`, date, votes: [other, ...(voted && option === index ? [user] : [])] })),
   }));
   const state = {
-    user, polls, votes: [], lostVotes: new Set(), holdRead: false, readReleases: [], finalizations: [], openReads: 0, historyReads: [], failLoad,
+    user, polls, edits: [], failEdits: false, votes: [], lostVotes: new Set(), holdRead: false, readReleases: [], finalizations: [], openReads: 0, historyReads: [], failLoad,
     failHistory: false, failVoteMessage: "Speichern ist offline.", failVotes: new Set(), conflictVotes: new Set(), conflictFinalize: false, holdVotes: new Set(), releases: new Map(),
   };
   await page.addInitScript((enabled) => localStorage.setItem("testModeEnabled", String(enabled)), testMode);
@@ -100,7 +101,20 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
       participantRefs: [], pollId: { _id: poll._id },
     })));
     const detail = /^\/polls\/([^/]+)$/.exec(path);
-    if (detail) return json(polls.find((poll) => poll._id === detail[1]));
+    if (detail) {
+      const poll = polls.find((poll) => poll._id === detail[1]);
+      if (request.method() === "PATCH") {
+        const body = request.postDataJSON();
+        state.edits.push(body);
+        if (state.failEdits) return json({ error: "Die Umfrage wurde inzwischen bearbeitet. Bitte neu laden." }, 409);
+        poll.options = body.options.map((option) => ({ ...option,
+          _id: option._id || `64b00000000000000000888${poll.options.length}`,
+          votes: poll.options.find((previous) => previous._id === option._id)?.votes || [],
+        }));
+        poll.optionsVersion = body.expectedOptionsVersion + 1;
+      }
+      return json(poll);
+    }
     throw new Error(`Unexpected API request: ${request.method()} ${url.pathname}`);
   });
   return state;
@@ -768,6 +782,87 @@ test("admin cards show unique responses and decline names using the existing lay
   await expect(adminCard.locator(".polls-responses")).toContainText("Kein Termin möglich: 1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("polls-admin.png"), fullPage: true });
+});
+
+test("admin editing keeps option IDs and shows vote warnings before saving", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  state.user.role = "admin";
+  const original = JSON.parse(JSON.stringify(state.polls[0].options));
+  await page.goto("/admin/polls");
+  await page.locator(".admin-poll-card--active").first().getByRole("button", { name: "Umfrage bearbeiten" }).click();
+  const dialog = page.getByRole("dialog", { name: "Umfrage bearbeiten" });
+  await expect(dialog.getByRole("note")).toContainText("bleiben dessen Stimmen erhalten");
+  await expect(dialog.getByRole("note")).toContainText("dauerhaft gelöscht");
+  await selectPollDateTime(dialog, 1, "2090-12-12T19:15");
+  await dialog.getByRole("button", { name: "Umfrage speichern" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.edits[0]).toEqual({ expectedOptionsVersion: 0, options: [
+    { _id: original[0]._id, date: "2090-12-12T18:15:00.000Z" },
+    { _id: original[1]._id, date: original[1].date },
+  ] });
+  expect(state.polls[0].options[0].votes).toEqual(original[0].votes);
+  expect(await page.locator(".admin-poll-card--finalized").getByRole("button", { name: "Umfrage bearbeiten" }).count()).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath("admin-poll-edited.png"), fullPage: true });
+});
+
+test("admin replacing an option warns about deleted votes, new empty options and push", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  state.user.role = "admin";
+  const retainedId = state.polls[0].options[1]._id;
+  await page.goto("/admin/polls");
+  await page.locator(".admin-poll-card--active").first().getByRole("button", { name: "Umfrage bearbeiten" }).click();
+  const dialog = page.getByRole("dialog", { name: "Umfrage bearbeiten" });
+  await dialog.getByRole("button", { name: "Terminvorschlag 1 entfernen" }).click();
+  await expect(dialog.getByRole("status")).toContainText("insgesamt 1 Stimme dauerhaft gelöscht");
+  await dialog.getByRole("button", { name: "Termin hinzufügen" }).click();
+  await selectPollDateTime(dialog, 2, "2090-12-10T19:00");
+  await expect(dialog.getByRole("status")).toContainText("Push-Benachrichtigung");
+  await expect(dialog.getByText("Neuer Vorschlag · 0 Stimmen", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("admin-poll-edit-warning.png"), fullPage: true });
+  await dialog.getByRole("button", { name: "Umfrage speichern" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.edits[0].options).toEqual([
+    { _id: retainedId, date: dates[1] }, { date: "2090-12-10T18:00:00.000Z" },
+  ]);
+  expect(state.polls[0].options[1].votes).toEqual([]);
+});
+
+test("admin edit errors preserve the draft and cancellation leaves the poll intact", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.user.role = "admin";
+  state.failEdits = true;
+  const before = JSON.parse(JSON.stringify(state.polls[0]));
+  await page.goto("/admin/polls");
+  await page.locator(".admin-poll-card--active").first().getByRole("button", { name: "Umfrage bearbeiten" }).click();
+  const dialog = page.getByRole("dialog", { name: "Umfrage bearbeiten" });
+  const field = dialog.getByLabel("Datum und Zeit für Vorschlag 1", { exact: true });
+  await selectPollDateTime(dialog, 1, "2090-12-12T19:00");
+  await dialog.getByRole("button", { name: "Umfrage speichern" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("inzwischen bearbeitet");
+  await expect(field).toHaveValue("12.12.2090 19:00");
+  await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.polls[0]).toEqual(before);
+});
+
+test("option edits discard obsolete unsaved votes with an explanation after a verified refresh", async ({ page }) => {
+  const state = await mockPollApi(page);
+  state.failVotes.add(ids[0]);
+  await page.goto("/umfragen");
+  await decline(page).check();
+  await failed(page);
+  state.polls[0].optionsVersion = 1;
+  state.polls[0].options[0].date = "2090-12-12T18:00:00.000Z";
+  state.conflictVotes.add(ids[0]);
+  await retry(page).click();
+  await expect(page.locator(".polls-notice")).toContainText("Terminvorschläge wurden geändert");
+  await expect(decline(page)).not.toBeChecked();
+  expect(await guarded(page)).toBe(false);
+  state.failVotes.clear();
+  state.conflictVotes.clear();
+  await decline(page).check();
+  await saved(page);
 });
 
 test("keyboard operation saves a decline and preserves history focus", async ({ page }) => {

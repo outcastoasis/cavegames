@@ -20,6 +20,8 @@ const pollSchema = new mongoose.Schema(
       unique: true, // nur 1 Umfrage pro Abend erlaubt
     },
     options: [optionSchema],
+    // Only option edits advance this version; votes may arrive while an admin edits.
+    optionsVersion: { type: Number, default: 0, min: 0 },
     responses: {
       type: [responseSchema],
       default: undefined,

@@ -10,6 +10,7 @@ import {
   Clock3,
   ExternalLink,
   LockKeyhole,
+  Pencil,
   RotateCcw,
   Trash2,
   Users,
@@ -103,6 +104,7 @@ export default function AdminPolls() {
   const [polls, setPolls] = useState([]);
   const [eveningsWithoutPoll, setEveningsWithoutPoll] = useState([]);
   const [selectedPollEveningId, setSelectedPollEveningId] = useState(null);
+  const [editingPoll, setEditingPoll] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [confirmAction, setConfirmAction] = useState(null);
@@ -155,7 +157,7 @@ export default function AdminPolls() {
     }
     return true;
   }, [startRequest]);
-  usePageRefresh(fetchPolls, { blocked: actionBusy });
+  usePageRefresh(fetchPolls, { blocked: actionBusy || Boolean(editingPoll) });
 
   useEffect(() => {
     setTitle("Umfragenverwaltung");
@@ -272,6 +274,7 @@ export default function AdminPolls() {
             {activePolls.map((poll) => (
               <PollAdminCard
                 key={poll._id}
+                onEdit={() => setEditingPoll(poll)}
                 onDelete={() =>
                   setConfirmAction({ type: "delete", poll })
                 }
@@ -313,6 +316,18 @@ export default function AdminPolls() {
           eveningId={selectedPollEveningId}
           onClose={() => setSelectedPollEveningId(null)}
           onSuccess={handlePollCreated}
+        />
+      )}
+
+      {editingPoll && (
+        <PollCreateModal
+          key={editingPoll._id}
+          poll={editingPoll}
+          onClose={() => setEditingPoll(null)}
+          onSuccess={() => {
+            setToastMessage("Umfrage aktualisiert");
+            fetchPolls();
+          }}
         />
       )}
 
@@ -413,7 +428,7 @@ function MissingPollCard({ evening, onCreate, onOpen }) {
   );
 }
 
-function PollAdminCard({ onDelete, onFinalize, onOpen, onReopen, poll }) {
+function PollAdminCard({ onDelete, onEdit, onFinalize, onOpen, onReopen, poll }) {
   const finalized = Boolean(poll.finalizedOption);
   const evening = poll.eveningId;
   const eveningId = getEveningId(poll);
@@ -519,6 +534,17 @@ function PollAdminCard({ onDelete, onFinalize, onOpen, onReopen, poll }) {
 
       <PollResponses poll={poll} />
       <div className="admin-poll-card__actions">
+        {!finalized && onEdit && (
+          <Button
+            aria-label="Umfrage bearbeiten"
+            onClick={onEdit}
+            leadingIcon={<Pencil size={18} />}
+            size="sm"
+            variant="secondary"
+          >
+            Bearbeiten
+          </Button>
+        )}
         {eveningId && (
           <Button
             aria-label="Spielabend öffnen"

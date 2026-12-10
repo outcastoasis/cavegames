@@ -65,6 +65,8 @@ export default function Polls() {
         const removedDrafts = previous.polls.filter((poll) =>
           !response.data.polls.some((entry) => entry._id === poll._id) &&
           getPendingChanges(`poll:${poll._id}`)?.dirty);
+        const changedOptions = previous.polls.some((poll) => response.data.polls.some((entry) =>
+          entry._id === poll._id && (entry.optionsVersion ?? 0) !== (poll.optionsVersion ?? 0)));
         // A successful overview is authoritative: an unavailable poll can no
         // longer accept this draft. Unmount it and clear its navigation guard.
         // Subsequent refreshes cannot repeat the notice for the removed card.
@@ -72,7 +74,9 @@ export default function Polls() {
           ? removedDrafts.length === 1
             ? "Eine Umfrage ist nicht mehr offen. Deine ungespeicherte Auswahl dazu wurde automatisch entfernt."
             : `${removedDrafts.length} Umfragen sind nicht mehr offen. Deine ungespeicherten Auswahlen dazu wurden automatisch entfernt.`
-          : previous.notice || "" };
+          : changedOptions
+            ? "Die Terminvorschläge wurden geändert. Deine gespeicherten Stimmen wurden übernommen, soweit die Vorschläge noch bestehen. Bitte prüfe deine Auswahl erneut; ungespeicherte Eingaben wurden zurückgesetzt."
+            : previous.notice || "" };
       });
       setLoadError("");
       return response.data;
@@ -147,7 +151,7 @@ export default function Polls() {
       <section className="polls-section" aria-labelledby="open-polls-title">
         <div className="polls-section-heading"><h2 id="open-polls-title">Offene Umfragen</h2><span>{data.polls.length}</span></div>
         <div className="polls-list">
-          {data.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user}
+          {data.polls.map((poll) => <PollCard key={`${poll._id}:${poll.optionsVersion ?? 0}`} poll={poll} user={user}
             busy={pendingFinalize?.poll._id === poll._id} onRefresh={fetchPolls} onFinalize={setPendingFinalize}
             onSaveError={reportSaveError} />)}
           {!data.polls.length && !loadError && <Card className="polls-empty-state" variant="muted">
