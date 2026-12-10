@@ -47,7 +47,7 @@ for (const testMode of [false, true]) {
 
 test("a missing referenced record rejects the write rather than creating a dangling reference", async (t) => {
   t.mock.method(Game.collection, "updateOne", async () => ({ matchedCount: 0 }));
-  await assert.rejects(referenceGame({ isTestMode: false }, otherId, new TestSession()), { status: 409 });
+  await assert.rejects(referenceGame({ isTestMode: false }, otherId, new TestSession()), { status: 400 });
 });
 
 test("deactivation save shares the transaction and does not overwrite its reference lock version", async (t) => {

@@ -5,6 +5,8 @@ const { OperationError } = require("../services/appOperationService");
 const service = require("../services/backupService");
 const { MAX_FILE_BYTES } = require("../services/backupFormatService");
 const router = require("../utils/appRouter")();
+const { validatePayload } = require("../middleware/validateInput");
+const { choice, sendInputError } = require("../utils/inputValidation");
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 3, fieldSize: 2000 },
@@ -26,8 +28,10 @@ const actor = (req) => ({
 const wrap = (handler) => async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
+    validatePayload(req, { body: req.route.path === "/restore" ? { confirmSafety: choice("true", "false") } : {} });
     await handler(req, res);
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (error instanceof OperationError)
       return res.status(error.status).json({ error: error.message });
     console.error("Backup-Aktion fehlgeschlagen:", error.message);

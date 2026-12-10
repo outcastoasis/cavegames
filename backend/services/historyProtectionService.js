@@ -76,9 +76,9 @@ async function referenceInfo(ids, definitions, session) {
 const userReferenceInfo = (ids, session) => referenceInfo(ids, userReferences, session);
 const gameReferenceInfo = (ids, session) => referenceInfo(ids, gameReferences, session);
 
-async function touchReference(Model, filter, session, message) {
+async function touchReference(Model, filter, session, message, status = 409) {
   const result = await Model.updateOne(filter, { $inc: { __v: 1 } }, { session, timestamps: false });
-  if (result.matchedCount !== 1) throw new HistoryError(409, message);
+  if (result.matchedCount !== 1) throw new HistoryError(status, message);
 }
 
 // A write on the referenced document serializes reference creation against
@@ -89,7 +89,7 @@ async function referenceUser(req, userId, session, { account = false } = {}) {
     ? { isTestData: { $ne: true } }
     : { $or: [{ isTestData: true }, { _id: req.user._id }] };
   await touchReference(User, { _id: userId, active: true, ...scope }, session,
-    "Der Benutzer ist nicht mehr aktiv oder kann hier nicht zugeteilt werden.");
+    "Der Benutzer ist nicht mehr aktiv oder kann hier nicht zugeteilt werden.", 400);
 }
 
 async function referenceGame(req, gameId, session) {
@@ -97,7 +97,7 @@ async function referenceGame(req, gameId, session) {
   await touchReference(Game, {
     _id: gameId, archived: { $ne: true },
     ...(!req.isTestMode ? { isTestData: { $ne: true } } : {}),
-  }, session, "Das Spiel ist archiviert, nicht mehr vorhanden oder in diesem Bereich nicht verfügbar.");
+  }, session, "Das Spiel ist archiviert, nicht mehr vorhanden oder in diesem Bereich nicht verfügbar.", 400);
 }
 
 async function lockForDeletion(Model, filter, session) {

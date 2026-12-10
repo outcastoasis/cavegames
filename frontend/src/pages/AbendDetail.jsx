@@ -6,6 +6,7 @@ import { requestMessage, saveMessage } from "../services/requestState";
 // src/pages/AbendDetail.jsx
 import { useCallback, useEffect, useState, useRef } from "react";
 import Dialog from "../components/ui/Dialog";
+import SwissDateTimeInput from "../components/forms/SwissDateTimeInput";
 import { useParams, useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
 import usePendingChanges from "../hooks/usePendingChanges";
@@ -203,7 +204,8 @@ export default function AbendDetail() {
       return;
     }
 
-    const nextDate = swissDateTimeInputToIso(dateEditValue);
+    const nextDate = dateEditValue === toSwissDateTimeInputValue(abend.date)
+      ? abend.date : swissDateTimeInputToIso(dateEditValue);
     if (!nextDate) {
       setDateEditError("Bitte einen gültigen Termin auswählen.");
       return;
@@ -311,11 +313,11 @@ export default function AbendDetail() {
     }));
 
     const hasInvalidScore = scores.some(
-      (score) => !Number.isFinite(score.points) || score.points < 0,
+      (score) => !Number.isInteger(score.points) || score.points < 0 || score.points > 1_000_000,
     );
     if (hasInvalidScore) {
-      setScoreError("Bitte gültige Punkte ab 0 eingeben.");
-      const invalid = scores.find((score) => !Number.isFinite(score.points) || score.points < 0);
+      setScoreError("Bitte ganze Punkte von 0 bis 1000000 eingeben. Ein leeres Feld zählt als 0.");
+      const invalid = scores.find((score) => !Number.isInteger(score.points) || score.points < 0 || score.points > 1_000_000);
       scoreInputRefs.current[`${gameId}-${invalid?.userId}`]?.focus();
       return;
     }
@@ -943,10 +945,12 @@ export default function AbendDetail() {
                             aria-labelledby={`score-label-${game._id} score-name-${game._id}-${s.userId}`}
                             aria-describedby={`game-title-${game._id}${scoreError ? ` score-error-${game._id}` : ""}`}
                             aria-invalid={Number(getScoreInputValue(game._id, s.userId, s.points)) < 0 ||
-                              !Number.isFinite(Number(getScoreInputValue(game._id, s.userId, s.points))) || undefined}
+                              Number(getScoreInputValue(game._id, s.userId, s.points)) > 1_000_000 ||
+                              !Number.isInteger(Number(getScoreInputValue(game._id, s.userId, s.points))) || undefined}
                             disabled={savingGameId === game._id}
                             type="number"
                             min="0"
+                            max="1000000"
                             step="1"
                             className="abenddetail-score-input"
                             value={getScoreInputValue(
@@ -1100,20 +1104,15 @@ export default function AbendDetail() {
             className="abenddetail-date-modal-form"
             onSubmit={handleSaveDateEdit}
           >
-            <label>
-              Datum und Uhrzeit
-              <input
-                type="datetime-local"
-                className="abenddetail-date-input"
-                aria-describedby={dateEditError ? "evening-date-error" : undefined}
+              <SwissDateTimeInput
+                describedBy={dateEditError ? "evening-date-error" : undefined}
                 value={dateEditValue}
-                onChange={(event) => {
-                  setDateEditValue(event.target.value);
+                onChange={(value) => {
+                  setDateEditValue(value);
                   setDateEditError("");
                 }}
                 disabled={savingDateEdit}
               />
-            </label>
             {dateEditError && (
               <p id="evening-date-error" role="alert" className="abenddetail-date-modal-error">
                 {dateEditError}

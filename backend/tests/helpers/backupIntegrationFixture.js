@@ -95,6 +95,8 @@ async function routeServer(t) {
   app.use(testModeMiddleware);
   app.use("/api", ops.operationMiddleware);
   app.use("/api/users", require("../../routes/userRoutes"));
+  app.use("/api/games", require("../../routes/gameRoutes"));
+  app.use("/api/stats", require("../../routes/statsRoutes"));
   app.use("/api/auth", require("../../routes/auth"));
   app.use("/api/backups", require("../../routes/backupRoutes"));
   app.use("/api/years", require("../../routes/yearRoutes"));
@@ -125,13 +127,14 @@ async function routeServer(t) {
       );
   });
   app.use("/api", tracked);
+  app.use(require("../../middleware/apiError"));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const request = async (
     path,
-    { user, token, method = "GET", body, ticket, signal, testMode = false } = {},
+    { user, token, method = "GET", body, rawBody, contentType = "application/json", ticket, signal, testMode = false } = {},
   ) => {
     const access =
       token ||
@@ -154,11 +157,11 @@ async function routeServer(t) {
           ...(access ? { Authorization: `Bearer ${access}` } : {}),
           ...(ticket ? { "X-Backup-Ticket": ticket } : {}),
           ...(testMode ? { "X-Test-Mode": "true" } : {}),
-          ...(body && !(body instanceof FormData)
-            ? { "Content-Type": "application/json" }
+          ...(rawBody !== undefined || body && !(body instanceof FormData)
+            ? { "Content-Type": contentType }
             : {}),
         },
-        ...(body
+        ...(rawBody !== undefined ? { body: rawBody } : body
           ? { body: body instanceof FormData ? body : JSON.stringify(body) }
           : {}),
       },

@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const Evening = require("../models/Evening");
 const Game = require("../models/Game");
 const Poll = require("../models/Poll");
@@ -45,6 +46,7 @@ exports.resetTestEveningData = async (req, res) => {
     const cleanup = await photoCleanup.afterCommit(jobs, true);
     res.json({ message: "Testabend-Daten wurden gelöscht", cleanup });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res
       .status(500)
       .json({ error: "Testabend-Daten konnten nicht gelöscht werden" });
@@ -88,6 +90,7 @@ exports.resetAllTestData = async (req, res) => {
       cleanup,
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Testdaten konnten nicht gelöscht werden" });
   }
 };
@@ -100,6 +103,9 @@ exports.regenerateTestUsers = async (req, res) => {
     });
     res.json({ message: "Testspieler wurden erzeugt", users });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Testspieler konnten nicht erzeugt werden" });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("testMode", module.exports);

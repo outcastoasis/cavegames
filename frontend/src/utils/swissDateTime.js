@@ -12,6 +12,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
 });
 
 const getSwissParts = (dateValue) => {
+  if (dateValue === null || dateValue === undefined || dateValue === "") return null;
   const date = new Date(dateValue);
   if (Number.isNaN(date.getTime())) return null;
 
@@ -27,7 +28,8 @@ const toUtcWallTime = ({ year, month, day, hour = 0, minute = 0, second = 0 }) =
   Date.UTC(year, month - 1, day, hour, minute, second);
 
 export const swissDateTimeToIso = (dateValue, timeValue = "00:00") => {
-  if (!dateValue || !timeValue) return null;
+  if (typeof dateValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateValue) ||
+      typeof timeValue !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue)) return null;
 
   const [year, month, day] = dateValue.split("-").map(Number);
   const [hour, minute] = timeValue.split(":").map(Number);
@@ -57,6 +59,10 @@ export const swissDateTimeToIso = (dateValue, timeValue = "00:00") => {
     utcTime = nextUtcTime;
   }
 
+  const actual = getSwissParts(utcTime);
+  // Reject impossible dates and the missing hour at the spring DST change.
+  if (["year", "month", "day", "hour", "minute"].some((key) =>
+    Number(actual?.[key]) !== ({ year, month, day, hour, minute })[key])) return null;
   return new Date(utcTime).toISOString();
 };
 

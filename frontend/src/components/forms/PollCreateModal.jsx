@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Dialog from "../ui/Dialog";
+import SwissDateTimeInput from "./SwissDateTimeInput";
 import { CalendarPlus, Plus, Trash2 } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
@@ -8,26 +9,6 @@ import {
   swissDateTimeInputToIso,
 } from "../../utils/swissDateTime";
 import "../../styles/components/PollCreateModal.css";
-
-const padDateTimePart = (value) => String(value).padStart(2, "0");
-
-const roundDateTimeToQuarterHour = (value) => {
-  if (!value) return "";
-
-  const [datePart, timePart] = value.split("T");
-  const [year, month, day] = (datePart || "").split("-").map(Number);
-  const [hours, minutes] = (timePart || "").split(":").map(Number);
-  if ([year, month, day, hours, minutes].some(Number.isNaN)) return value;
-
-  const roundedMinutes = Math.round(minutes / 15) * 15;
-  const roundedDate = new Date(year, month - 1, day, hours, roundedMinutes);
-
-  return `${roundedDate.getFullYear()}-${padDateTimePart(
-    roundedDate.getMonth() + 1,
-  )}-${padDateTimePart(roundedDate.getDate())}T${padDateTimePart(
-    roundedDate.getHours(),
-  )}:${padDateTimePart(roundedDate.getMinutes())}`;
-};
 
 export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
   const [options, setOptions] = useState([{ value: "" }]);
@@ -66,13 +47,12 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
       return;
     }
 
+    const dates = validOptions.map((option) => swissDateTimeInputToIso(option.value));
+    if (dates.some((date) => !date)) return setError("Bitte gültige Termine wählen. Diese Uhrzeit existiert bei der Zeitumstellung möglicherweise nicht.");
+    if (new Set(dates).size !== dates.length) return setError("Die Terminvorschläge müssen unterschiedlich sein.");
     const payload = {
       eveningId,
-      options: validOptions.map((option) => ({
-        date: swissDateTimeInputToIso(
-          roundDateTimeToQuarterHour(option.value),
-        ),
-      })),
+      options: dates.map((date) => ({ date })),
     };
 
     setSubmitting(true);
@@ -107,27 +87,16 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess }) {
         <div className="poll-modal-options">
           {options.map((option, index) => (
             <div key={index} className="poll-option-row">
-              <label className="poll-modal-field poll-modal-field--datetime">
-                <span>Datum und Uhrzeit</span>
-                <input
-                  aria-label={`Datum und Uhrzeit für Vorschlag ${index + 1}`}
-                  className="poll-modal-input"
+              <div className="poll-modal-field poll-modal-field--datetime">
+                <SwissDateTimeInput
+                  dateLabel={`Datum für Vorschlag ${index + 1}`}
+                  timeLabel={`Uhrzeit für Vorschlag ${index + 1} (Schweizer Zeit)`}
                   disabled={submitting}
-                  min={`${getSwissTodayInputValue()}T00:00`}
-                  onBlur={(event) =>
-                    handleChange(
-                      index,
-                      roundDateTimeToQuarterHour(event.target.value),
-                    )
-                  }
-                  onChange={(event) =>
-                    handleChange(index, event.target.value)
-                  }
-                  step="900"
-                  type="datetime-local"
+                  min={getSwissTodayInputValue()}
+                  onChange={(value) => handleChange(index, value)}
                   value={option.value}
                 />
-              </label>
+              </div>
 
               {options.length > 1 && (
                 <Button

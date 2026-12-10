@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 // backend/controllers/authController.js
 const bcrypt = require("bcrypt");
 const User = require("../models/User");
@@ -80,6 +81,7 @@ exports.login = async (req, res) => {
     noStore(res);
     res.status(200).json(auth);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Login-Fehler:", err.message);
     res.status(500).json({ error: "Serverfehler beim Login" });
   }
@@ -131,6 +133,7 @@ exports.refresh = async (req, res) => {
     noStore(res);
     return res.json(createSessionResponse(user));
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Sitzung konnte nicht erneuert werden:", err.message);
     return res.status(500).json({ error: "Sitzung konnte nicht erneuert werden" });
   }
@@ -153,6 +156,7 @@ exports.bootstrapSession = async (req, res) => {
     noStore(res);
     return res.status(201).json(auth);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Sitzungsmigration fehlgeschlagen:", err.message);
     return res.status(500).json({ error: "Sitzung konnte nicht erstellt werden" });
   }
@@ -164,8 +168,11 @@ exports.logout = async (req, res) => {
     noStore(res);
     return res.status(204).send();
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Logout-Fehler:", err.message);
     clearRefreshCookie(res);
     return res.status(204).send();
   }
 };
+
+require("../middleware/validateInput").validatedControllers("auth", module.exports);

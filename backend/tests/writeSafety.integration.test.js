@@ -233,10 +233,10 @@ test("write safety on an isolated real MongoDB replica set", { timeout: 180_000 
     }
     await Evening.updateOne({ _id: s.evening._id }, { $set: { status: "fixiert" } });
     await Game.updateOne({ _id: s.game._id }, { $set: { archived: true } });
-    assert.equal((await add(s, body())).status, 409);
+    assert.equal((await add(s, body())).status, 400);
     await Game.updateOne({ _id: s.game._id }, { $set: { archived: false, isTestData: true } });
-    assert.equal((await add(s, body())).status, 409);
-    assert.equal((await add(s, { requestId: randomUUID(), gameId: new mongoose.Types.ObjectId().toString() })).status, 409);
+    assert.equal((await add(s, body())).status, 400);
+    assert.equal((await add(s, { requestId: randomUUID(), gameId: new mongoose.Types.ObjectId().toString() })).status, 400);
     await Year.updateOne({ year: 2026 }, { $set: { status: "closed" } });
     assert.equal((await add(s, body())).status, 409);
     assert.equal((await Evening.findById(s.evening._id)).games.length, 0);
@@ -267,6 +267,6 @@ test("write safety on an isolated real MongoDB replica set", { timeout: 180_000 
     assert.equal(result.status, 409);
     assert.match(result.data.error, /Eingaben bleiben erhalten/);
     assert.deepEqual((await Evening.findById(saved._id)).games[0].scores.map((score) => score.points), [12, 12]);
-    assert.equal((await call(s, "PATCH", path, { scores: scores(99), expectedVersion: "1" })).status, 409);
+    assert.equal((await call(s, "PATCH", path, { scores: scores(99), expectedVersion: "1" })).status, 400);
   });
 });

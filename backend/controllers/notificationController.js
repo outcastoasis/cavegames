@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const PushSubscription = require("../models/PushSubscription");
 const NotificationPreference = require("../models/NotificationPreference");
 const {
@@ -107,7 +108,7 @@ exports.saveSubscription = async (req, res) => {
           lastSeenAt: new Date(),
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
     );
 
     return res.status(201).json({
@@ -115,6 +116,7 @@ exports.saveSubscription = async (req, res) => {
       subscriptionId: saved._id,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error(
       "Push-Abonnement konnte nicht gespeichert werden:",
       error.message,
@@ -142,6 +144,7 @@ exports.removeSubscription = async (req, res) => {
     });
     return res.json({ enabled: false });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error(
       "Push-Abonnement konnte nicht entfernt werden:",
       error.message,
@@ -159,6 +162,7 @@ exports.getPreferences = async (req, res) => {
     }).lean();
     return res.json(normalizeNotificationPreferences(preferences));
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error(
       "Benachrichtigungseinstellungen konnten nicht geladen werden:",
       error.message,
@@ -179,10 +183,11 @@ exports.updatePreferences = async (req, res) => {
     const preferences = await NotificationPreference.findOneAndUpdate(
       { userId: req.user._id },
       { $set: req.body },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
     ).lean();
     return res.json(normalizeNotificationPreferences(preferences));
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error(
       "Benachrichtigungseinstellungen konnten nicht gespeichert werden:",
       error.message,
@@ -194,3 +199,5 @@ exports.updatePreferences = async (req, res) => {
 };
 
 module.exports.validateSubscription = validateSubscription;
+
+require("../middleware/validateInput").validatedControllers("notification", module.exports);

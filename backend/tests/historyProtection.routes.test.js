@@ -153,7 +153,7 @@ test("archive hides a legacy game from new selections, preserves historical view
   const adminCatalog = await f.request("GET", "/games?includeArchived=true");
   assert.equal(adminCatalog.data.find((g) => g._id === ids.game).canDelete, false);
   assert.equal((await f.request("GET", "/games?includeArchived=true", undefined, { actor: "player" })).status, 403);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 409);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 400);
   const correction = await f.request("PATCH", `/evenings/${ids.evening}/games/${ids.entry}`, {
     scores: [{ userId: ids.admin, points: 8 }, { userId: ids.player, points: 11 }],
   });
@@ -189,7 +189,7 @@ test("scoped administration, self protection, archive validation and field white
     assert.equal(result.status, expected, `${method} ${path}: ${JSON.stringify(result.data)}`);
     assert.deepEqual(f.db, before);
   }
-  assert.equal((await f.request("PATCH", `/games/${ids.game}`, { archived: true, isTestData: true, createdBy: ids.unused })).status, 200);
+  assert.equal((await f.request("PATCH", `/games/${ids.game}`, { archived: true, isTestData: true, createdBy: ids.unused })).status, 400);
   const game = f.db.Game.find((g) => g._id === ids.game);
   assert.equal(game.isTestData, false);
   assert.equal(game.createdBy, ids.admin);
@@ -204,7 +204,7 @@ for (const unavailable of ["archived", "deleted", "wrong scope"]) {
       else f.db.Game.find((g) => g._id === ids.game)[unavailable === "archived" ? "archived" : "isTestData"] = true;
     };
     const before = clone(f.db.Evening);
-    assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 409);
+    assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.game, requestId: "history-save-0001" })).status, 400);
     assert.deepEqual(f.db.Evening, before);
   });
 }
@@ -298,7 +298,7 @@ for (const createFirst of [true, false]) {
     const first = await (createFirst ? create() : remove());
     assert.equal(first.status, createFirst ? 201 : 200);
     const second = await (createFirst ? remove() : create());
-    assert.equal(second.status, 409);
+    assert.equal(second.status, createFirst ? 409 : 400);
     assert.equal(f.db.Evening.length, createFirst ? 1 : 0);
     assert.ok(f.writes.every((w) => w.transaction));
   });
@@ -330,7 +330,7 @@ for (const action of ["participant", "leader", "createEvening", "vote", "createP
     const before = clone(f.db);
     before.User.find((u) => u._id === targetId).active = false;
     const result = await f.request(method, path, body);
-    assert.equal(result.status, 409, JSON.stringify(result.data));
+    assert.equal(result.status, 400, JSON.stringify(result.data));
     assert.deepEqual(f.db, before);
     assert.deepEqual(f.notifications, []);
   });
@@ -371,8 +371,8 @@ test("test evenings may use real available games but live evenings cannot use te
   assert.equal((await f.request("DELETE", `/games/${ids.game}`)).status, 409);
   f.db.Evening = [];
   f.evening({ status: "fixiert", games: [] });
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.testGame, requestId: "history-save-0001" })).status, 409);
-  assert.equal((await f.request("POST", `/evenings/${ids.evening}/participants`, { userId: ids.testUser })).status, 404);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/games`, { gameId: ids.testGame, requestId: "history-save-0001" })).status, 400);
+  assert.equal((await f.request("POST", `/evenings/${ids.evening}/participants`, { userId: ids.testUser })).status, 400);
 });
 
 test("missing references preserve the correct IDs and score order across multiple nested game arrays", async (t) => {

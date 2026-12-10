@@ -553,6 +553,12 @@ separaten Abendfoto-Service aktiviert werden.
 - Kurzlebige JWTs werden automatisch erneuert; Refresh-Geheimnisse werden nur gehasht gespeichert und bei jeder Erneuerung rotiert
 - Passwortwechsel, Deaktivierung und Benutzerlöschung widerrufen alle Langzeitsitzungen des Users
 - Rate-Limiting für Login-Endpunkte
+- API-Eingaben werden vor der Verarbeitung auf Typen, Grenzen und erlaubte Felder geprüft, auch bei Updates und verschachtelten Einträgen. Unbekannte Felder werden abgelehnt; Validierungsfehler führen zu keinen Teiländerungen.
+- Ungültige Eingaben und unzulässige übermittelte Referenzen ergeben `400`, fehlende adressierte Datensätze `404` und Zustands- oder Versionskonflikte `409`. Das bisherige Antwortfeld `error` bleibt erhalten; die gemeinsame Eingabevalidierung ergänzt `code: INVALID_INPUT` und gegebenenfalls feldbezogene Hinweise unter `fields`.
+- Punkte sind ganze Zahlen von **0 bis 1’000’000 je Spieler und Spieleintrag**. Ein leeres Punktefeld beziehungsweise ein übermittelter Score ohne `points` zählt als 0; pro aktuellem Teilnehmer bleibt genau ein Score erforderlich. Andere Datentypen werden nicht in Zahlen umgewandelt.
+- Termineingaben verwenden immer **Schweizer Ortszeit (`Europe/Zurich`)**, auch auf Geräten im Ausland. Die Uhrzeitliste bietet Viertelstunden an. Neue Umfragevorschläge dürfen nicht an vergangenen Schweizer Kalendertagen liegen. Historische Terminkorrekturen bleiben möglich; Kalenderjahr und Spieljahr sind unabhängig. Unveränderte alte Termine werden einschliesslich Sekunden erhalten.
+- Für neue Passwörter gelten mindestens sechs Zeichen und höchstens 72 UTF-8-Bytes. Texte sind begrenzt: Spielname 120, Kategorie 80, Beschreibung und Notizen jeweils 5’000, Bild-URL 2’048 und Ort 120 Zeichen. Die bisherigen Benutzer- und Anzeigenamensgrenzen bleiben bestehen.
+- Neue Verknüpfungen werden innerhalb der bestehenden Transaktionen gegen Löschung, Archivierung und Deaktivierung abgesichert. Testabende dürfen verfügbare Live- und Testspiele nutzen; Liveabende ausschliesslich Livespiele. Spielnamen bleiben bereichsübergreifend eindeutig. Neue Eingaberegeln verändern keine Bestandsdaten oder Schemas; das Backupformat v1 bleibt erhalten.
 
 ---
 

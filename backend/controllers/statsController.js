@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 // backend/controllers/statsController.js
 const { isObjectIdOrHexString } = require("mongoose");
 const Evening = require("../models/Evening");
@@ -54,6 +55,7 @@ exports.getLeaderboard = async (req, res) => {
 
     res.json(result);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("❌ Fehler in getLeaderboard:", err.message);
     res.status(500).json({ error: "Fehler beim Laden der Rangliste" });
   }
@@ -83,6 +85,7 @@ exports.getUserStats = async (req, res) => {
     const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
     res.json({ ...stat, yearStatus, isFinal: yearStatus === YEAR_STATUSES.CLOSED });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("❌ Fehler in getUserStats:", err.message);
     res.status(500).json({ error: "Fehler beim Abrufen der Statistik" });
   }
@@ -141,6 +144,7 @@ exports.getEveningStats = async (req, res) => {
       organizers: organizerMap,
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("❌ Fehler in getEveningStats:", err.message);
     res.status(500).json({ error: "Fehler beim Abrufen der Abendstatistik" });
   }
@@ -186,6 +190,7 @@ exports.getGameStats = async (req, res) => {
 
     res.json(stats);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("❌ Fehler in getGameStats:", err.message);
     res.status(500).json({ error: "Fehler beim Abrufen der Spielstatistik" });
   }
@@ -257,9 +262,12 @@ exports.getUserStatsAllYears = async (req, res) => {
       },
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("❌ Fehler in getUserStatsAllYears:", err.message);
     res
       .status(500)
       .json({ error: "Fehler beim Abrufen der Multi-Year Statistik" });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("stats", module.exports);

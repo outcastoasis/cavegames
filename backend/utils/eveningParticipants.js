@@ -102,8 +102,9 @@ function validateScoresForParticipants(scores, participantIds) {
     if (submittedIds.has(userId)) {
       return "Jeder Teilnehmer darf pro Spiel nur einen Punktestand haben.";
     }
-    if (!Number.isFinite(Number(score.points)) || Number(score.points) < 0) {
-      return "Punkte müssen eine Zahl grösser oder gleich 0 sein.";
+    if (typeof score.points !== "number" || !Number.isInteger(score.points) ||
+        score.points < 0 || score.points > 1_000_000) {
+      return "Punkte müssen eine ganze Zahl von 0 bis 1000000 sein.";
     }
     submittedIds.add(userId);
   }

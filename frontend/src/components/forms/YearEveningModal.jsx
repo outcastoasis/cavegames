@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
+import SwissDateTimeInput from "./SwissDateTimeInput";
 import { CalendarCheck2, Pencil } from "lucide-react";
 import API from "../../services/api";
 import {
@@ -49,20 +50,26 @@ export default function YearEveningModal({
       setError("Spieljahr und Spielleiter sind erforderlich.");
       return;
     }
+    const parsedDate = form.date && form.date === toSwissDateTimeInputValue(evening.date)
+      ? evening.date : form.date ? swissDateTimeInputToIso(form.date) : null;
+    if (form.date && !parsedDate) {
+      setError("Bitte einen gültigen Termin in Schweizer Zeit wählen.");
+      return;
+    }
 
     setSubmitting(true);
     try {
       if (isFixing) {
         await API.patch(`/evenings/${evening._id}/status`, {
           status: "fixiert",
-          date: swissDateTimeInputToIso(form.date),
+          date: parsedDate,
         });
       } else {
         await API.patch(`/evenings/${evening._id}`, {
           spieljahr: Number(form.spieljahr),
           spielleiterId: form.spielleiterId,
           location: form.location.trim() || null,
-          date: form.date ? swissDateTimeInputToIso(form.date) : null,
+          date: parsedDate,
         });
       }
 
@@ -104,17 +111,15 @@ export default function YearEveningModal({
 
       <form className="year-evening-modal__form" onSubmit={handleSubmit}>
         {isFixing ? (
-          <Field label="Datum und Uhrzeit">
-            <input
-              ref={firstFieldRef}
+          <div className="year-evening-modal__field">
+            <SwissDateTimeInput
+              inputRef={firstFieldRef}
               disabled={submitting}
-              onChange={(event) => updateField("date", event.target.value)}
+              onChange={(value) => updateField("date", value)}
               required
-              step="900"
-              type="datetime-local"
               value={form.date}
             />
-          </Field>
+          </div>
         ) : (
           <>
             <Field label="Spieljahr">
@@ -184,15 +189,13 @@ export default function YearEveningModal({
               />
             </Field>
 
-            <Field label="Datum und Uhrzeit">
-              <input
+            <div className="year-evening-modal__field">
+              <SwissDateTimeInput
                 disabled={submitting}
-                onChange={(event) => updateField("date", event.target.value)}
-                step="900"
-                type="datetime-local"
+                onChange={(value) => updateField("date", value)}
                 value={form.date}
               />
-            </Field>
+            </div>
           </>
         )}
 

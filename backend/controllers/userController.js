@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const User = require("../models/User");
 const Evening = require("../models/Evening");
 const bcrypt = require("bcrypt");
@@ -70,6 +71,7 @@ exports.changeOwnPassword = async (req, res) => {
       message: "Passwort geändert. Bitte melde dich erneut an.",
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Eigenes Passwort konnte nicht geändert werden:", err.message);
     return res.status(500).json({ error: "Passwort konnte nicht geändert werden" });
   }
@@ -95,6 +97,7 @@ exports.getAllUsers = async (req, res) => {
     });
     res.json(await withUserReferenceInfo(users));
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Benutzer konnten nicht geladen werden" });
   }
 };
@@ -109,6 +112,7 @@ exports.getUserById = async (req, res) => {
       return res.status(404).json({ error: "Benutzer nicht gefunden" });
     res.json({ ...user.toObject(), imageKey: profileImages.imageKey(user) });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Laden des Benutzers" });
   }
 };
@@ -137,6 +141,7 @@ exports.createUser = async (req, res) => {
     await newUser.save();
     res.status(201).json({ message: "Benutzer erstellt" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Erstellen des Benutzers" });
   }
 };
@@ -194,6 +199,7 @@ exports.updateUser = async (req, res) => {
     });
     res.json({ message: "Benutzer aktualisiert" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Aktualisieren" });
   }
@@ -238,6 +244,7 @@ exports.deleteUser = async (req, res) => {
 
     res.json({ message: "Benutzer gelöscht" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Löschen" });
   }
@@ -248,6 +255,7 @@ exports.removeUserAvatar = async (req, res) => {
     const changed = await profileImages.setImage(req, { publicId: null, url: null, expectedImage: req.body?.expectedImage });
     res.json({ message: "Profilbild entfernt", ...await profileImages.afterChange(changed) });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     if (err instanceof OperationError) return res.status(err.status).json({ error: err.message });
     res.status(500).json({ error: "Profilbild konnte nicht entfernt werden" });
@@ -263,6 +271,7 @@ exports.uploadUserAvatar = async (req, res) => {
     const changed = await profileImages.upload(req);
     res.json({ message: "Profilbild aktualisiert", ...await profileImages.afterChange(changed) });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     if (err instanceof OperationError) return res.status(err.status).json({ error: err.message });
     const msg = err?.message?.toLowerCase() || "";
@@ -301,8 +310,11 @@ exports.selectUserAvatar = async (req, res) => {
     const changed = await profileImages.select(req);
     res.json({ message: "Profilbild aktualisiert", ...await profileImages.afterChange(changed) });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (sendHistoryError(res, error)) return;
     if (error instanceof OperationError) return res.status(error.status).json({ error: error.message });
     res.status(503).json({ error: "Profilbild konnte nicht zugeordnet werden." });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("user", module.exports);

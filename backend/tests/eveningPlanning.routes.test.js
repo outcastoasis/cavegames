@@ -37,7 +37,7 @@ for (const actor of ["admin", "otherLeader"]) {
     const f = await planningFixture(t, { hasPoll: false });
     const result = await f.request("POST", "/polls", {
       eveningId: ids.target,
-      options: dates.map((date) => ({ date, votes: [ids.player] })),
+      options: dates.map((date) => ({ date })),
     }, { actor });
     assert.equal(result.status, 201);
     assert.equal(f.evening().pollId, result.data._id);
@@ -106,7 +106,7 @@ for (const status of ["fixiert", "abgeschlossen", "gesperrt"]) {
       const f = await planningFixture(t, { status });
       const before = JSON.stringify(f.db);
       const result = await f.request("PATCH", `/polls/${ids.poll}/${action}`,
-        action === "vote" ? { optionDates: [dates[1]] } : { finalizedDate: dates[1] });
+        action === "vote" ? { optionDates: [dates[1]] } : action === "finalize" ? { finalizedDate: dates[1] } : {});
       assert.equal(result.status, 409);
       assert.equal(JSON.stringify(f.db), before);
       assert.equal(f.notifications.length, 0);
@@ -179,7 +179,7 @@ for (const action of ["vote", "finalize", "reopen", "delete", "edit-date", "stat
     const path = action === "edit-date" ? `/evenings/${ids.target}` : action === "status"
       ? `/evenings/${ids.target}/status` : `/polls/${ids.poll}${action === "delete" ? "" : `/${action}`}`;
     assert.equal((await f.request(action === "delete" ? "DELETE" : "PATCH", path,
-      { optionDates: [dates[0]], finalizedDate: dates[0], date: manualDate, status: "fixiert" })).status, 409);
+      action === "vote" ? { optionDates: [dates[0]] } : action === "finalize" ? { finalizedDate: dates[0] } : action === "edit-date" ? { date: manualDate } : action === "status" ? { status: "fixiert", date: manualDate } : {})).status, 409);
     assert.equal(JSON.stringify(f.db), before);
   });
 }
@@ -248,7 +248,7 @@ for (const status of ["offen", "abgeschlossen", "gesperrt"]) {
     const f = await planningFixture(t, { status });
     const before = JSON.stringify(f.db);
     assert.equal((await f.request("PATCH", `/evenings/${ids.target}/status`,
-      { status: nextStatus, date: manualDate })).status, 409);
+      nextStatus === "fixiert" ? { status: nextStatus, date: manualDate } : { status: nextStatus })).status, 409);
     assert.equal(JSON.stringify(f.db), before);
   });
 }
@@ -260,11 +260,11 @@ test("gameplay remains unavailable in a planned year", async (t) => {
   assert.equal(JSON.stringify(f.db), before);
 });
 
-test("leader authorization always follows the URL even if the body names a foreign evening", async (t) => {
+test("an authorized leader cannot smuggle an evening ID into the status body", async (t) => {
   const f = await planningFixture(t, { status: "fixiert" });
   assert.equal((await f.request("PATCH", `/evenings/${ids.own}/status`,
-    { eveningId: ids.target, status: "fixiert", date: manualDate }, { actor: "leader" })).status, 200);
-  assert.equal(f.db.evenings[ids.own].date, manualDate);
+    { eveningId: ids.target, status: "fixiert", date: manualDate }, { actor: "leader" })).status, 400);
+  assert.equal(f.db.evenings[ids.own].date, dates[0]);
   assert.equal(f.evening().date, dates[0]);
 });
 

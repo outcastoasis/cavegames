@@ -72,6 +72,7 @@ app.use("/api/test-mode", require("./routes/testModeRoutes"));
 app.use("/api/backups", require("./routes/backupRoutes"));
 app.use("/api/photo-cleanup", require("./routes/photoCleanupRoutes"));
 
+app.use(require("./middleware/apiError"));
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     const isEveningPhotoUpload = req.originalUrl?.includes("/group-photo");

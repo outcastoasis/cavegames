@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const Game = require("../models/Game");
 const mongoose = require("mongoose");
 const { deleteFromCloudinary } = require("../utils/uploadService");
@@ -22,6 +23,7 @@ exports.getGames = async (req, res) => {
     }
     res.json(games);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Spiele:", err.message);
     res.status(500).json({ error: "Fehler beim Laden der Spiele" });
   }
@@ -46,7 +48,7 @@ exports.createGame = async (req, res) => {
       if (req.isTestMode) {
         return res.json(existing);
       }
-      return res.status(400).json({ error: "Spiel bereits vorhanden" });
+      return res.status(409).json({ error: "Spiel bereits vorhanden" });
     }
 
     const newGame = await mongoose.connection.transaction(async (session) => {
@@ -61,6 +63,7 @@ exports.createGame = async (req, res) => {
 
     res.status(201).json(newGame);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     if (err.code === 11000) return res.status(409).json({ error: "Spiel bereits vorhanden" });
     console.error("Fehler beim Erstellen des Spiels:", err.message);
@@ -77,6 +80,7 @@ exports.getGameById = async (req, res) => {
     if (!game) return res.status(404).json({ error: "Spiel nicht gefunden" });
     res.json(game);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Abrufen des Spiels" });
   }
 };
@@ -103,6 +107,7 @@ exports.updateGame = async (req, res) => {
 
     res.json(updated);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     if (["ValidationError", "CastError"].includes(err.name)) return res.status(400).json({ error: "Bitte die Spielfelder prüfen." });
     if (err.code === 11000) return res.status(409).json({ error: "Spielname bereits vergeben" });
@@ -136,7 +141,10 @@ exports.deleteGame = async (req, res) => {
 
     res.json({ message: "Spiel gelöscht" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendHistoryError(res, err)) return;
     res.status(500).json({ error: "Fehler beim Löschen des Spiels" });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("game", module.exports);

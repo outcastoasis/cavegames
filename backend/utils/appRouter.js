@@ -60,6 +60,14 @@ function tracked(handler) {
 
 module.exports = function appRouter() {
   const router = express.Router();
+  const { id, sendInputError } = require("./inputValidation");
+  // Validate IDs before authorization middleware performs its first DB lookup.
+  for (const name of ["id", "userId", "gameEntryId"]) {
+    router.param(name, (req, res, next, value) => {
+      try { req.params[name] = id(value, `params.${name}`); next(); }
+      catch (error) { if (!sendInputError(res, error)) next(error); }
+    });
+  }
   for (const method of [
     "use",
     "get",

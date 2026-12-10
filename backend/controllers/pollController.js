@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 // backend/controllers/pollController.js
 
 const Poll = require("../models/Poll");
@@ -73,6 +74,7 @@ exports.createPoll = async (req, res) => {
       });
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     if (err?.code === 11000) {
       return res.status(409).json({ error: "Umfrage bereits vorhanden" });
@@ -102,6 +104,7 @@ exports.getPoll = async (req, res) => {
 
     res.json(historicalPollObject(poll));
   } catch (err) {
+    if (sendInputError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Laden der Umfrage",
       details: err.message,
@@ -144,6 +147,7 @@ exports.votePoll = async (req, res) => {
     });
     res.json({ message: "Abstimmung erfolgreich gespeichert" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Abstimmung fehlgeschlagen",
@@ -195,6 +199,7 @@ exports.finalizePoll = async (req, res) => {
       });
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Finalisierung fehlgeschlagen",
@@ -213,6 +218,7 @@ exports.deletePoll = async (req, res) => {
 
     res.json({ message: "Umfrage wurde gelöscht" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Löschen der Umfrage",
@@ -235,6 +241,7 @@ exports.reopenPoll = async (req, res) => {
 
     res.json({ message: "Umfrage wurde neu geöffnet" });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Öffnen der Umfrage",
@@ -253,6 +260,7 @@ exports.getPlayerPolls = async (req, res) => {
   try {
     res.json(await loadPlayerPolls(req));
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Spielerumfragen:", err.message);
     res.status(500).json({ error: "Umfragen konnten nicht geladen werden." });
   }
@@ -269,6 +277,7 @@ exports.getAllPolls = async (req, res) => {
 
     res.json(polls.map(historicalPollObject));
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Umfragen:", err.message);
     res.status(500).json({
       error: "Fehler beim Laden der Umfragen",
@@ -276,3 +285,5 @@ exports.getAllPolls = async (req, res) => {
     });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("poll", module.exports);

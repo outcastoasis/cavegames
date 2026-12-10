@@ -109,8 +109,11 @@ test("participation and safe roster corrections through real routes and isolated
       const s = await scenario({ points: 15 });
       const before = await raw(s.evening);
       const result = await remove(s, s[actor], { confirmScoreDeletion: true });
-      assert.equal(result.status, 409);
-      assert.equal(result.data.code, "PARTICIPANT_HAS_POINTS");
+      assert.equal(result.status, 400);
+      assert.equal(result.data.code, "INVALID_INPUT");
+      const withoutObsoleteField = await remove(s, s[actor]);
+      assert.equal(withoutObsoleteField.status, 409);
+      assert.equal(withoutObsoleteField.data.code, "PARTICIPANT_HAS_POINTS");
       assert.deepEqual(await raw(s.evening), before);
     });
   }
@@ -220,7 +223,7 @@ test("participation and safe roster corrections through real routes and isolated
     assert.equal((await request(`/evenings/${s.evening._id}/participation`, { method: "PATCH", body: { status: "declined" } })).status, 401);
     assert.deepEqual(await raw(s.evening), before);
     assert.equal((await request(`/evenings/${s.evening._id}/participation`, { user: s.player, method: "PATCH",
-      body: { status: "declined", userId: idOf(s.leader) } })).status, 200);
+      body: { status: "declined", userId: idOf(s.leader) } })).status, 400);
     assert.deepEqual((await raw(s.evening)).participantIds.map(idOf), [idOf(s.leader)]);
   });
 

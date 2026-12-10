@@ -17,7 +17,7 @@ router.post("/logout", checkAuthOrigin, logout);
 // Migrates still-valid 12-hour tokens from deployments before refresh sessions.
 router.post("/session", checkAuthOrigin, checkAuth, bootstrapSession);
 
-router.get("/me", checkAuth, async (req, res) => {
+router.get("/me", checkAuth, require("../middleware/validateInput").validateAction(), async (req, res) => {
   try {
     const fullUser = await User.findById(req.user._id).select("-passwordHash");
     res.json({ user: fullUser });

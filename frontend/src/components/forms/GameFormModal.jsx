@@ -92,6 +92,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
             ref={firstInputRef}
             autoComplete="off"
             disabled={submitting}
+            maxLength={120}
             name="name"
             onChange={handleChange}
             placeholder="z. B. Catan"
@@ -104,6 +105,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
           <input
             autoComplete="off"
             disabled={submitting}
+            maxLength={80}
             name="category"
             onChange={handleChange}
             placeholder="z. B. Strategie"
@@ -117,6 +119,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
             autoComplete="url"
             disabled={submitting}
             inputMode="url"
+            maxLength={2048}
             name="imageUrl"
             onChange={handleChange}
             placeholder="https://…"
@@ -128,6 +131,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
         <GameField label="Beschreibung">
           <textarea
             disabled={submitting}
+            maxLength={5000}
             name="description"
             onChange={handleChange}
             placeholder="Kurze Beschreibung oder Hinweise"

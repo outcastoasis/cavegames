@@ -21,7 +21,7 @@ function checkEveningRole(allowedRoles, { fromBody = false } = {}) {
     try {
       const abend = await Evening.findOne(scopedFilter(req, { _id: eveningId }));
       if (!abend)
-        return res.status(404).json({ error: "Abend nicht gefunden" });
+        return res.status(fromBody ? 400 : 404).json({ error: "Abend nicht gefunden" });
 
       const userId = req.user._id?.toString();
       const isSpielleiter = abend.spielleiterId?.toString() === userId;

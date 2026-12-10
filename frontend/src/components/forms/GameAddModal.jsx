@@ -104,6 +104,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
               <>
                 <label htmlFor="game-add-name">Spielname</label>
                 <input
+                  maxLength={120}
                   id="game-add-name"
                   className="input"
                   placeholder="z. B. Codenames"
@@ -113,6 +114,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
 
                 <label htmlFor="game-add-category">Kategorie (optional)</label>
                 <input
+                  maxLength={80}
                   id="game-add-category"
                   className="input"
                   placeholder="z. B. Party, Strategie, Karten..."
@@ -122,6 +124,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
 
                 <label htmlFor="game-add-image">Bild-URL (optional)</label>
                 <input
+                  maxLength={2048}
                   id="game-add-image"
                   className="input"
                   placeholder="Link zu einem Spielbild"
@@ -133,6 +136,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
                   Beschreibung (optional)
                 </label>
                 <input
+                  maxLength={5000}
                   id="game-add-description"
                   className="input"
                   placeholder="Kurzbeschreibung oder Hinweise"

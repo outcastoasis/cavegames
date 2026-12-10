@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const settledAll = require("../utils/settledAll");
 const { historicalUser, historicalGame, historicalEveningObject } = require("../utils/historicalPopulation");
 const Year = require("../models/Year");
@@ -83,6 +84,7 @@ exports.getYears = async (req, res) => {
       })),
     );
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler beim Laden der Jahre:", error);
     res.status(500).json({ error: "Fehler beim Laden der Jahre" });
   }
@@ -98,6 +100,7 @@ exports.getCurrentYear = async (req, res) => {
     }
     return res.json(year);
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler beim Laden des aktiven Jahres:", error);
     return res.status(500).json({ error: "Aktives Jahr konnte nicht geladen werden" });
   }
@@ -122,6 +125,7 @@ exports.createYear = async (req, res) => {
     });
     return res.status(201).json(newYear);
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (error?.code === 11000) {
       return res.status(409).json({ error: "Jahr existiert bereits" });
     }
@@ -156,6 +160,7 @@ exports.activateYear = async (req, res) => {
       year: yearDoc,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (sendYearWriteError(res, error)) return;
     if (error?.code === 11000) {
       return res.status(409).json({
@@ -198,6 +203,7 @@ exports.getYearDetails = async (req, res) => {
       activeYear: activeYear?.year || null,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler beim Laden des Jahres:", error);
     return res.status(500).json({ error: "Fehler beim Laden des Jahres" });
   }
@@ -225,6 +231,7 @@ exports.getYearClosePreview = async (req, res) => {
       preview: validateYearClosing(evenings),
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler bei der Abschluss-Vorschau:", error);
     return res
       .status(500)
@@ -268,6 +275,7 @@ exports.closeYear = async (req, res) => {
       year: yearDoc,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (sendYearWriteError(res, error)) return;
     console.error("Fehler beim Abschliessen des Jahres:", error);
     return res
@@ -306,8 +314,11 @@ exports.deleteYear = async (req, res) => {
       cleanup,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (sendYearWriteError(res, error)) return;
     console.error("Fehler beim Löschen des Jahres:", error);
     return res.status(500).json({ error: "Jahr konnte nicht gelöscht werden" });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("year", module.exports);

@@ -1,3 +1,4 @@
+const { sendInputError } = require("../utils/inputValidation");
 const { historicalUser, historicalGame, historicalEveningObject } = require("../utils/historicalPopulation");
 // backend/controllers/eveningController.js
 const Evening = require("../models/Evening");
@@ -8,6 +9,7 @@ const {
 } = require("../utils/stats");
 const Year = require("../models/Year");
 const mongoose = require("mongoose");
+const { quarterDate } = require("../middleware/validateInput");
 const { lockYear, transactionOptions, YearWriteError } = require("../services/yearWriteService");
 const photoCleanup = require("../services/photoCleanupService");
 const { addGameOnce } = require("../services/gameAdditionService");
@@ -206,6 +208,7 @@ exports.getEvenings = async (req, res) => {
 
     res.json(response);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Abende:", err.message);
     res.status(500).json({ error: "Fehler beim Laden der Abende" });
   }
@@ -229,7 +232,7 @@ exports.createEvening = async (req, res) => {
     // Jahr prüfen
     const year = await Year.findOne(scopedFilter(req, { year: spieljahr }));
     if (!year) {
-      return res.status(404).json({ error: "Spieljahr nicht gefunden." });
+      return res.status(400).json({ error: "Spieljahr nicht gefunden." });
     }
 
     // Geplante und aktive Jahre dürfen vorbereitet werden.
@@ -292,6 +295,7 @@ exports.createEvening = async (req, res) => {
       });
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Erstellen:", err);
     res.status(500).json({ error: "Fehler beim Erstellen des Abends" });
@@ -340,6 +344,7 @@ exports.getEveningById = async (req, res) => {
 
     res.json(response);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden des Abends:", err.message);
     res.status(500).json({ error: "Fehler beim Laden des Abends" });
   }
@@ -373,7 +378,7 @@ exports.updateEvening = async (req, res) => {
 
       const year = await Year.findOne(scopedFilter(req, { year: nextYear }));
       if (!year) {
-        return res.status(404).json({ error: "Spieljahr nicht gefunden" });
+        return res.status(400).json({ error: "Spieljahr nicht gefunden" });
       }
       if (!allowsPlanning(year)) {
         return res.status(409).json({
@@ -407,7 +412,7 @@ exports.updateEvening = async (req, res) => {
         : { _id: spielleiterId, active: true, isTestData: { $ne: true } };
       const spielleiter = await User.findOne(userFilter);
       if (!spielleiter) {
-        return res.status(404).json({ error: "Spielleiter nicht gefunden" });
+        return res.status(400).json({ error: "Spielleiter nicht gefunden" });
       }
 
       const isAlreadyParticipant = evening.participantIds.some(
@@ -429,6 +434,8 @@ exports.updateEvening = async (req, res) => {
 
     if (Object.prototype.hasOwnProperty.call(req.body, "date")) {
       const nextDate = date === null || date === "" ? null : parsePlanningDate(date);
+      // An unchanged historical date must not block an unrelated correction.
+      if (nextDate && nextDate.getTime() !== oldDate) quarterDate(date, "body.date");
       if ((!nextDate && date !== null && date !== "") ||
           (!nextDate && evening.status !== "offen")) {
         return res.status(400).json({
@@ -515,6 +522,7 @@ exports.updateEvening = async (req, res) => {
       });
     }
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Aktualisieren:", err.message);
     res.status(500).json({ error: "Fehler beim Aktualisieren" });
@@ -540,6 +548,7 @@ exports.deleteEvening = async (req, res) => {
       cleanup,
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Löschen:", err.message);
     return res.status(500).json({ error: "Fehler beim Löschen" });
@@ -602,6 +611,7 @@ exports.changeEveningStatus = async (req, res) => {
           error: "Zum Fixieren ist ein Termin erforderlich",
         });
       }
+      if (date !== undefined && nextDate.getTime() !== oldDate) quarterDate(date, "body.date");
       evening.date = nextDate;
     }
 
@@ -674,6 +684,7 @@ exports.changeEveningStatus = async (req, res) => {
       });
     }
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler beim Statuswechsel:", err.message);
     res.status(500).json({ error: "Fehler beim Statuswechsel" });
@@ -711,6 +722,7 @@ exports.updateParticipation = async (req, res) => {
     await saveEveningWithReferences(req, evening, { userIds: [userId] });
     res.json({ participation: getParticipation(evening, userId, getYearStatus(year)) });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei updateParticipation:", err.message);
     res.status(500).json({ error: "Teilnahme konnte nicht geändert werden." });
@@ -781,7 +793,7 @@ exports.addParticipant = async (req, res) => {
         };
     const participant = await User.findOne(userFilter).select("_id");
     if (!participant) {
-      return res.status(404).json({
+      return res.status(400).json({
         error: "Aktiver Benutzer nicht gefunden.",
       });
     }
@@ -808,6 +820,7 @@ exports.addParticipant = async (req, res) => {
       initializedScores,
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei addParticipant:", err.message);
     res.status(500).json({ error: "Fehler beim Hinzufügen der Teilnahme" });
@@ -901,6 +914,7 @@ exports.removeParticipant = async (req, res) => {
       statsRefreshed,
     });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei removeParticipant:", err.message);
     res.status(500).json({ error: "Fehler beim Entfernen der Teilnahme" });
@@ -922,6 +936,7 @@ exports.getEveningGames = async (req, res) => {
 
     res.json(historicalEveningObject(evening).games);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler bei getEveningGames:", err.message);
     res.status(500).json({ error: "Fehler beim Laden der Spiele" });
   }
@@ -940,6 +955,7 @@ exports.addEveningGame = async (req, res) => {
 
     res.status(created ? 201 : 200).json(historicalEveningObject(updated).games);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     if (err.code === 11000) return res.status(409).json({ error: "Ein Spiel mit diesem Namen existiert bereits. Bitte aus der Spieleliste auswählen." });
     console.error("Fehler bei addEveningGame:", err.message);
@@ -994,6 +1010,7 @@ exports.updateEveningGame = async (req, res) => {
 
     res.json({ message: "Spiel aktualisiert", game: entry, statsRefreshed });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei updateEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Aktualisieren des Spiels" });
@@ -1009,6 +1026,10 @@ exports.deleteEveningGame = async (req, res) => {
     );
     if (!evening) {
       return res.status(404).json({ error: "Abend nicht gefunden" });
+    }
+
+    if (!evening.games.id(gameEntryId)) {
+      return res.status(404).json({ error: "Spieleintrag nicht gefunden" });
     }
 
     if (!(await requireEveningYear(req, res, evening, { activeOnly: true })))
@@ -1027,6 +1048,7 @@ exports.deleteEveningGame = async (req, res) => {
 
     res.json({ message: "Spiel gelöscht", statsRefreshed });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei deleteEveningGame:", err.message);
     res.status(500).json({ error: "Fehler beim Löschen des Spiels" });
@@ -1052,6 +1074,7 @@ exports.getArchivedEvenings = async (req, res) => {
 
     res.json(mapped);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Historie:", err);
     res.status(500).json({ error: "Fehler beim Laden der Historie" });
   }
@@ -1075,6 +1098,7 @@ exports.recalculateEveningStats = async (req, res) => {
 
     res.json({ message: "Statistiken aktualisiert", stats });
   } catch (err) {
+    if (sendInputError(res, err)) return;
     if (sendPlanningError(res, err)) return;
     console.error("Fehler bei Recalculate:", err.message);
     res.status(500).json({ error: "Fehler beim Neuberechnen" });
@@ -1095,13 +1119,14 @@ exports.getEligibleUsers = async (req, res) => {
     const users = await User.find({
       active: true,
       ...(req.isTestMode
-        ? { isTestData: true }
+        ? { $or: [{ isTestData: true }, { _id: req.user._id }] }
         : { isTestData: { $ne: true } }),
       _id: { $nin: evening.participantIds },
     }).select("_id displayName role");
 
     res.json(users);
   } catch (err) {
+    if (sendInputError(res, err)) return;
     console.error("Fehler bei getEligibleUsers:", err.message);
     res.status(500).json({ error: "Fehler beim Abrufen der Benutzer" });
   }
@@ -1181,6 +1206,7 @@ exports.uploadGroupPhoto = async (req, res) => {
       cleanup,
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler beim Hochladen des Abendfotos:", error);
     if (uploadedPublicId && !photoSaved) {
       try {
@@ -1237,6 +1263,7 @@ exports.deleteGroupPhoto = async (req, res) => {
     const cleanup = await photoCleanup.afterCommit(job ? [job] : [], req.isTestMode);
     return res.json({ message: "Abendfoto gelöscht", cleanup });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     if (sendPlanningError(res, error)) return;
     console.error("Fehler beim Löschen des Abendfotos:", error);
     return res.status(500).json({
@@ -1274,9 +1301,12 @@ exports.getGroupPhotoOriginal = async (req, res) => {
         "Der Link ist provisorisch nicht zugriffsgeschützt und darf nicht weitergegeben werden.",
     });
   } catch (error) {
+    if (sendInputError(res, error)) return;
     console.error("Fehler beim Laden des Abendfoto-Originals:", error);
     return res.status(500).json({
       error: "Das Original konnte nicht geladen werden.",
     });
   }
 };
+
+require("../middleware/validateInput").validatedControllers("evening", module.exports);

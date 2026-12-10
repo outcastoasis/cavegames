@@ -207,7 +207,7 @@ test("atomic statistics, closing and retryable photo cleanup on isolated MongoDB
       });
       let result;
       if (action === "scores") result = await edit(s);
-      if (action === "participants") result = await call(s, "DELETE", `/evenings/${s.evening._id}/participants/${s.player._id}`, { confirmScoreDeletion: true });
+      if (action === "participants") result = await call(s, "DELETE", `/evenings/${s.evening._id}/participants/${s.player._id}`);
       if (action === "date") result = await call(s, "PATCH", `/evenings/${s.evening._id}`, { date: "2026-11-02T18:00:00Z" });
       if (action === "status") result = await call(s, "PATCH", `/evenings/${s.evening._id}/status`, { status: "abgeschlossen" });
       if (action === "recalculate") result = await call(s, "PATCH", `/evenings/${s.evening._id}/recalculate`, {});

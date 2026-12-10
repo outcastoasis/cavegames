@@ -56,9 +56,9 @@ const modalCases = [
   ["password settings", "/einstellungen", "Ändern", "Passwort ändern", "Aktuelles Passwort"],
   ["new evening", "/abende", "Neuer Abend", "Neuer Abend", "Spieljahr"],
   ["edit evening", "/admin/years/2026", "Abend bearbeiten", "Abend bearbeiten", "Spieljahr"],
-  ["fix evening", "/admin/years/2026", "Termin fixieren", "Termin fixieren", "Datum und Uhrzeit"],
+  ["fix evening", "/admin/years/2026", "Termin fixieren", "Termin fixieren", "Datum"],
   ["close year", "/admin/years/2026", "Abschluss prüfen", "Jahr 2026 abschliessen", null],
-  ["new poll", "/abende", "Umfrage erstellen", "Umfrage erstellen", "Datum und Uhrzeit für Vorschlag 1"],
+  ["new poll", "/abende", "Umfrage erstellen", "Umfrage erstellen", "Datum für Vorschlag 1"],
 ];
 for (const [name, path, button, title, label] of modalCases) {
   test(`${name}: focus containment, backdrop protection and Escape restoration`, async ({ page }, testInfo) => {
@@ -89,17 +89,17 @@ test("date editor retains input and announces validation beside its field", asyn
   const trigger = page.getByRole("button", { name: "Termin bearbeiten", exact: true });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Termin bearbeiten" });
-  const input = dialog.getByLabel("Datum und Uhrzeit");
+  const input = dialog.getByLabel("Datum", { exact: true });
   await expect(input).toBeFocused();
   await checkDialog(page, dialog);
   await input.fill("");
   await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Bitte Datum und Uhrzeit auswählen.");
   await expect(input).toHaveAttribute("aria-describedby", "evening-date-error");
-  await input.fill("2026-12-15T19:00");
+  await input.fill("2026-12-15");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await page.mouse.click(2, 2);
-  await expect(input).toHaveValue("2026-12-15T19:00");
+  await expect(input).toHaveValue("2026-12-15");
   await page.screenshot({ path: testInfo.outputPath("date-editor.png") });
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
@@ -187,7 +187,7 @@ test("score fields reuse names and game context and restore the edit trigger", a
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("alert")).toHaveText("Bitte gültige Punkte ab 0 eingeben.");
+  await expect(page.getByRole("alert")).toHaveText("Bitte ganze Punkte von 0 bis 1000000 eingeben. Ein leeres Feld zählt als 0.");
   await input.fill("3");
   await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await expect(trigger).toBeFocused();

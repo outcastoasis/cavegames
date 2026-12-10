@@ -2,10 +2,11 @@ const router = require("../utils/appRouter")();
 const checkAuth = require("../middleware/checkAuth");
 const checkRole = require("../middleware/checkRole");
 const cleanup = require("../services/photoCleanupService");
+const { validateAction } = require("../middleware/validateInput");
 
 router.use(checkAuth, checkRole("admin"));
 for (const [method, path, action] of [["get", "/", cleanup.summary], ["post", "/retry", cleanup.retry]]) {
-  router[method](path, async (req, res) => {
+  router[method](path, validateAction(), async (req, res) => {
     res.set("Cache-Control", "no-store");
     try { res.json(await action(req.isTestMode)); }
     catch (error) {
