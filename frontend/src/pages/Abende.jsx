@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/authState";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
+import { loadEveningCards } from "../services/eveningCards";
 import { pollLink } from "../utils/pollLink";
 import { CalendarPlus, Plus } from "lucide-react";
 import "../styles/pages/Abende.css";
@@ -46,9 +47,8 @@ export default function Abende() {
   const fetchEvenings = useCallback(async ({ signal } = {}) => {
     const request = startRequest(signal);
     try {
-      const res = await API.get("/evenings", { signal: request.signal });
+      const active = await loadEveningCards(request.signal);
       if (!request.isCurrent()) return false;
-      const active = res.data.filter((e) => e.status !== "gesperrt");
 
       const todayStr = getSwissDateKey(new Date());
       const now = new Date();

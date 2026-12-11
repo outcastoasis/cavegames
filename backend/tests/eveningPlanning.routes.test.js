@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Evening = require("../models/Evening");
 const { planningFixture, ids, dates, manualDate } = require("./helpers/planningFixture");
+const futurePollDates = require("./helpers/futurePollDates");
 
 for (const [method, suffix, payload] of [
   ["PATCH", "/status", { status: "abgeschlossen" }],
@@ -37,7 +38,7 @@ for (const actor of ["admin", "otherLeader"]) {
     const f = await planningFixture(t, { hasPoll: false });
     const result = await f.request("POST", "/polls", {
       eveningId: ids.target,
-      options: dates.map((date) => ({ date })),
+      options: futurePollDates().map((date) => ({ date })),
     }, { actor });
     assert.equal(result.status, 201);
     assert.equal(f.evening().pollId, result.data._id);
@@ -310,14 +311,14 @@ test("poll deletion keeps the fixed evening date and status", async (t) => {
   assert.equal(f.evening().status, "fixiert");
   assert.equal(f.evening().date, dates[0]);
   assert.equal((await f.request("POST", "/polls", {
-    eveningId: ids.target, options: dates.map((date) => ({ date })),
+    eveningId: ids.target, options: futurePollDates().map((date) => ({ date })),
   })).status, 409);
 });
 
 test("creating a poll for a closed year is rejected", async (t) => {
   const f = await planningFixture(t, { yearStatus: "closed", hasPoll: false });
   assert.equal((await f.request("POST", "/polls", {
-    eveningId: ids.target, options: dates.map((date) => ({ date })),
+    eveningId: ids.target, options: futurePollDates().map((date) => ({ date })),
   })).status, 409);
 });
 
@@ -326,7 +327,7 @@ test("poll creation rolls back the new poll if linking its evening fails", async
   const before = JSON.stringify(f.db);
   f.failure = "evening-save";
   assert.equal((await f.request("POST", "/polls", {
-    eveningId: ids.target, options: dates.map((date) => ({ date })),
+    eveningId: ids.target, options: futurePollDates().map((date) => ({ date })),
   })).status, 500);
   assert.equal(JSON.stringify(f.db), before);
   assert.equal(f.notifications.length, 0);

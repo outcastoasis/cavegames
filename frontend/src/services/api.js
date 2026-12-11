@@ -14,6 +14,7 @@ const API = axios.create({
 const activeWrites = new Set();
 let writeSequence = 0;
 export const hasActiveWrites = () => activeWrites.size > 0;
+export const getWriteSequence = () => writeSequence;
 
 // Das kurzlebige Zugriffstoken bleibt ausschliesslich im Arbeitsspeicher.
 API.interceptors.request.use((config) => {

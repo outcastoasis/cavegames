@@ -17,10 +17,12 @@ test("poll picker only offers quarter hours and sends Swiss winter/summer times 
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ _id: "64b000000000000000000099", ...submitted }) });
   });
   await page.goto("/abende");
+  const createPoll = page.getByRole("button", { name: "Umfrage erstellen", exact: true });
   // Initialize the date library against native Date before installing the
   // browser clock shim (which changes Date.prototype's own properties).
+  await expect(createPoll).toBeVisible();
   await page.clock.setFixedTime(new Date("2026-12-09T16:00:00Z"));
-  await page.getByRole("button", { name: "Umfrage erstellen", exact: true }).click();
+  await createPoll.click();
   const dialog = page.getByRole("dialog", { name: "Umfrage erstellen", exact: true });
   const day = dialog.getByLabel("Datum und Zeit für Vorschlag 1", { exact: true });
   await day.click();

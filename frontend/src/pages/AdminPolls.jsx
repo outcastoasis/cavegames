@@ -27,6 +27,7 @@ import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
 import { useAuth } from "../context/authState";
 import API from "../services/api";
+import { loadPollCandidates } from "../services/eveningCards";
 import {
   formatSwissDate,
   formatSwissTime,
@@ -112,28 +113,22 @@ export default function AdminPolls() {
   const [toastMessage, setToastMessage] = useState("");
 
   const startRequest = useDataRequest();
-  const fetchPolls = useCallback(async ({ showLoader = false, signal } = {}) => {
+  const fetchPolls = useCallback(async ({ showLoader = false, signal, reuseCandidates = false } = {}) => {
     const request = startRequest(signal);
     if (showLoader) setLoading(true);
 
     try {
-      const [pollsResponse, eveningsResponse] = await Promise.all([
+      const [pollsResponse, candidates] = await Promise.all([
         API.get("/polls", { signal: request.signal }),
-        API.get("/evenings", { signal: request.signal }),
+        loadPollCandidates(request.signal, { reuse: reuseCandidates }),
       ]);
       if (!request.isCurrent()) return false;
       const loadedPolls = pollsResponse.data;
       const pollEveningIds = new Set(
         loadedPolls.map(getEveningId).filter(Boolean).map(String),
       );
-      const missingPollEvenings = eveningsResponse.data
-        .filter(
-          (evening) =>
-            evening.status === "offen" &&
-            !evening.date &&
-            !evening.pollId &&
-            !pollEveningIds.has(String(evening._id)),
-        )
+      const missingPollEvenings = candidates
+        .filter((evening) => !pollEveningIds.has(String(evening._id)))
         .sort((first, second) =>
           String(first.spieljahr || "").localeCompare(
             String(second.spieljahr || ""),
@@ -161,7 +156,7 @@ export default function AdminPolls() {
 
   useEffect(() => {
     setTitle("Umfragenverwaltung");
-    fetchPolls();
+    fetchPolls({ reuseCandidates: true });
   }, [fetchPolls, setTitle]);
 
   const activePolls = useMemo(

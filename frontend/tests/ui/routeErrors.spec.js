@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { dashboardResponse } from "./fixtures/dashboardApi";
 
 test.use({ reducedMotion: "reduce" });
 
@@ -17,7 +18,7 @@ async function mockRoutes(page, { signedIn = true, brokenPoll = false } = {}) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/auth/refresh") return signedIn ? json({ token: "isolated-route-token", user }) : json({ error: "Sitzung abgelaufen" }, 401);
     if (path === "/health") return json({ status: "ok" });
-    if (path === "/evenings") return json([]);
+    if (path === "/evenings/dashboard") return json(dashboardResponse());
     if (path === "/polls/player") return json({
       // An unexpected render failure must be caught by the route boundary.
       polls: state.brokenPoll ? [{ _id: "broken", eveningId: null, options: [] }] : [],

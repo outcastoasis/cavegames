@@ -91,4 +91,8 @@ const eveningSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+eveningSchema.index({ date: -1, _id: -1 });
+eveningSchema.index({ participantIds: 1 });
+eveningSchema.index({ spielleiterId: 1 });
+
 module.exports = mongoose.model("Evening", eveningSchema);

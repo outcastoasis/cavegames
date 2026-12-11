@@ -141,8 +141,8 @@ export default function EveningCard({
           value={location}
         />
         <QuickFacts
-          gameCount={evening.games?.length ?? 0}
-          participantCount={evening.participantRefs?.length ?? 0}
+          gameCount={evening.games?.length ?? evening.gamesPlayedCount ?? 0}
+          participantCount={evening.participantRefs?.length ?? evening.participantCount ?? 0}
           time={time}
         />
       </div>

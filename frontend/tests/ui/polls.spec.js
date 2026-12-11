@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { selectPollDateTime } from "./fixtures/datePicker";
+import { dashboardResponse } from "./fixtures/dashboardApi";
 
 const userId = "64b000000000000000000001";
 const otherId = "64b000000000000000000002";
@@ -96,10 +97,18 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
       return json({ message: "Gespeichert" });
     }
     if (path === "/polls") return json(polls);
-    if (path === "/evenings") return json(polls.filter((poll) => !poll.finalizedOption).map((poll) => ({
+    if (path === "/evenings/cards") return json(polls.filter((poll) => !poll.finalizedOption).map((poll) => ({
       ...poll.eveningId, yearStatus: poll.yearStatus, spielleiterRef: poll.eveningId.spielleiterId,
       participantRefs: [], pollId: { _id: poll._id },
     })));
+    if (path === "/evenings/poll-candidates") return json([]);
+    if (path === "/evenings/dashboard") {
+      const pendingPolls = polls.filter((poll) => !poll.finalizedOption &&
+        !poll.responses?.some((response) => response.userId._id === user._id && response.status !== "pending") &&
+        !poll.options.some((option) => option.votes.some((voter) => voter._id === user._id)))
+        .map((poll) => ({ pollId: poll._id, spieljahr: poll.eveningId.spieljahr }));
+      return json(dashboardResponse({ pendingPolls }));
+    }
     const detail = /^\/polls\/([^/]+)$/.exec(path);
     if (detail) {
       const poll = polls.find((poll) => poll._id === detail[1]);

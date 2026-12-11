@@ -23,14 +23,9 @@ import {
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
 import API from "../services/api";
-import ActivityHeatmap from "../components/charts/ActivityHeatmap";
-import BarYearComparison from "../components/charts/BarYearComparison";
 import ChartPlaceholder from "../components/charts/ChartPlaceholder";
 import ChartWrapper from "../components/charts/ChartWrapper";
-import LinePointsChart from "../components/charts/LinePointsChart";
-import MultiYearPointsChart from "../components/charts/MultiYearPointsChart";
-import MultiYearWinRateChart from "../components/charts/MultiYearWinRateChart";
-import PiePlacementChart from "../components/charts/PiePlacementChart";
+import lazyComponent from "../utils/lazyComponent";
 import defaultAvatar from "../assets/images/avatar.jpg";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
@@ -41,6 +36,13 @@ import Toast from "../components/ui/Toast";
 import { formatSwissDate } from "../utils/swissDateTime";
 import { YEAR_STATUSES, getYearStatus } from "../utils/yearLifecycle";
 import "../styles/pages/Profile.css";
+
+const ActivityHeatmap = lazyComponent(() => import("../components/charts/ActivityHeatmap"));
+const BarYearComparison = lazyComponent(() => import("../components/charts/BarYearComparison"));
+const LinePointsChart = lazyComponent(() => import("../components/charts/LinePointsChart"));
+const MultiYearPointsChart = lazyComponent(() => import("../components/charts/MultiYearPointsChart"));
+const MultiYearWinRateChart = lazyComponent(() => import("../components/charts/MultiYearWinRateChart"));
+const PiePlacementChart = lazyComponent(() => import("../components/charts/PiePlacementChart"));
 
 const YEAR_CHART_OPTIONS = [
   { value: "placements", label: "Plätze" },

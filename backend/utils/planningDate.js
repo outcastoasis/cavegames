@@ -12,6 +12,17 @@ function swissDay(date) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+function swissDayBounds(date) {
+  const midnightUtc = new Date(`${swissDay(date)}T00:00:00.000Z`);
+  const nextMidnightUtc = new Date(midnightUtc);
+  nextMidnightUtc.setUTCDate(nextMidnightUtc.getUTCDate() + 1);
+  // Both UTC midnights fall before the Swiss clock change on transition days.
+  return [midnightUtc, nextMidnightUtc].map((midnight) => {
+    const { hour, minute, second } = swissParts(midnight);
+    return new Date(+midnight - (hour * 3600 + minute * 60 + Number(second)) * 1000);
+  });
+}
+
 function parsePlanningDate(value) {
   if (typeof value !== "string") return null;
   const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
@@ -30,4 +41,4 @@ function isQuarterHour(date) {
   return Number(parts.minute) % 15 === 0 && Number(parts.second) === 0 && date.getUTCMilliseconds() === 0;
 }
 
-module.exports = { parsePlanningDate, isQuarterHour, swissDay };
+module.exports = { parsePlanningDate, isQuarterHour, swissDay, swissDayBounds };

@@ -1,6 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parsePlanningDate, isQuarterHour, swissDay } = require("../utils/planningDate");
+const { parsePlanningDate, isQuarterHour, swissDay, swissDayBounds } = require("../utils/planningDate");
+
+test("dashboard day bounds follow the Swiss calendar through both clock changes", () => {
+  for (const [now, start, end] of [
+    ["2026-03-28T23:30:00Z", "2026-03-28T23:00:00.000Z", "2026-03-29T22:00:00.000Z"],
+    ["2026-10-25T01:30:00Z", "2026-10-24T22:00:00.000Z", "2026-10-25T23:00:00.000Z"],
+    ["2026-12-09T23:30:00Z", "2026-12-09T23:00:00.000Z", "2026-12-10T23:00:00.000Z"],
+  ]) {
+    assert.deepEqual(swissDayBounds(new Date(now)).map((date) => date.toISOString()), [start, end]);
+  }
+});
 
 test("Swiss wall-clock conversion is independent of device timezone in winter and summer", async () => {
   const { swissDateTimeToIso, toSwissDateTimeInputValue } = await import("../../frontend/src/utils/swissDateTime.js");

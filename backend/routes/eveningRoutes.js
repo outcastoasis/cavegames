@@ -7,6 +7,9 @@ const { eveningPhotoUpload } = require("../middleware/eveningPhotoUpload");
 
 const {
   getEvenings,
+  getEveningCards,
+  getDashboard,
+  getPollCandidates,
   createEvening,
   getEveningById,
   updateEvening,
@@ -28,6 +31,9 @@ const {
 router.use(checkAuth);
 
 router.get("/", getEvenings);
+router.get("/cards", getEveningCards);
+router.get("/dashboard", getDashboard);
+router.get("/poll-candidates", checkRole("admin"), getPollCandidates);
 router.get("/archived", getArchivedEvenings);
 router.post("/", checkRole("admin"), createEvening);
 router.get("/:id", getEveningById);

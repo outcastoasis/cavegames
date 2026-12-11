@@ -1,5 +1,6 @@
 const { randomUUID } = require("crypto");
 const cloudinary = require("../config/cloudinary");
+const { getEveningPhotoData } = require("../utils/eveningPhoto");
 
 const EVENING_PHOTO_WIDTHS = [480, 960, 1600];
 
@@ -47,6 +48,19 @@ function buildEveningPhotoPresentation(photo) {
   };
 }
 
+function getEveningPhotoResponseFields(evening) {
+  const photo = buildEveningPhotoPresentation(getEveningPhotoData(evening));
+  if (!photo) {
+    return { groupPhotoUrl: evening?.groupPhotoUrl || null, groupPhotoSrcSet: null };
+  }
+  return {
+    groupPhotoUrl: photo.url,
+    groupPhotoSrcSet: photo.srcSet,
+    groupPhotoWidth: photo.width,
+    groupPhotoHeight: photo.height,
+  };
+}
+
 async function uploadEveningPhotoOriginal(filePath, eveningId) {
   const randomId = randomUUID().replaceAll("-", "");
 
@@ -74,6 +88,7 @@ module.exports = {
   buildEveningPhotoPresentation,
   buildOptimizedPhotoUrl,
   buildOriginalPhotoUrl,
+  getEveningPhotoResponseFields,
   deleteEveningPhoto,
   uploadEveningPhotoOriginal,
 };

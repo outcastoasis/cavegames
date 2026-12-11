@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { dashboardResponse } from "./fixtures/dashboardApi";
 
 test.use({ reducedMotion: "reduce" });
 
@@ -29,7 +30,7 @@ async function mockLogin(page) {
       state.signedIn = true;
       return json({ user, token: "isolated-login-token" });
     }
-    if (path === "/evenings") return json([]);
+    if (path === "/evenings/dashboard") return json(dashboardResponse());
     throw new Error(`Unexpected API request: ${request.method()} ${path}`);
   });
   return state;

@@ -6,7 +6,7 @@ import Button from "./Button";
 import Card from "./Card";
 import "../../styles/components/PageProblem.css";
 
-export default function PageProblem({ status = 404, standalone = false }) {
+export default function PageProblem({ status = 404, standalone = false, onRetry }) {
   const { token } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,7 +31,7 @@ export default function PageProblem({ status = 404, standalone = false }) {
       <p>{notFound ? "Diese Adresse gibt es nicht oder sie wurde verschoben." : "Bitte versuche es erneut oder öffne die Startseite."}</p>
       <div className="page-problem__actions">
         {!notFound && <Button leadingIcon={<RefreshCw size={18} />}
-          onClick={() => navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true })}>
+          onClick={onRetry || (() => navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true }))}>
           Erneut versuchen
         </Button>}
         <Button leadingIcon={token ? <House size={18} /> : <LogIn size={18} />}

@@ -88,9 +88,20 @@ Nachkontrolle der Umfrage-Meldungstexte: Der Toast setzt nur noch den Spieljahr-
 
 Nachkorrektur zur Terminauswahl: Alle drei Terminformulare verwenden ein kombiniertes Eingabefeld mit React-Datepicker-Kalender und grafischer Viertelstundenliste beziehungsweise kompaktem Zeitraster auf schmalen Geräten. Die Beschriftung lautet «Zeit». Das Feld bleibt auch bei 320 und 360 Pixeln einzeilig; die geöffnete Auswahl nutzt die volle Vorschlagsbreite. Der Kalender wird erst beim Öffnen nachgeladen. Die Zeitliste wird aus festen Ortszeitwerten erzeugt, damit eine Zeitumstellung am Gerätestandort keine Schweizer Zeitoptionen entfernt. Ein bestehender Umrechnungsfehler an der Schweizer Frühlingsumstellung ist korrigiert: 01:45 und 03:00 bleiben gültig, die tatsächlich fehlenden Viertelstunden von 02:00 bis 02:45 sind gesperrt. Escape schliesst zuerst die Auswahl, Fokus und Entwürfe bleiben erhalten; die aktive Zeit wird sichtbar gehalten. **111 Browserfälle bei 1280, 390 und 320 Pixeln sowie zusätzlich bei 360 Pixeln erfolgreich**, mit australischer Gerätezeitzone, Kalenderbedienung, Tastaturnavigation, manueller Validierung und historischen Terminen. 489 Backend-Tests und die neue Frontend-Adapterprüfung erfolgreich; Lint, Produktionsbuild und Sichtprüfung erfolgreich. Browser-APIs sind simuliert. Keine Migration und kein Deployment ausgeführt.
 
-- [ ] **Startpaket und Datenabrufe verkleinern.**
-      Seiten und Diagramme bedarfsgesteuert laden, insbesondere Adminbereiche und Recharts. Wiederholte vollständige Abendlisten durch gezieltere Abfragen und gemeinsam genutzte Daten reduzieren. Umfrageverläufe werden bereits eingeklappt und erst beim Öffnen geladen; abgeschlossene Spieljahre bleiben vom Spielerabruf ausgeschlossen.
-      **Abnahme:** Bundle-Grösse und mobile Ladezeit vor und nach der Änderung vergleichen. Ausgangswert des Analyse-Builds: rund 854 KB JavaScript, rund 257 KB gzip.
+- [x] **Startpaket und Datenabrufe verkleinern.**
+      Seiten und Statistikdiagramme laden bei Bedarf. Die Adminberechtigung wird vor dem Laden der Adminseiten geprüft. Recharts lädt mit dem ersten Diagramm, das es benötigt. Home lädt die angezeigten Abendkarten, Zähler und offenen Umfragehinweise gemeinsam. Die Abendliste liefert nur Kartenfelder. Die Umfragenverwaltung übernimmt passende Kandidaten aus einer kürzlich geladenen Abendliste im selben Sitzungs- und Datenmodus. Für Wiederholung nach Fehlern und manuelle Aktualisierung fragt sie die Kandidaten gezielt ab. Umfrageverläufe laden weiterhin beim Öffnen. Der Spielerabruf von Umfragen berücksichtigt nur aktive und geplante Spieljahre.
+
+    | Messwert | Vorher | Nachher |
+    | --- | ---: | ---: |
+    | JavaScript-Einstiegspaket, roh / gzip | 986 / 302 KB | 380 / 127 KB |
+    | Bis zur ersten Home-Abendkarte geladenes JavaScript, roh / gzip | 986 / 302 KB | 405 / 139 KB |
+    | Mobiler Kaltstart bis zum Anmeldeformular | 2,62 s | 1,74 s |
+    | Mobiler Kaltstart bis zur ersten Home-Abendkarte | 3,93 s | 3,05 s |
+    | Abend- und Umfrageabrufe für Home, Anzahl / gzip | 4 / 12,5 KB | 1 / 0,46 KB |
+
+    Vergleich zweier lokaler Produktionsbuilds. Der neu erstellte Ausgangsbuild lag bei 986 KB JavaScript und 302 KB gzip. Der ursprüngliche Analysewert betrug rund 854 KB und 257 KB gzip. Über alle erzeugten JavaScript-Dateien summiert steigt die gzip-Grösse durch die Aufteilung von 350 auf 388 KB. Die Mobilwerte sind Mediane aus je sieben Kaltstarts in Chrome bei 390 × 844 Pixeln, 150 ms Netzlatenz, 1,6 Mbit/s Download, vierfacher CPU-Drosselung und deaktiviertem Cache. Die Messung verwendet 64 simulierte Abende mit drei offenen Umfragen und blockiert externe Ressourcen.
+
+    Erfolgreich geprüft sind 505 Backend-Tests mit isolierter MongoDB, Frontend-Lint, Unit-Test und Produktionsbuild. Die mobile Browsersuite wurde einschliesslich einer Kalender-Nachprüfung ausgeführt. Gezielte Browserprüfungen bei 320, 390 und 1280 Pixeln sowie Prüfungen der tatsächlich nachgeladenen Produktionsdateien ergänzen den Lauf. Frontend und Backend benötigen beim Rollout den gleichen Stand.
 
 - [ ] **Abschluss eines Abends als klaren Prüfablauf gestalten.**
       Den Ablauf «Teilnehmer prüfen → Spiele und Punkte erfassen → Ergebnis prüfen → Abschliessen» sichtbar unterstützen. Fehlende Teilnehmer, Spiele und Scores bereits beim Abendabschluss serverseitig prüfen und im UI erklären. Reine Nullwertungen gesondert zur Prüfung anzeigen; Warnungen und blockierende Fehler unterscheiden.

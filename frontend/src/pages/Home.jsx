@@ -8,24 +8,19 @@ import { useAuth } from "../context/authState";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import API from "../services/api";
 import { pollLink } from "../utils/pollLink";
-import { pollResponse } from "../utils/pollResponses";
 import {
   Lightbulb,
   Megaphone,
   UserRound,
   UserRoundCheck,
   Vote,
-  Trophy,
 } from "lucide-react";
 import "../styles/pages/Home.css";
 import EveningCard from "../components/evenings/EveningCard";
 import ParticipationControl from "../components/evenings/ParticipationControl";
 import { EveningListSkeleton } from "../components/ui/Skeleton";
 import ActionNotice from "../components/ui/ActionNotice";
-import {
-  getSwissCalendarDayDiff,
-  getSwissDateKey,
-} from "../utils/swissDateTime";
+import { getSwissCalendarDayDiff } from "../utils/swissDateTime";
 
 const homeSayings = {
   today: [
@@ -98,127 +93,40 @@ export default function Home() {
   const { setTitle } = useOutletContext();
   const navigate = useNavigate();
 
-  const [nextEvening, setNextEvening] = useState(null);
+  const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const startRequest = useDataRequest();
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [hasData, setHasData] = useState(false);
-  const [todayEvening, setTodayEvening] = useState(null);
-  const [lastEvening, setLastEvening] = useState(null);
-  const [notificationList, setNotificationList] = useState([]);
-  const [dashboardStats, setDashboardStats] = useState({
-    hostedEvenings: 0,
-    myEvenings: 0,
-  });
   const [sayingSeed] = useState(() => Math.random());
+  const {
+    todayEvening, nextEvening, lastEvening, dashboardStats, leaderEveningIds = [], pendingPolls = [],
+  } = dashboard || {};
+  const notificationList = [
+    ...leaderEveningIds.map((eveningId) => ({
+      id: eveningId,
+      type: "leader",
+      title: "Du bist Spielleiter!",
+      description: "Bitte erstelle eine Termin-Umfrage.",
+      target: "/abende",
+    })),
+    ...pendingPolls.map(({ pollId, spieljahr }) => ({
+      id: pollId,
+      type: "poll",
+      title: "Offene Umfrage",
+      description: "Spieljahr " + spieljahr,
+      target: pollLink(pollId),
+    })),
+  ];
 
-  const buildDashboardStats = useCallback((evenings) => {
-    const myEvenings = evenings.filter((e) =>
-      e.participantRefs?.some((p) => p._id === user._id),
-    );
-    const hostedEvenings = evenings.filter(
-      (e) => e.spielleiterRef?._id === user._id,
-    ).length;
-    return {
-      hostedEvenings,
-      myEvenings: myEvenings.length,
-    };
-  }, [user._id]);
-
-  const fetchNotifications = useCallback(async (activeEvenings, request) => {
-    const notes = [];
-
-    activeEvenings.forEach((e) => {
-      const isLeader =
-        String(e.spielleiterRef?._id) === String(user._id);
-
-      if (isLeader && e.status === "offen" && !e.date && !e.pollId) {
-        notes.push({
-          type: "leader",
-          title: "Du bist Spielleiter!",
-          description: "Bitte erstelle eine Termin-Umfrage.",
-          target: "/abende",
-        });
-      }
-    });
-
-    for (const e of activeEvenings) {
-      if (e.status === "offen" && e.pollId && !e.date &&
-          ["active", "planned"].includes(e.yearStatus)) {
-        const pollId =
-          typeof e.pollId === "string" ? e.pollId : e.pollId?._id;
-
-        if (!pollId) continue;
-
-        const pollRes = await API.get(`/polls/${pollId}`, { signal: request.signal });
-        const poll = pollRes.data;
-
-        if (pollResponse(poll, user._id).status === "pending") {
-          notes.push({
-            type: "poll",
-            title: "Offene Umfrage",
-            description: `Spieljahr ${e.spieljahr}`,
-            target: pollLink(pollId),
-          });
-        }
-
-      }
-    }
-
-    if (request.isCurrent()) setNotificationList(notes);
-  }, [user._id]);
-
-  const fetchNextEvening = useCallback(async ({ signal } = {}) => {
+  const fetchDashboard = useCallback(async ({ signal } = {}) => {
     const request = startRequest(signal);
-    let active = [];
-
     try {
-      const res = await API.get("/evenings", { signal: request.signal });
+      const { data } = await API.get("/evenings/dashboard", { signal: request.signal });
       if (!request.isCurrent()) return false;
-      const allEvenings = res.data;
-      active = allEvenings.filter((e) => e.status !== "gesperrt");
-
-      const now = new Date();
-      const todayStr = getSwissDateKey(now);
-
-      let today = null;
-      const future = [];
-      const past = [];
-
-      active.forEach((e) => {
-        if (!e.date) return;
-        const eDate = new Date(e.date);
-        const eStr = getSwissDateKey(e.date);
-
-        if (eStr === todayStr) {
-          today = e;
-        } else if (eDate > now) {
-          future.push(e);
-        }
-      });
-
-      allEvenings.forEach((e) => {
-        if (
-          e.date &&
-          new Date(e.date) < now &&
-          ["abgeschlossen", "gesperrt"].includes(e.status)
-        ) {
-          past.push(e);
-        }
-      });
-
-      future.sort((a, b) => new Date(a.date) - new Date(b.date));
-      past.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-      setHasData(true);
-      setTodayEvening(today);
-      setNextEvening(future[0] || null);
-      setLastEvening(past[0] || null);
-      setDashboardStats(buildDashboardStats(allEvenings));
-      await fetchNotifications(active, request);
+      setDashboard(data);
       setLoadError("");
     } catch (err) {
       if (!request.isCurrent()) return false;
@@ -229,13 +137,13 @@ export default function Home() {
       request.finish();
     }
     return true;
-  }, [buildDashboardStats, fetchNotifications, startRequest]);
-  usePageRefresh(fetchNextEvening, { blocked: busy });
+  }, [startRequest]);
+  usePageRefresh(fetchDashboard, { blocked: busy });
 
   useEffect(() => {
     setTitle("Cavegames");
-    fetchNextEvening();
-  }, [fetchNextEvening, setTitle]);
+    fetchDashboard();
+  }, [fetchDashboard, setTitle, user._id]);
 
   const handleJoin = async (eveningId) => {
     if (busyRef.current) return;
@@ -244,7 +152,7 @@ export default function Home() {
     setActionError("");
     try {
       await API.patch(`/evenings/${eveningId}/participation`, { status: "confirmed" });
-      await fetchNextEvening();
+      await fetchDashboard();
     } catch (error) {
       setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
@@ -260,7 +168,7 @@ export default function Home() {
     setActionError("");
     try {
       await API.patch(`/evenings/${eveningId}/participation`, { status: "declined" });
-      await fetchNextEvening();
+      await fetchDashboard();
     } catch (error) {
       setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
     } finally {
@@ -328,7 +236,7 @@ export default function Home() {
 
   return (
     <div className="page-shell home-page">
-      <Feedback message={loadError} onRetry={() => fetchNextEvening()} />
+      <Feedback message={loadError} onRetry={() => fetchDashboard()} />
       <Feedback message={actionError} onClose={() => setActionError("")} />
       <section className="home-welcome" aria-labelledby="home-greeting">
         <span className="home-welcome-avatar" aria-hidden="true">
@@ -346,11 +254,11 @@ export default function Home() {
 
       {loading && <EveningListSkeleton count={2} />}
 
-      {!loading && hasData && notificationList.length > 0 && (
+      {!loading && dashboard && notificationList.length > 0 && (
         <section className="home-alerts" aria-label="Offene Aufgaben">
-          {notificationList.map((n, i) => (
+          {notificationList.map((n) => (
             <ActionNotice
-              key={i}
+              key={`${n.type}-${n.id}`}
               tone={n.type === "leader" ? "warning" : "primary"}
               icon={
                 n.type === "leader" ? (
@@ -368,7 +276,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && todayEvening && (
+      {!loading && dashboard && todayEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
             <h2>Heute Abend</h2>
@@ -377,7 +285,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && !todayEvening && nextEvening && (
+      {!loading && dashboard && !todayEvening && nextEvening && (
         <section className="home-section home-section--primary">
           <div className="home-section-heading">
             <h2>Nächster Abend</h2>
@@ -387,7 +295,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && lastEvening && (
+      {!loading && dashboard && lastEvening && (
         <section className="home-section">
           <div className="home-section-heading">
             <h2>Zuletzt gespielt</h2>
@@ -396,7 +304,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && (
+      {!loading && dashboard && (
         <section className="home-section">
           <div className="home-section-heading">
             <h2>Deine Highlights</h2>
@@ -420,7 +328,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && (
+      {!loading && dashboard && (
         <section className="home-funfact" aria-label="Cavegames Spruch">
           <span className="home-funfact-icon" aria-hidden="true">
             <Lightbulb size={22} />
@@ -432,7 +340,7 @@ export default function Home() {
         </section>
       )}
 
-      {!loading && hasData && !todayEvening && !nextEvening && !lastEvening && (
+      {!loading && dashboard && !todayEvening && !nextEvening && !lastEvening && (
         <p className="home-empty-state">Derzeit ist kein kommender Abend geplant.</p>
       )}
 

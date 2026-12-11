@@ -7,6 +7,7 @@ const Evening = require("../models/Evening");
 const Poll = require("../models/Poll");
 const User = require("../models/User");
 const operations = require("../services/appOperationService");
+const { swissDayBounds } = require("../utils/planningDate");
 
 test("player poll routes against an isolated MongoDB replica set", async (t) => {
   await integrationDatabase(t);
@@ -149,6 +150,67 @@ test("player poll routes against an isolated MongoDB replica set", async (t) => 
     assert.equal((await request(`/polls/${planned._id}/vote`, {
       user: player, method: "PATCH", body: { optionDates: [dates[1]] },
     })).status, 409);
+  });
+
+  await t.test("dashboard batches open poll reminders and shares the player eligibility rules", async (sub) => {
+    await Poll.updateOne({ _id: later._id }, { $set: { responses: [{ userId: player._id, status: "unavailable" }] } });
+    const open = await makePoll(2028);
+    const wrongScope = await makePoll(2027);
+    await Poll.updateOne({ _id: wrongScope._id }, { $set: { isTestData: true } });
+    const pollReads = [];
+    const find = Poll.collection.find.bind(Poll.collection);
+    sub.mock.method(Poll.collection, "find", (filter, options) => {
+      pollReads.push(filter);
+      assert.deepEqual(options.projection, { eveningId: 1, "responses.userId": 1, "responses.status": 1, "options.votes": 1 });
+      return find(filter, options);
+    });
+    const response = await request("/evenings/dashboard", { user: player });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data.pendingPolls, [{ pollId: String(open._id), spieljahr: 2028 }]);
+    assert.equal(pollReads.length, 1);
+    for (const poll of [archivedOpen, archivedFixed, orphan, fixed, testPoll]) {
+      assert.ok(!pollReads[0]._id.$in.some((id) => String(id) === String(poll._id)));
+    }
+  });
+
+  await t.test("evening projections preserve participation, archived recaps and test scope", async () => {
+    const now = new Date();
+    const [start, end] = swissDayBounds(now);
+    const host = { spielleiterId: admin._id, spieljahr: 2026 };
+    const [today, next, recap, candidate] = await Evening.create([
+      { ...host, status: "fixiert", date: start, participantIds: [admin._id], declinedParticipantIds: [player._id] },
+      { ...host, status: "fixiert", date: end },
+      { ...host, status: "gesperrt", spieljahr: 2025, date: new Date(+now - 1), participantIds: [player._id],
+        groupPhotoUrl: "https://example.test/recap.png", playerPoints: [{ userId: player._id, points: 42 }] },
+      { ...host, status: "offen", location: "Spielkeller" },
+    ]);
+    const dashboard = await request("/evenings/dashboard", { user: player });
+    assert.equal(dashboard.status, 200);
+    assert.equal(dashboard.data.todayEvening._id, String(today._id));
+    assert.equal(dashboard.data.nextEvening, null);
+    assert.deepEqual(dashboard.data.todayEvening.participation, { status: "declined", canEdit: true });
+    assert.equal(dashboard.data.lastEvening._id, String(recap._id));
+    assert.equal(dashboard.data.lastEvening.groupPhotoUrl, recap.groupPhotoUrl);
+    assert.deepEqual(dashboard.data.lastEvening.winnerIds, [String(player._id)]);
+    assert.deepEqual(dashboard.data.lastEvening.playerPoints, [{ userId: String(player._id), points: 42 }]);
+    assert.deepEqual(dashboard.data.dashboardStats, { myEvenings: 1, hostedEvenings: 0 });
+    assert.ok(!Object.hasOwn(dashboard.data.lastEvening, "games"));
+
+    const cards = await request("/evenings/cards", { user: player });
+    assert.equal(cards.status, 200);
+    assert.ok(cards.data.some((card) => card._id === String(next._id)));
+    assert.ok(!cards.data.some((card) => card._id === String(recap._id)));
+    const todayCard = cards.data.find((card) => card._id === String(today._id));
+    assert.equal(todayCard.participantCount, 1);
+    assert.equal(todayCard.gamesPlayedCount, 0);
+    assert.ok(!Object.hasOwn(todayCard, "participantRefs"));
+    assert.equal((await request("/evenings/cards", { user: player, testMode: true })).data.length, 1);
+
+    assert.equal((await request("/evenings/poll-candidates", { user: player })).status, 403);
+    const candidates = await request("/evenings/poll-candidates", { user: admin });
+    assert.deepEqual(ids(candidates.data), [String(candidate._id)]);
+    assert.equal(candidates.data[0].spielleiterRef.displayName, "Admin");
+    assert.equal((await request("/evenings/dashboard")).status, 401);
   });
   // Response completion releases operation admission asynchronously. Drain it
   // before the fixture disconnects its isolated database.

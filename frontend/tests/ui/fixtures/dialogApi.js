@@ -1,3 +1,5 @@
+import { dashboardResponse } from "./dashboardApi";
+
 export const userId = "64b000000000000000000001";
 export const playerId = "64b000000000000000000002";
 export const eveningId = "64b000000000000000000010";
@@ -51,7 +53,8 @@ export async function mockApi(page, options = {}) {
     }
     if (path === `/evenings/${eveningId}`) { state.reads += 1; return json(evening); }
     if (path === `/evenings/${eveningId}/eligible-users`) return json([]);
-    if (path === "/evenings") return json([evening]);
+    if (path === "/evenings/cards") return json([evening]);
+    if (path === "/evenings/dashboard") return json(dashboardResponse());
     if (path === "/games" && method === "GET") return json([game]);
     if (path === `/evenings/${eveningId}/games` && method === "POST") {
       const body = request.postDataJSON();

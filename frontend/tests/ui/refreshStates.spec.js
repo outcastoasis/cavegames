@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { dashboardResponse } from "./fixtures/dashboardApi";
 
 const user = { _id: "64b000000000000000000001", displayName: "Lena", username: "lena", role: "admin", active: true };
 const eveningId = "64b000000000000000000010";
@@ -8,7 +9,7 @@ const stats = (points) => ({ totalPoints: points, eveningsAttended: 1, firstPlac
   thirdPlaces: 0, otherPlaces: 0, winRate: 0, averagePlacement: 2, totalPossibleEvenings: 1, scoreTrend: [], placementTrend: [] });
 const refreshLogo = (page) => page.locator(".refresh-header cavegames-loader");
 
-async function mockApp(page, { fail = "", testMode = false, sessionFailure = false } = {}) {
+async function mockApp(page, { fail = "", testMode = false, sessionFailure = false, includeCandidate = false } = {}) {
   const state = { reads: [], writes: [], fail, hold: "", releases: [], sessionFailure, participants: [], points: 123,
     pollClosed: false, pollDates: [], pollStatus: "pending", sessionReads: 0, location: "Spielkeller", games: [], years: [{ year: 2026, status: "active" }, { year: 2025, status: "closed" }] };
   await page.addInitScript((enabled) => {
@@ -54,7 +55,10 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
       state.pollStatus = body.responseStatus;
       return json({});
     }
-    if (path === "/evenings") return json([evening]);
+    const candidate = { _id: `${eveningId.slice(0, -1)}1`, spieljahr: 2027, location: "Kandidatenraum" };
+    if (path === "/evenings/cards") return json(includeCandidate ? [evening, { ...candidate, status: "offen" }] : [evening]);
+    if (path === "/evenings/poll-candidates") return json(includeCandidate ? [candidate] : []);
+    if (path === "/evenings/dashboard") return json(dashboardResponse({ nextEvening: evening }));
     if (path === "/evenings/archived") return json([{ ...evening, status: "gesperrt", spieljahr: 2025 }]);
     if (path === `/evenings/${eveningId}`) return json(evening);
     if (path === `/evenings/${eveningId}/eligible-users`) return json([user]);
@@ -112,7 +116,7 @@ async function refresh(page) {
 }
 
 for (const [path, read] of [
-  ["/", "/evenings"], ["/abende", "/evenings"], [`/abende/${eveningId}`, `/evenings/${eveningId}/eligible-users`],
+  ["/", "/evenings/dashboard"], ["/abende", "/evenings/cards"], [`/abende/${eveningId}`, `/evenings/${eveningId}/eligible-users`],
   ["/umfragen", "/polls/player"], ["/historie", "/stats/evenings?year=2025"],
   ["/profil", `/stats/user/${user._id}?year=2026`], ["/einstellungen", "/notifications/preferences"],
   ["/admin/users", "/users"], ["/admin/games", "/games?includeArchived=true"], ["/admin/polls", "/polls"],
@@ -146,7 +150,7 @@ for (const [path, read] of [
 }
 
 test("home load failure is not an empty success and retry recovers", async ({ page }) => {
-  const state = await mockApp(page, { fail: "/evenings" });
+  const state = await mockApp(page, { fail: "/evenings/dashboard" });
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
   await expect(page.getByText("Derzeit ist kein kommender Abend geplant.")).toHaveCount(0);
@@ -157,11 +161,23 @@ test("home load failure is not an empty success and retry recovers", async ({ pa
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("poll administration reuses recent candidates and explicitly refreshes them", async ({ page }) => {
+  const state = await mockApp(page, { includeCandidate: true });
+  await page.goto("/abende");
+  await expect(page.getByText("Kandidatenraum", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Menü öffnen" }).click();
+  await page.getByRole("menuitem", { name: /Umfragen/ }).click();
+  await expect(page.locator(".admin-poll-card--missing").getByRole("heading", { name: "Spieljahr 2027" })).toBeVisible();
+  expect(state.reads).not.toContain("/evenings/poll-candidates");
+  await refresh(page);
+  await expect.poll(() => state.reads.filter((key) => key === "/evenings/poll-candidates").length).toBe(1);
+});
+
 test("failed refresh retains existing content and persistent feedback", async ({ page }) => {
   const state = await mockApp(page);
   await page.goto("/abende");
   await ready(page);
-  state.fail = "/evenings";
+  state.fail = "/evenings/cards";
   await refresh(page);
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
   await expect(page.getByText("Spielkeller")).toBeVisible();
@@ -193,7 +209,7 @@ test("distance, reversal, threshold, cancellation and duplicate triggering", asy
   });
   expect(fits).toBe(true);
   await page.locator(".refresh-scroll").dispatchEvent("touchcancel");
-  state.hold = "/evenings";
+  state.hold = "/evenings/cards";
   await pull(page, [140]);
   await expect.poll(() => state.releases.length).toBe(1);
   await pull(page, [180]);
@@ -292,7 +308,7 @@ test("request timeout leaves the loading state and offers retry", async ({ page 
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     AbortSignal.timeout = (duration) => timeout(duration === 20_000 ? 200 : duration);
   });
-  state.hold = "/evenings";
+  state.hold = "/evenings/cards";
   await page.goto("/abende");
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.locator(".skeleton-stack")).toHaveCount(0);
@@ -418,7 +434,7 @@ test("pending participation blocks refresh and successful save survives a failed
   await expect.poll(() => state.releases.length).toBe(1);
   await refresh(page);
   expect(state.reads).toHaveLength(reads);
-  state.fail = "/evenings";
+  state.fail = "/evenings/dashboard";
   state.hold = "";
   state.releases.splice(0).forEach((release) => release());
   await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
@@ -505,7 +521,7 @@ test("navigation cancels refresh without stale errors or a second session restor
   const state = await mockApp(page);
   await page.goto("/abende");
   await ready(page);
-  state.hold = "/evenings";
+  state.hold = "/evenings/cards";
   await refresh(page);
   await expect.poll(() => state.releases.length).toBe(1);
   await page.getByRole("link", { name: "Umfragen", exact: true }).click();
@@ -622,7 +638,7 @@ test("slow refresh consumes the minimum while the real request is pending", asyn
   await page.goto("/");
   await ready(page);
   await pauseAnimationClock(page);
-  state.hold = "/evenings";
+  state.hold = "/evenings/dashboard";
   state.location = "Neuer Spielort";
   await pull(page, [140]);
   await expect.poll(() => state.releases.length).toBe(1);
@@ -642,7 +658,7 @@ test("refresh errors bypass the minimum animation time", async ({ page }) => {
   await page.goto("/");
   await ready(page);
   await pauseAnimationClock(page);
-  state.fail = "/evenings";
+  state.fail = "/evenings/dashboard";
   await pull(page, [140]);
   await expect(page.getByRole("alert")).toContainText("Verbindung unterbrochen.");
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");

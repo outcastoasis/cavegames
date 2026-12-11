@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { historyFixture, ids, clone } = require("./helpers/historyFixture");
+const futurePollDates = require("./helpers/futurePollDates");
 
 const references = [
   ["Evening", "organizerId", (id) => ({ organizerId: id })],
@@ -312,7 +313,7 @@ for (const action of ["participant", "leader", "createEvening", "vote", "createP
     if (!["createEvening", "createGame"].includes(action)) {
       f.evening({ status: "offen", date: null, games: [], participantIds: [ids.admin] });
     }
-    const date = "2026-12-10T19:00:00.000Z";
+    const [date, secondDate] = futurePollDates();
     if (action === "vote") {
       f.db.Evening[0].pollId = ids.poll;
       f.db.Poll.push({ _id: ids.poll, eveningId: ids.evening, createdBy: ids.admin,
@@ -323,7 +324,7 @@ for (const action of ["participant", "leader", "createEvening", "vote", "createP
       leader: ["PATCH", `/evenings/${ids.evening}`, { spielleiterId: ids.unused }],
       createEvening: ["POST", "/evenings", { spieljahr: 2026, spielleiterId: ids.unused }],
       vote: ["PATCH", `/polls/${ids.poll}/vote`, { optionDates: [date] }],
-      createPoll: ["POST", "/polls", { eveningId: ids.evening, options: [{ date }, { date: "2026-12-11T19:00:00Z" }] }],
+      createPoll: ["POST", "/polls", { eveningId: ids.evening, options: [{ date }, { date: secondDate }] }],
       createGame: ["POST", "/games", { name: "New game" }],
     }[action];
     f.beforeTransaction = () => { f.db.User.find((u) => u._id === targetId).active = false; };
@@ -342,8 +343,8 @@ test("new reference writers use a transactional write fence and keep normal app 
   assert.equal((await f.request("POST", `/evenings/${ids.evening}/participants`, { userId: ids.unused })).status, 200);
   assert.equal((await f.request("PATCH", `/evenings/${ids.evening}`, { spielleiterId: ids.unused })).status, 200);
   assert.equal((await f.request("POST", "/games", { name: "New game" })).status, 201);
-  const date = "2026-12-10T19:00:00.000Z";
-  const poll = await f.request("POST", "/polls", { eveningId: ids.evening, options: [{ date }, { date: "2026-12-11T19:00:00Z" }] });
+  const [date, secondDate] = futurePollDates();
+  const poll = await f.request("POST", "/polls", { eveningId: ids.evening, options: [{ date }, { date: secondDate }] });
   assert.equal(poll.status, 201);
   assert.equal((await f.request("PATCH", `/polls/${poll.data._id}/vote`, { optionDates: [date] }, { actor: "player" })).status, 200);
   assert.equal((await f.request("DELETE", `/users/${ids.player}`)).status, 409);

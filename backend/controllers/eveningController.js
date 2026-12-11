@@ -17,10 +17,12 @@ const { unlink } = require("fs/promises");
 const {
   buildEveningPhotoPresentation,
   buildOriginalPhotoUrl,
+  getEveningPhotoResponseFields,
   uploadEveningPhotoOriginal,
 } = require("../services/eveningPhotoService");
 const Poll = require("../models/Poll");
 const User = require("../models/User");
+const { loadEveningCards, loadDashboard, loadPollCandidates } = require("../services/eveningOverviewService");
 const { scopedFilter } = require("../utils/testMode");
 const {
   YEAR_STATUSES,
@@ -130,23 +132,6 @@ function parseEveningLocation(value) {
   return { value: normalized || null };
 }
 
-function getEveningPhotoResponseFields(evening) {
-  const photo = buildEveningPhotoPresentation(getEveningPhotoData(evening));
-  if (!photo) {
-    return {
-      groupPhotoUrl: evening?.groupPhotoUrl || null,
-      groupPhotoSrcSet: null,
-    };
-  }
-
-  return {
-    groupPhotoUrl: photo.url,
-    groupPhotoSrcSet: photo.srcSet,
-    groupPhotoWidth: photo.width,
-    groupPhotoHeight: photo.height,
-  };
-}
-
 async function removeTemporaryUpload(file) {
   if (!file?.path) return;
   try {
@@ -213,6 +198,10 @@ exports.getEvenings = async (req, res) => {
     res.status(500).json({ error: "Fehler beim Laden der Abende" });
   }
 };
+
+exports.getEveningCards = async (req, res) => res.json(await loadEveningCards(req));
+exports.getDashboard = async (req, res) => res.json(await loadDashboard(req));
+exports.getPollCandidates = async (req, res) => res.json(await loadPollCandidates(req));
 
 exports.createEvening = async (req, res) => {
   try {

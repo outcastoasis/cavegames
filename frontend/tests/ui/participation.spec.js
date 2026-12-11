@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { dashboardResponse } from "./fixtures/dashboardApi";
 
 const user = { _id: "64b000000000000000000001", displayName: "Lena", username: "lena", role: "spieler", active: true };
 const leader = { _id: "64b000000000000000000002", displayName: "Max", active: true };
@@ -64,7 +65,8 @@ async function setup(page, options = {}) {
       state.games.forEach((g) => { g.scores.push({ userId: other._id, userName: other.displayName, points: 0 }); });
       return json({});
     }
-    if (path === "/evenings") return json([evening]);
+    if (path === "/evenings/cards") return json([evening]);
+    if (path === "/evenings/dashboard") return json(dashboardResponse({ todayEvening: evening }));
     if (path === `/evenings/${eveningId}`) return json(evening);
     if (path === `/evenings/${eveningId}/eligible-users`) return json(state.participants.some((p) => p._id === other._id) ? [] : [other]);
     if (path === "/years") return json([{ year: 2026, status: state.yearStatus }]);

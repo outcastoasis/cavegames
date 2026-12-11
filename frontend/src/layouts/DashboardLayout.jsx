@@ -1,7 +1,7 @@
 // frontend/src/layouts/DashboardLayout.jsx
 
 import { Outlet, useLocation } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Header from "../components/common/Header";
 import Navbar from "../components/common/Navbar";
 import { useTestMode } from "../context/testMode";
@@ -10,6 +10,7 @@ import { attachCavePullToRefresh } from "../services/pullToRefresh";
 import { hasPendingSaves } from "../services/pendingChanges";
 import { hasActiveWrites } from "../services/api";
 import Feedback from "../components/ui/Feedback";
+import PageLoader from "../components/ui/PageLoader";
 import "../components/ui/cavegamesLoaderElement";
 import "../styles/layouts/DashboardLayout.css";
 
@@ -87,7 +88,9 @@ export default function DashboardLayout() {
             </div>
             <fieldset className="refresh-fields" disabled={refreshing} aria-label="Seitenaktionen">
               <div className="route-transition" key={`${location.pathname}-${testMode}`}>
-                <Outlet context={{ setTitle }} />
+                <Suspense fallback={<PageLoader compact />}>
+                  <Outlet context={{ setTitle }} />
+                </Suspense>
               </div>
             </fieldset>
           </div>
