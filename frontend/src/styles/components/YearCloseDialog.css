@@ -236,6 +236,69 @@
   border-radius: var(--radius-md);
 }
 
+.evening-close-dialog {
+  width: min(100%, 30rem);
+}
+
+@media (min-width: 381px) {
+  .evening-close-dialog .year-close-dialog__actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+}
+
+.evening-close-dialog .year-close-preview-section h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.evening-close-dialog .year-close-preview-section h3 svg {
+  flex: none;
+}
+
+.evening-close-dialog .year-close-preview-item {
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+.evening-close-dialog .year-close-preview-item p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.evening-close-placements {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evening-close-placements li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.evening-close-placements strong {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.evening-close-photo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 @media (max-width: 380px) {
   .year-close-dialog {
     padding: var(--space-4);

@@ -241,11 +241,12 @@ export default function AdminYears() {
             />
           </label>
           <Button
-            disabled={creating || !newYear}
+            disabled={!newYear}
+            busy={creating}
             leadingIcon={<Plus size={18} />}
             type="submit"
           >
-            {creating ? "Wird angelegt …" : "Jahr planen"}
+            Jahr planen
           </Button>
         </form>
       </Card>
@@ -301,7 +302,6 @@ export default function AdminYears() {
 
       <ConfirmDialog
         busy={activating}
-        busyLabel="Wird aktiviert …"
         confirmLabel="Jahr aktivieren"
         icon={<CirclePlay size={24} />}
         onCancel={() => setActivateTarget(null)}
@@ -315,7 +315,6 @@ export default function AdminYears() {
 
       <ConfirmDialog
         busy={deleting}
-        busyLabel="Wird gelöscht …"
         confirmLabel="Jahr löschen"
         danger
         icon={<Trash2 size={24} />}

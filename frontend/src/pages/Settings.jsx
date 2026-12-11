@@ -228,15 +228,9 @@ export default function Settings() {
     logoutTimerRef.current = window.setTimeout(() => logout(), 1600);
   };
 
-  const pushButtonText = updatingPush
-    ? "Wird geändert …"
-    : pushState.loading
-      ? "Wird geladen …"
-      : !pushState.supported
-        ? "Nicht unterstützt"
-        : pushState.subscribed
-          ? "Deaktivieren"
-          : pushState.needsRepair ? "Erneut aktivieren" : "Aktivieren";
+  const pushButtonText = !pushState.supported
+    ? "Nicht unterstützt"
+    : pushState.subscribed ? "Deaktivieren" : pushState.needsRepair ? "Erneut aktivieren" : "Aktivieren";
   const pushDisabled = Boolean(loadError) ||
     pushState.loading ||
     updatingPush ||
@@ -277,6 +271,7 @@ export default function Settings() {
             </div>
             <Button
               disabled={pushDisabled}
+              busy={updatingPush || pushState.loading}
               onClick={handlePushToggle}
               size="sm"
               variant={pushState.subscribed ? "secondary" : "primary"}
@@ -292,8 +287,8 @@ export default function Settings() {
           )}
           {pushState.subscribed && (
             <div className="settings-push-test">
-              <Button size="sm" variant="secondary" disabled={pushDisabled} onClick={handlePushTest}>
-                {testingPush ? "Test wird gesendet …" : "Testbenachrichtigung senden"}
+              <Button size="sm" variant="secondary" disabled={pushDisabled} busy={testingPush} onClick={handlePushTest}>
+                Testbenachrichtigung senden
               </Button>
               <p>Sendet eine Testmitteilung nur an dieses Gerät.</p>
             </div>

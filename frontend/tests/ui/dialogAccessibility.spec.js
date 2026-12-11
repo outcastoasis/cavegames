@@ -144,21 +144,25 @@ for (const action of ["delete", "finish", "recalculate"]) {
     const state = await mockApi(page, { holdAction: true, failAction: true });
     if (action === "recalculate") state.evening.status = "abgeschlossen";
     await page.goto(detail);
-    const label = action === "delete" ? "Spiel löschen" : action === "finish" ? "Abend abschliessen" : "Statistik neu berechnen";
+    const label = action === "delete" ? "Spiel löschen" : action === "finish" ? "Abend prüfen" : "Statistik neu berechnen";
     const trigger = page.getByRole("button", { name: label, exact: true });
     await trigger.click();
     const dialog = page.getByRole(action === "delete" ? "alertdialog" : "dialog");
-    await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+    if (action === "finish") await expect(dialog.getByRole("heading", { name: "Abend prüfen" })).toBeFocused();
+    else await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
     await checkDialog(page, dialog);
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     expect(state.actions).toHaveLength(0);
     await trigger.click();
-    const confirm = dialog.getByRole("button", { name: action === "delete" ? "Löschen" : action === "finish" ? "Abschliessen" : "Neu berechnen", exact: true });
+    const confirm = dialog.getByRole("button", { name: action === "delete" ? "Löschen" : action === "finish" ? "Abend abschliessen" : "Neu berechnen", exact: true });
+    const size = await confirm.evaluate((button) => [button.offsetWidth, button.offsetHeight]);
     await page.screenshot({ path: testInfo.outputPath(`${action}-confirmation.png`) });
     await confirm.evaluate((el) => { el.click(); el.click(); });
     await expect.poll(() => state.actions.length).toBe(1);
     await expect(dialog).toHaveAttribute("aria-busy", "true");
+    await expect(confirm).toHaveAttribute("aria-busy", "true");
+    expect(await confirm.evaluate((button) => [button.offsetWidth, button.offsetHeight])).toEqual(size);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
@@ -174,7 +178,8 @@ for (const action of ["delete", "finish", "recalculate"]) {
       await expect(page.getByRole("heading", { name: "Codenames", exact: true })).toHaveCount(0);
       await expect(page.locator("main h1, main h2").first()).toBeFocused();
     }
-    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    if (action === "finish") await expect(page.getByRole("heading", { name: "Abendstatistik", exact: true })).toBeFocused();
+    else expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
     await expect(page.locator("#root")).not.toHaveAttribute("inert");
   });
 }

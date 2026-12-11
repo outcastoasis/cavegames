@@ -493,6 +493,19 @@
   font-size: var(--font-size-md);
 }
 
+.abenddetail-score-value--missing.ui-button {
+  color: var(--color-error-hover);
+  font-size: var(--font-size-sm);
+}
+
+.abenddetail-score-value.abenddetail-score-value--open {
+  color: var(--color-text-muted);
+}
+
+.abenddetail-score-value--open.ui-button {
+  min-width: var(--control-height-sm);
+}
+
 .abenddetail-score-input {
   width: 4.5rem;
   min-width: 0;

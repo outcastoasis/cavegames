@@ -209,14 +209,8 @@ export default function YearEveningModal({
           <Button disabled={submitting} onClick={onClose} variant="secondary">
             Abbrechen
           </Button>
-          <Button disabled={submitting} type="submit">
-            {submitting
-              ? isFixing
-                ? "Wird fixiert …"
-                : "Wird gespeichert …"
-              : isFixing
-                ? "Fixieren"
-                : "Speichern"}
+          <Button busy={submitting} type="submit">
+            {isFixing ? "Fixieren" : "Speichern"}
           </Button>
         </div>
       </form>

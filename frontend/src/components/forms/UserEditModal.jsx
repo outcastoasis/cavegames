@@ -140,7 +140,6 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
         <ModalError message={error} />
         <ModalActions
           busy={submitting}
-          busyLabel="Wird gespeichert …"
           onClose={onClose}
           submitLabel="Speichern"
         />

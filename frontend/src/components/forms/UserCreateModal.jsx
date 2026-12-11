@@ -116,7 +116,6 @@ export default function UserCreateModal({ onClose, onSuccess }) {
           busy={submitting}
           onClose={onClose}
           submitLabel="Erstellen"
-          busyLabel="Wird erstellt …"
         />
       </form>
     </Dialog>
@@ -152,14 +151,14 @@ export function ModalError({ message }) {
   ) : null;
 }
 
-export function ModalActions({ busy, busyLabel, onClose, submitLabel }) {
+export function ModalActions({ busy, onClose, submitLabel }) {
   return (
     <div className="admin-user-modal-actions">
       <Button disabled={busy} onClick={onClose} variant="secondary">
         Abbrechen
       </Button>
-      <Button disabled={busy} type="submit">
-        {busy ? busyLabel : submitLabel}
+      <Button busy={busy} type="submit">
+        {submitLabel}
       </Button>
     </div>
   );

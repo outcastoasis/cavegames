@@ -113,7 +113,8 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
           <span>Spieljahr</span>
           <select
             ref={yearSelectRef}
-            disabled={dataLoading || submitting}
+            disabled={dataLoading}
+            busy={submitting}
             onChange={(event) => setSelectedYear(event.target.value)}
             required
             value={selectedYear}
@@ -178,7 +179,7 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
             disabled={dataLoading || submitting}
             type="submit"
           >
-            {submitting ? "Wird erstellt …" : "Abend erstellen"}
+            Abend erstellen
           </Button>
         </div>
       </form>

@@ -112,10 +112,11 @@ export default function YearCloseDialog({
           Abbrechen
         </Button>
         <Button
-          disabled={busy || loading || !preview?.canClose}
+          disabled={loading || !preview?.canClose}
+          busy={busy}
           onClick={onConfirm}
         >
-          {busy ? "Wird abgeschlossen …" : "Jahr abschliessen"}
+          Jahr abschliessen
         </Button>
       </div>
     </Dialog>

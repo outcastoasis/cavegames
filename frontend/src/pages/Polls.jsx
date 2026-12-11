@@ -137,7 +137,7 @@ export default function Polls() {
   return <div className="page-shell page-shell--compact polls-page">
     {saveError && !pendingFinalize && <Toast tone="error"
       message={`Spieljahr ${failedPoll.eveningId.spieljahr}: ${saveError.message}${failedPolls.length > 1 ? ` Weitere betroffene Umfragen: ${failedPolls.length - 1}.` : ""}`}
-      onAction={saveError.retry} actionLabel={saveError.retrying ? "Wird gespeichert…" : "Erneut versuchen"} actionDisabled={saveError.disabled}
+      onAction={saveError.retry} actionLabel="Erneut versuchen" actionBusy={saveError.retrying} actionDisabled={saveError.disabled}
       onClose={() => setSaveErrors((previous) => previous[failedPoll._id]
         ? { ...previous, [failedPoll._id]: { ...previous[failedPoll._id], dismissed: true } } : previous)} />}
     {loading ? <PageLoader compact title="Umfragen werden geladen" /> : <>
@@ -163,7 +163,7 @@ export default function Polls() {
       {data.historyYears.map(({ year, status }) => <PollHistory key={year} year={year} status={status} user={user}
         version={historyVersions[year] || 0} targetId={data.targetHistoryYear === year ? targetId : ""} />)}
     </>}
-    <ConfirmDialog open={Boolean(pendingFinalize)} busy={finalizing} busyLabel="Wird fixiert…"
+    <ConfirmDialog open={Boolean(pendingFinalize)} busy={finalizing}
       title={`Termin fixieren${pendingFinalize ? ` · ${pendingFinalize.poll.eveningId.spieljahr}` : ""}?`}
       confirmLabel="Termin fixieren" icon={<LockKeyhole size={24} />}
       onCancel={() => setPendingFinalize(null)} onConfirm={finalize}>

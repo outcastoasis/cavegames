@@ -423,7 +423,6 @@ export default function AdminBackups() {
         open={confirm}
         title="Gesamten Datenstand ersetzen?"
         confirmLabel="Wiederherstellen"
-        busyLabel="Wird wiederhergestellt …"
         busy={busy === "restore"}
         danger
         onCancel={() => setConfirm(false)}

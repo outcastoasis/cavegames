@@ -166,6 +166,7 @@ Der normale Testdaten-Reset entfernt weiterhin die übrigen Testdaten.
 | GET     | `/api/evenings/:id`        | Abend-Details               |
 | PATCH   | `/api/evenings/:id`        | Abend bearbeiten            |
 | PATCH   | `/api/evenings/:id/status` | Status ändern               |
+| GET     | `/api/evenings/:id/close-preview` | Fixierten Abend prüfen |
 | DELETE  | `/api/evenings/:id`        | Abend löschen (Admin)       |
 
 ### Status-Übergänge
@@ -179,6 +180,13 @@ werden. `gesperrt` wird ausschliesslich durch den Jahresabschluss gesetzt.
 Abgeschlossene Abende lassen sich über die Statusroute nicht zurücksetzen.
 Spiele und Punkte können erst bei einem fixierten Abend im aktiven Spieljahr
 erfasst werden; Admin-Korrekturen abgeschlossener Abende bleiben möglich.
+
+Die Abschlussvorschau liefert `preview.version`, `blockers`, `warnings`,
+`placements` und `hasPhoto`. Beim Abschliessen kann die geprüfte Version als
+`expectedVersion` mitgegeben werden. Der Server prüft Termin, Teilnehmer und
+Spiele mit vollständigen Punkteständen in der Schreibtransaktion. Blocker oder
+eine veraltete Version ergeben HTTP 409. Bestätigte Nullwertungen und ein
+fehlendes Abendfoto erlauben den Abschluss.
 
 **Manuelle Terminkorrektur:** `PATCH /api/evenings/:id/status` mit
 `{ "status": "fixiert", "date": "2026-12-15T18:30:00.000Z" }` erlaubt auch
@@ -287,6 +295,11 @@ dass veraltete Anfragen neuere Abendänderungen überschreiben.
 | POST    | `/api/evenings/:id/games`              | Neues Spiel + Punkte hinzufügen |
 | PATCH   | `/api/evenings/:id/games/:gameEntryId` | Spiel-Eintrag bearbeiten        |
 | DELETE  | `/api/evenings/:id/games/:gameEntryId` | Spiel-Eintrag löschen           |
+
+Neue Spiele und neu hinzugefügte Teilnehmer erhalten vorläufige Nullwerte
+(`awaitingPoints: true`). In fixierten Abenden gilt das auch für leere oder
+fehlende Punktwerte beim Speichern. Erst ein ausdrücklich gespeicherter
+Zahlenwert, einschliesslich `0`, zählt für die Abschlussprüfung.
 
 ---
 

@@ -170,8 +170,8 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess, poll })
           >
             Abbrechen
           </Button>
-          <Button disabled={submitting} type="submit">
-            {submitting ? "Wird gespeichert..." : "Umfrage speichern"}
+          <Button busy={submitting} type="submit">
+            Umfrage speichern
           </Button>
         </div>
       </form>

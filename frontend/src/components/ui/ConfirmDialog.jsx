@@ -9,7 +9,6 @@ export default function ConfirmDialog({
   title,
   children,
   confirmLabel = "Bestätigen",
-  busyLabel = "Wird entfernt...",
   cancelLabel = "Abbrechen",
   busy = false,
   danger = false,
@@ -53,10 +52,10 @@ export default function ConfirmDialog({
         </Button>}
         <Button
           onClick={onConfirm}
-          disabled={busy}
+          busy={busy}
           variant={danger ? "danger" : "primary"}
         >
-          {busy ? busyLabel : confirmLabel}
+          {confirmLabel}
         </Button>
       </div>
     </Dialog>

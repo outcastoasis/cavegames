@@ -68,7 +68,6 @@ export default function UserPasswordResetDialog({ user, onClose, onSuccess }) {
         <ModalError message={error} />
         <ModalActions
           busy={submitting}
-          busyLabel="Wird gespeichert …"
           onClose={onClose}
           submitLabel="Passwort speichern"
         />

@@ -150,14 +150,8 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
           <Button disabled={submitting} onClick={onClose} variant="secondary">
             Abbrechen
           </Button>
-          <Button disabled={submitting} type="submit">
-            {submitting
-              ? isEditing
-                ? "Wird gespeichert …"
-                : "Wird erstellt …"
-              : isEditing
-                ? "Speichern"
-                : "Erstellen"}
+          <Button busy={submitting} type="submit">
+            {isEditing ? "Speichern" : "Erstellen"}
           </Button>
         </div>
       </form>

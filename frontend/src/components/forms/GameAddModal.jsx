@@ -160,8 +160,8 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
           >
             Abbrechen
           </Button>
-          <Button type="submit" disabled={loading || saving}>
-            {saving ? "Wird gespeichert…" : selectedGame ? "Auswählen" : "Speichern"}
+          <Button type="submit" disabled={loading} busy={saving}>
+            {selectedGame ? "Auswählen" : "Speichern"}
           </Button>
         </div>
       </form>

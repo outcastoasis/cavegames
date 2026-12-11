@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LogIn } from "lucide-react";
 import { useAuth } from "../context/authState";
 import Button from "../components/ui/Button";
-import Spinner from "../components/ui/Spinner";
 import Toast from "../components/ui/Toast";
 import logo from "../assets/images/icon-512.png";
 import "../styles/pages/Login.css";
@@ -187,11 +186,10 @@ export default function Login() {
           <Button
             type="submit"
             fullWidth
-            disabled={isSubmitting}
-            leadingIcon={isSubmitting ? <Spinner size="small" /> : null}
-            trailingIcon={isSubmitting ? null : <LogIn />}
+            busy={isSubmitting}
+            trailingIcon={<LogIn />}
           >
-            {isSubmitting ? "Wird angemeldet…" : "Anmelden"}
+            Anmelden
           </Button>
         </form>
         <p className="login-announcement" role="status">{isSubmitting ? "Wird angemeldet…" : ""}</p>

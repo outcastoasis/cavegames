@@ -1,7 +1,6 @@
 import { AlertCircle, RefreshCw, X } from "lucide-react";
 import { useRef, useState } from "react";
 import Button from "./Button";
-import Spinner from "./Spinner";
 import "../../styles/components/Feedback.css";
 
 export default function Feedback({ message, onRetry, onClose, busy = false, tone = "error" }) {
@@ -20,8 +19,8 @@ export default function Feedback({ message, onRetry, onClose, busy = false, tone
     <AlertCircle size={20} aria-hidden="true" />
     <span>{message}</span>
     <div className="ui-feedback__actions">
-      {onRetry && <Button variant="secondary" size="sm" disabled={busy || retrying} aria-busy={busy || retrying} onClick={retry}
-        leadingIcon={retrying ? <Spinner size="small" /> : <RefreshCw size={17} />}>{retrying ? "Wird geladen…" : "Erneut laden"}</Button>}
+      {onRetry && <Button variant="secondary" size="sm" busy={busy || retrying} onClick={retry}
+        leadingIcon={<RefreshCw size={17} />}>Erneut laden</Button>}
       {onClose && <Button iconOnly variant="ghost" aria-label="Meldung schliessen" onClick={onClose}><X size={18} /></Button>}
     </div>
   </div>;

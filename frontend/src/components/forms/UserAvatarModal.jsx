@@ -247,13 +247,12 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
             Abbrechen
           </Button>
           <Button
-            leadingIcon={
-              busy ? <LoaderCircle className="avatar-spinner" /> : <Check />
-            }
+            leadingIcon={<Check />}
             type="submit"
-            disabled={busy || unchanged}
+            disabled={unchanged}
+            busy={busy}
           >
-            {busy ? "Wird gespeichert …" : "Speichern"}
+            Speichern
           </Button>
         </div>
       </form>

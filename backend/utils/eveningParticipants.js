@@ -62,7 +62,7 @@ function addParticipantAndScores(evening, userId) {
     );
     if (alreadyHasScore) continue;
 
-    game.scores.push({ userId, points: 0 });
+    game.scores.push({ userId, points: 0, awaitingPoints: true });
     scoreEntriesAdded += 1;
   }
 
@@ -86,34 +86,37 @@ function removeParticipantAndScores(evening, userId) {
   return summary;
 }
 
-function validateScoresForParticipants(scores, participantIds) {
+function inspectParticipantScores(scores, participantIds) {
+  const expectedIds = new Set((participantIds || []).map(normalizeId));
   if (!Array.isArray(scores)) {
-    return "Punktestände müssen als Liste übermittelt werden.";
+    return { error: "Punktestände müssen als Liste übermittelt werden.", missingIds: [...expectedIds] };
   }
 
-  const expectedIds = new Set((participantIds || []).map(normalizeId));
   const submittedIds = new Set();
+  let error = null;
 
   for (const score of scores) {
     const userId = normalizeId(score?.userId);
     if (!userId || !expectedIds.has(userId)) {
-      return "Punkte dürfen nur für aktuelle Teilnehmer erfasst werden.";
+      error ||= "Punkte dürfen nur für aktuelle Teilnehmer erfasst werden.";
+      continue;
     }
     if (submittedIds.has(userId)) {
-      return "Jeder Teilnehmer darf pro Spiel nur einen Punktestand haben.";
+      error ||= "Jeder Teilnehmer darf pro Spiel nur einen Punktestand haben.";
     }
     if (typeof score.points !== "number" || !Number.isInteger(score.points) ||
         score.points < 0 || score.points > 1_000_000) {
-      return "Punkte müssen eine ganze Zahl von 0 bis 1000000 sein.";
+      error ||= "Punkte müssen eine ganze Zahl von 0 bis 1000000 sein.";
     }
     submittedIds.add(userId);
   }
 
-  if (submittedIds.size !== expectedIds.size) {
-    return "Für jeden aktuellen Teilnehmer muss ein Punktestand vorhanden sein.";
-  }
+  return { error, missingIds: [...expectedIds].filter((id) => !submittedIds.has(id)) };
+}
 
-  return null;
+function validateScoresForParticipants(scores, participantIds) {
+  const { error, missingIds } = inspectParticipantScores(scores, participantIds);
+  return error || (missingIds.length ? "Für jeden aktuellen Teilnehmer muss ein Punktestand vorhanden sein." : null);
 }
 
 module.exports = {
@@ -123,6 +126,7 @@ module.exports = {
   getParticipantScoreSummary,
   hasParticipantPoints,
   hasRecordedGames,
+  inspectParticipantScores,
   normalizeId,
   removeParticipantAndScores,
   validateScoresForParticipants,

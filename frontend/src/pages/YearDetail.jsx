@@ -335,12 +335,13 @@ export default function YearDetail() {
                 aria-describedby={
                   blockingActiveYear ? "year-activation-blocked" : undefined
                 }
-                disabled={Boolean(blockingActiveYear) || actionBusy}
+                disabled={Boolean(blockingActiveYear)}
+                busy={actionBusy}
                 leadingIcon={<CirclePlay size={18} />}
                 onClick={handleActivateYear}
                 size="sm"
               >
-                {actionBusy ? "Wird aktiviert …" : "Jahr aktivieren"}
+                Jahr aktivieren
               </Button>
               {blockingActiveYear && (
                 <span id="year-activation-blocked">
@@ -446,7 +447,6 @@ export default function YearDetail() {
 
       <ConfirmDialog
         busy={actionBusy}
-        busyLabel={confirmation.busyLabel}
         confirmLabel={confirmation.confirmLabel}
         danger={confirmation.danger}
         icon={confirmation.icon}
@@ -559,7 +559,6 @@ function getStatusLabel(status) {
 function getConfirmationContent(action, year, eveningCount, yearStatus) {
   if (action?.type === "delete-evening") {
     return {
-      busyLabel: "Wird gelöscht …",
       confirmLabel: "Abend löschen",
       danger: true,
       description:
@@ -571,7 +570,6 @@ function getConfirmationContent(action, year, eveningCount, yearStatus) {
 
   if (action?.type === "reset-evening") {
     return {
-      busyLabel: "Wird zurückgesetzt …",
       confirmLabel: "Zurücksetzen",
       danger: false,
       description:
@@ -582,7 +580,6 @@ function getConfirmationContent(action, year, eveningCount, yearStatus) {
   }
 
   return {
-    busyLabel: "Wird gelöscht …",
     confirmLabel: "Jahr löschen",
     danger: true,
     description: `Jahr ${year} und ${eveningCount} zugehörige${

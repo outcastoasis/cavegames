@@ -319,7 +319,6 @@ export default function AdminGames() {
 
       <ConfirmDialog
         busy={actionBusy}
-        busyLabel="Wird gespeichert …"
         confirmLabel={actionLabels[confirmAction?.type]?.confirm}
         danger={confirmAction?.type === "delete"}
         onCancel={() => setConfirmAction(null)}

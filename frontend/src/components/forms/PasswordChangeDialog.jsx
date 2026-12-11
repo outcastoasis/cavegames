@@ -108,8 +108,8 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
           >
             Abbrechen
           </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Wird geändert..." : "Passwort ändern"}
+          <Button type="submit" busy={busy}>
+            Passwort ändern
           </Button>
         </div>
       </form>

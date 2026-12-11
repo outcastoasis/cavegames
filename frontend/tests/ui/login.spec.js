@@ -159,9 +159,14 @@ test("one pending login locks repeat submission and returns to the originally re
   await expect(page).toHaveURL(/\/login$/);
   await fillLogin(page, " lena ", "Beispiel123! ");
   await page.getByRole("button", { name: "Passwort anzeigen", exact: true }).click();
+  const submit = page.getByRole("button", { name: "Anmelden", exact: true });
+  const size = await submit.evaluate((button) => [button.offsetWidth, button.offsetHeight]);
   await page.locator(".login-form").evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
   await expect.poll(() => state.attempts.length).toBe(1);
-  await expect(page.getByRole("button", { name: "Wird angemeldet…", exact: true })).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute("aria-busy", "true");
+  await expect(submit.locator(".ui-button__spinner")).toBeVisible();
+  expect(await submit.evaluate((button) => [button.offsetWidth, button.offsetHeight])).toEqual(size);
   await expect(page.getByRole("status")).toHaveText("Wird angemeldet…");
   await expect(page.getByLabel("Passwort", { exact: true })).toHaveAttribute("type", "password");
   await expect(page.getByLabel("Passwort", { exact: true })).not.toBeEditable();

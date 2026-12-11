@@ -22,8 +22,8 @@ const newPollDate = (value, field, now = new Date()) => {
   if (swissDay(parsePlanningDate(value)) < swissDay(now)) v.fail(field, "Terminvorschläge dürfen nicht an vergangenen Tagen liegen (Schweizer Zeit).");
   return value;
 };
-// An omitted/empty points field means zero. Other types are never coerced.
-const points = (value, field) => value === undefined || value === "" ? 0 :
+// Preserve omissions until the score handler can distinguish an unrecorded score from an explicit zero.
+const points = (value, field) => value === undefined || value === "" ? undefined :
   v.integer(0, 1_000_000, "Die Punktzahl")(value, field);
 const scores = v.list(v.object({ userId: v.id, points }));
 const empty = {};
@@ -49,7 +49,7 @@ const contracts = {
   evening: {
     createEvening: { body: { spieljahr: v.year, spielleiterId: v.id, location: opt(v.nullable(v.text(120, { label: "Der Ort" }))) } },
     updateEvening: { body: { spieljahr: opt(v.year), spielleiterId: opt(v.id), date: opt(v.nullable(date)), location: opt(v.nullable(v.text(120, { label: "Der Ort" }))) }, update: true },
-    changeEveningStatus: { body: { status: v.choice("offen", "fixiert", "abgeschlossen", "gesperrt"), date: opt(date) } },
+    changeEveningStatus: { body: { status: v.choice("offen", "fixiert", "abgeschlossen", "gesperrt"), date: opt(date), expectedVersion: opt(v.integer(0, Number.MAX_SAFE_INTEGER, "Die Version")) } },
     addParticipant: { body: { userId: opt(v.id) } },
     updateParticipation: { body: { status: v.choice("confirmed", "declined") } },
     addEveningGame: { body: { requestId: (value, field) => { if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{16,80}$/.test(value)) v.fail(field, "Ungültige Speicherkennung. Bitte den Dialog erneut öffnen."); return value; }, gameId: opt(v.id), newGame: opt(v.object(gameFields)), notes: opt(v.text(5000, { trim: false, label: "Die Notizen" })) } },

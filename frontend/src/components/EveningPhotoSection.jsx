@@ -141,17 +141,17 @@ export default function EveningPhotoSection({
       <div className="abenddetail-section-header evening-photo-heading">
         <div className="evening-photo-title">
           <ImageIcon size={18} />
-          <h2 className="abenddetail-section-title">Bild des Abends</h2>
+          <h2 id="evening-photo-title" tabIndex={-1} className="abenddetail-section-title">Bild des Abends</h2>
         </div>
         {hasPhoto && canDownload && (
           <Button
             onClick={downloadOriginal}
-            disabled={downloading}
+            busy={downloading}
             leadingIcon={<Download size={16} />}
             size="sm"
             variant="secondary"
           >
-            {downloading ? "Wird geöffnet..." : "Original"}
+            Original
           </Button>
         )}
       </div>
@@ -211,11 +211,12 @@ export default function EveningPhotoSection({
           </Button>
           <Button
             onClick={() => galleryInputRef.current?.click()}
-            disabled={uploading || deleting}
+            disabled={deleting}
+            busy={uploading}
             leadingIcon={<Images size={17} />}
             variant="secondary"
           >
-            {uploading ? "Wird hochgeladen..." : "Galerie"}
+            Galerie
           </Button>
           {hasPhoto && (
             <Button
@@ -240,7 +241,6 @@ export default function EveningPhotoSection({
         open={Boolean(pendingReplacement)}
         title="Abendfoto ersetzen?"
         confirmLabel="Foto ersetzen"
-        busyLabel="Wird hochgeladen..."
         busy={uploading}
         danger
         onCancel={() => {
@@ -259,7 +259,6 @@ export default function EveningPhotoSection({
         open={showDeleteConfirmation}
         title="Abendfoto löschen?"
         confirmLabel="Endgültig löschen"
-        busyLabel="Wird gelöscht..."
         busy={deleting}
         danger
         onCancel={() => setShowDeleteConfirmation(false)}

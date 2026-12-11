@@ -5,8 +5,9 @@ const Year = require("../models/Year");
 const { scopedFilter } = require("../utils/testMode");
 const { allowsPlanning, allowsGameplay } = require("../utils/yearLifecycle");
 const { referenceUser, referenceGame, sendHistoryError } = require("./historyProtectionService");
-const { lockYear, lockYears, transactionOptions, sendYearWriteError } = require("./yearWriteService");
+const { lockYear, lockYears, transactionOptions, YearWriteError, sendYearWriteError } = require("./yearWriteService");
 const { calculateEveningStats, hasGeneratedEveningStats, rebuildUserStatsForYear } = require("../utils/stats");
+const { validateEveningClosing } = require("../utils/eveningClosing");
 
 class PlanningError extends Error {
   constructor(status, message) {
@@ -110,6 +111,15 @@ async function saveEveningPlanning(req, evening) {
       throw new PlanningError(409, "Abende mit Resultaten benötigen ein aktives Spieljahr.");
     }
     assertEveningTransition(current, evening.status);
+    if (current.status === "fixiert" && evening.status === "abgeschlossen") {
+      const { blockers } = validateEveningClosing(current);
+      if (blockers.length) {
+        throw new YearWriteError(409, "Der Abend ist noch nicht vollständig.", {
+          code: "EVENING_CLOSE_BLOCKED", blockers,
+        });
+      }
+      Object.assign(evening, calculateEveningStats(current));
+    }
     if (String(current.spielleiterId) !== String(evening.spielleiterId)) {
       await referenceUser(req, evening.spielleiterId, session);
     }

@@ -64,9 +64,9 @@ export default function PhotoCleanupCard({ disabled = false }) {
         <ActionNotice key={job._id} title={job.lastError} tone="warning" />
       ))}
       <div className="backup-actions">
-        <Button disabled={busy || disabled || !summary?.pending} onClick={retry}
+        <Button busy={busy} disabled={disabled || !summary?.pending} onClick={retry}
           leadingIcon={<RefreshCw aria-hidden="true" />}>
-          {busy ? "Bereinigung läuft …" : "Bereinigung erneut versuchen"}
+          Bereinigung erneut versuchen
         </Button>
         <Button disabled={busy || disabled} onClick={load} variant="secondary"
           aria-label="Bildbereinigungen aktualisieren" iconOnly leadingIcon={<RefreshCw />} />

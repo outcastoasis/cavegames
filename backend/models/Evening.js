@@ -8,6 +8,7 @@ const gameSchema = new mongoose.Schema({
     {
       userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       points: { type: Number, required: true },
+      awaitingPoints: Boolean,
     },
   ],
   notes: String,

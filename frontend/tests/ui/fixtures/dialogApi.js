@@ -42,13 +42,48 @@ export async function mockApi(page, options = {}) {
     if (path === "/notifications/preferences") return json({ preferences: {} });
     if (path === "/users/profile-images") return json({ images: [], nextCursor: null });
     if (path === `/users/${playerId}` && method === "GET") return json(player);
+    if (path === `/evenings/${eveningId}/close-preview`) {
+      if (state.failPreview) return json({ error: "Prüfung vorübergehend nicht verfügbar." }, 503);
+      const warnings = [];
+      const blockers = [];
+      const participants = evening.participantRefs;
+      const totals = new Map(participants.map((participant) => [participant._id, 0]));
+      if (!participants.length) blockers.push({ code: "NO_PARTICIPANTS", message: "Keine Teilnehmer erfasst" });
+      if (!evening.games.length) blockers.push({ code: "NO_GAMES", message: "Keine Spiele erfasst" });
+      for (const entry of evening.games) {
+        const gameInfo = { gameEntryId: entry._id, gameName: entry.gameId.name };
+        const missing = participants.filter((participant) =>
+          !entry.scores.some((score) => score.userId === participant._id && !score.awaitingPoints));
+        if (missing.length) blockers.push({ ...gameInfo, code: "MISSING_SCORES", allUnrecorded: missing.length === participants.length,
+          userIds: missing.map((participant) => participant._id),
+          participantNames: missing.map((participant) => participant.displayName) });
+        else if (entry.scores.length && entry.scores.every((score) => score.points === 0)) {
+          warnings.push({ ...gameInfo, code: "ALL_ZERO", message: "Alle Punkte sind 0" });
+        }
+        entry.scores.forEach((score) => totals.set(score.userId, totals.get(score.userId) + score.points));
+      }
+      const ranked = participants.map((participant) => ({
+        userId: participant._id, name: participant.displayName, points: totals.get(participant._id),
+      })).sort((a, b) => b.points - a.points);
+      const placements = blockers.length ? [] : ranked.map((player) => ({
+        ...player, place: ranked.findIndex((entry) => entry.points === player.points) + 1,
+      }));
+      return json({ preview: { version: evening.__v, blockers, warnings, placements, hasPhoto: Boolean(evening.groupPhotoUrl) } });
+    }
     if (path === `/evenings/${eveningId}/status` || path === `/evenings/${eveningId}/recalculate` ||
       path === `/evenings/${eveningId}/games/${entryId}` && method === "DELETE") {
       state.actions.push({ path, method, body: request.postData() ? request.postDataJSON() : null });
       if (state.holdAction) await new Promise((resolve) => { state.releaseAction = resolve; });
       if (state.failAction) return json({ error: "Aktion vorübergehend nicht möglich." }, 409);
       if (method === "DELETE") evening.games = [];
-      else if (path.endsWith("status")) Object.assign(evening, request.postDataJSON());
+      else if (path.endsWith("status")) {
+        const { status, expectedVersion } = request.postDataJSON();
+        if (status === "abgeschlossen" && expectedVersion !== evening.__v) {
+          return json({ code: "EVENING_CHANGED", error: "Der Abend wurde inzwischen geändert. Bitte erneut prüfen." }, 409);
+        }
+        evening.status = status;
+        evening.__v += 1;
+      }
       return json({ message: "Gespeichert" });
     }
     if (path === `/evenings/${eveningId}`) { state.reads += 1; return json(evening); }
@@ -64,7 +99,9 @@ export async function mockApi(page, options = {}) {
       if (!receipts.has(body.requestId)) {
         receipts.add(body.requestId);
         evening.games.push({ _id: "64b000000000000000000031", gameId: body.newGame ? { _id: gameId, ...body.newGame } : game,
-          scores: evening.games[0].scores.map((score) => ({ ...score, points: 0 })) });
+          scores: evening.participantRefs.map((participant) => ({
+            userId: participant._id, userName: participant.displayName, points: 0, awaitingPoints: true,
+          })) });
         evening.__v += 1;
       }
       if (state.lostAddResponse) { state.lostAddResponse = false; return route.abort("connectionreset"); }

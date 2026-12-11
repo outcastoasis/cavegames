@@ -78,6 +78,29 @@
   height: 1.15rem;
 }
 
+.ui-button--busy-centered,
+.ui-button__icon--busy {
+  position: relative;
+}
+
+.ui-button--busy-centered > :not(.ui-button__spinner),
+.ui-button__icon--busy > :not(.ui-button__spinner) {
+  opacity: 0;
+}
+
+.ui-button__spinner {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ui-button__spinner .spinner {
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+}
+
 .ui-button:active:not(:disabled) {
   transform: translateY(1px);
 }

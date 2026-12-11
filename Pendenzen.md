@@ -103,8 +103,8 @@ Nachkorrektur zur Terminauswahl: Alle drei Terminformulare verwenden ein kombini
 
     Erfolgreich geprüft sind 505 Backend-Tests mit isolierter MongoDB, Frontend-Lint, Unit-Test und Produktionsbuild. Die mobile Browsersuite wurde einschliesslich einer Kalender-Nachprüfung ausgeführt. Gezielte Browserprüfungen bei 320, 390 und 1280 Pixeln sowie Prüfungen der tatsächlich nachgeladenen Produktionsdateien ergänzen den Lauf. Frontend und Backend benötigen beim Rollout den gleichen Stand.
 
-- [ ] **Abschluss eines Abends als klaren Prüfablauf gestalten.**
-      Den Ablauf «Teilnehmer prüfen → Spiele und Punkte erfassen → Ergebnis prüfen → Abschliessen» sichtbar unterstützen. Fehlende Teilnehmer, Spiele und Scores bereits beim Abendabschluss serverseitig prüfen und im UI erklären. Reine Nullwertungen gesondert zur Prüfung anzeigen; Warnungen und blockierende Fehler unterscheiden.
+- [x] **Abschluss eines Abends als klaren Prüfablauf gestalten.**
+      «Abend prüfen» steht nach den Spielen und vor dem Abendfoto. Die Vorschau führt zur passenden Korrektur, zeigt bei vollständigen Daten die Platzierungen und weist auf Nullwertungen und ein fehlendes Abendfoto hin. Der Server prüft Termin, Teilnehmer, Spiele und Punktestände erneut in der Abschlusstransaktion. Vorläufige Nullwerte gelten bis zur ausdrücklichen Erfassung als offen.
       **Abnahme:** Ungültige oder unvollständige Abende werden vor dem Abschluss erkannt und müssen nicht erst beim Jahresabschluss korrigiert werden.
 
 ## P3 – Bereinigung und Erweiterungen

@@ -208,7 +208,9 @@ test("the save error popup retries the matching offscreen poll and disappears af
   await page.locator(".toast").getByRole("button", { name: "Erneut versuchen" }).click();
   await expect.poll(() => state.votes.length).toBe(2);
   await expect(page.locator(".toast")).toContainText("Spieljahr 2027");
-  await expect(page.locator(".toast").getByRole("button", { name: "Wird gespeichert…" })).toBeDisabled();
+  const retry = page.locator(".toast").getByRole("button", { name: "Erneut versuchen", exact: true });
+  await expect(retry).toBeDisabled();
+  await expect(retry).toHaveAttribute("aria-busy", "true");
   expect(await guarded(page)).toBe(true);
   state.holdVotes.clear();
   state.releases.get(ids[1])();

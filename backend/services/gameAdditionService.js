@@ -55,7 +55,9 @@ async function addGameOnce(req) {
       await referenceGame(req, selectedId, session);
     }
     evening.games.push({ gameId: selectedId, notes,
-      scores: evening.participantIds.map((userId) => ({ userId, points: 0 })) });
+      scores: evening.participantIds.map((userId) => ({
+        userId, points: 0, awaitingPoints: evening.status === "fixiert" || undefined,
+      })) });
     if (!evening.gameAddRequests) evening.gameAddRequests = [];
     evening.gameAddRequests.push({ key: requestId, actorId: req.user._id, fingerprint });
     const refresh = hasGeneratedEveningStats(evening);

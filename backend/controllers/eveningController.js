@@ -24,6 +24,7 @@ const Poll = require("../models/Poll");
 const User = require("../models/User");
 const { loadEveningCards, loadDashboard, loadPollCandidates } = require("../services/eveningOverviewService");
 const { scopedFilter } = require("../utils/testMode");
+const { validateEveningClosing } = require("../utils/eveningClosing");
 const {
   YEAR_STATUSES,
   allowsGameplay,
@@ -316,7 +317,7 @@ exports.getEveningById = async (req, res) => {
       yearStatus: eveningYear ? getYearStatus(eveningYear) : null,
       participation: getParticipation(evening, req.user._id, eveningYear ? getYearStatus(eveningYear) : null),
       spielleiterRef: evening.spielleiterId,
-      participantRefs: evening.participantIds,
+      participantRefs: evening.participantIds.filter(Boolean),
       declinedParticipantRefs: evening.declinedParticipantIds || [],
 
       // Spiele korrekt aufbereitet
@@ -327,6 +328,7 @@ exports.getEveningById = async (req, res) => {
           userId: s.userId?._id,
           userName: s.userId?.displayName,
           points: s.points,
+          awaitingPoints: s.awaitingPoints,
         })),
       })),
     };
@@ -544,9 +546,44 @@ exports.deleteEvening = async (req, res) => {
   }
 };
 
+exports.getEveningClosePreview = async (req, res) => {
+  const evening = await Evening.findOne(scopedFilter(req, { _id: req.params.id }))
+    .populate(historicalUser("participantIds", "displayName"))
+    .populate(historicalGame("games.gameId", "name"));
+  if (!evening) return res.status(404).json({ error: "Abend nicht gefunden" });
+  if (!(await requireEveningYear(req, res, evening, { activeOnly: true }))) return;
+  if (evening.status !== "fixiert") {
+    return res.status(409).json({ error: "Der Abend ist bereits abgeschlossen." });
+  }
+
+  const view = historicalEveningObject(evening);
+  const { blockers, warnings } = validateEveningClosing(view);
+  const names = new Map(view.participantIds.map((participant) => [
+    normalizeId(participant), participant?.displayName,
+  ]));
+  const preview = {
+    version: evening.__v ?? 0,
+    blockers: blockers.map((issue) => issue.userIds ? {
+      ...issue, participantNames: issue.userIds.map((id) => names.get(id) || "Teilnehmer"),
+    } : issue),
+    warnings,
+    hasPhoto: Boolean(getEveningPhotoResponseFields(evening).groupPhotoUrl),
+    placements: [],
+  };
+  if (!blockers.length) {
+    const stats = calculateEveningStats(view);
+    const totals = new Map(stats.playerPoints.map(({ userId, points }) => [normalizeId(userId), points]));
+    preview.placements = stats.placements.map(({ userId, place }) => {
+      const id = normalizeId(userId);
+      return { userId: id, name: names.get(id) || "Teilnehmer", place, points: totals.get(id) };
+    });
+  }
+  res.json({ preview });
+};
+
 exports.changeEveningStatus = async (req, res) => {
   try {
-    const { status, date } = req.body;
+    const { status, date, expectedVersion } = req.body;
     const evening = await Evening.findOne(
       scopedFilter(req, { _id: req.params.id }),
     );
@@ -576,9 +613,8 @@ exports.changeEveningStatus = async (req, res) => {
     if (!statusYear) return;
 
     assertEveningTransition(evening, status);
-    if (status === "abgeschlossen" &&
-        (!evening.date || Number.isNaN(evening.date.getTime()))) {
-      return res.status(409).json({ error: "Zum Abschliessen ist ein gültiger Termin erforderlich." });
+    if (expectedVersion !== undefined && expectedVersion !== (evening.__v ?? 0)) {
+      return res.status(409).json({ code: "EVENING_CHANGED", error: "Der Abend wurde inzwischen geändert. Bitte erneut prüfen." });
     }
 
     if (status === "offen") {
@@ -604,17 +640,6 @@ exports.changeEveningStatus = async (req, res) => {
       evening.date = nextDate;
     }
 
-    // ===========================================
-    // 1. Statistiken NUR bei fixiert → abgeschlossen
-    // ===========================================
-    if (oldStatus === "fixiert" && status === "abgeschlossen") {
-      const stats = calculateEveningStats(evening);
-      Object.assign(evening, stats);
-    }
-
-    // ===========================================
-    // 2. Status setzen & speichern
-    // ===========================================
     evening.status = status;
     await saveEveningPlanning(req, evening);
 
@@ -985,14 +1010,17 @@ exports.updateEveningGame = async (req, res) => {
     }
 
     if (scores !== undefined) {
+      const enteredScores = scores.map((score) => score.points === undefined ? {
+        ...score, points: 0, awaitingPoints: evening.status === "fixiert" || undefined,
+      } : score);
       const validationError = validateScoresForParticipants(
-        scores,
+        enteredScores,
         evening.participantIds,
       );
       if (validationError) {
         return res.status(400).json({ error: validationError });
       }
-      entry.scores = scores;
+      entry.scores = enteredScores;
     }
     if (notes !== undefined) entry.notes = notes;
     const statsRefreshed = await saveEveningResults(req, evening, { gameplay: true });

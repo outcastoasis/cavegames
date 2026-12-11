@@ -14,6 +14,7 @@ const {
   getEveningById,
   updateEvening,
   deleteEvening,
+  getEveningClosePreview,
   changeEveningStatus,
   addParticipant,
   removeParticipant,
@@ -38,6 +39,7 @@ router.get("/archived", getArchivedEvenings);
 router.post("/", checkRole("admin"), createEvening);
 router.get("/:id", getEveningById);
 router.get("/:id/eligible-users", getEligibleUsers);
+router.get("/:id/close-preview", checkEveningRole(["spielleiter", "admin"]), getEveningClosePreview);
 
 // *** WICHTIG: Recalculate ZUERST ***
 router.patch(

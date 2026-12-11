@@ -452,7 +452,6 @@ export default function AdminUsers() {
 
       <ConfirmDialog
         busy={actionBusy}
-        busyLabel="Wird gespeichert …"
         confirmLabel={actionLabels[confirmAction?.type]?.confirm}
         danger={confirmAction?.type === "delete"}
         icon={confirmAction?.type === "avatar" ? <ImageOff size={23} /> : null}

@@ -20,7 +20,6 @@ import "../styles/pages/AdminTestMode.css";
 const testActions = {
   evenings: {
     buttonLabel: "Leeren",
-    busyLabel: "Wird geleert …",
     confirmLabel: "Abenddaten leeren",
     confirmText:
       "Testabende, Testumfragen und zugehörige Teststatistiken werden dauerhaft gelöscht.",
@@ -34,7 +33,6 @@ const testActions = {
   },
   users: {
     buttonLabel: "Erzeugen",
-    busyLabel: "Wird erzeugt …",
     confirmLabel: "Testspieler erzeugen",
     confirmText:
       "Fehlende Testspieler werden mit ihren vorgesehenen Konten neu angelegt.",
@@ -48,7 +46,6 @@ const testActions = {
   },
   all: {
     buttonLabel: "Alles löschen",
-    busyLabel: "Wird gelöscht …",
     confirmLabel: "Alle Testdaten löschen",
     confirmText:
       "Testabende, Umfragen und Statistiken werden dauerhaft gelöscht. Testspiele und Testspieler bleiben erhalten, falls Live-Daten noch auf sie verweisen.",
@@ -149,7 +146,6 @@ export default function AdminTestMode() {
 
       <ConfirmDialog
         busy={Boolean(busyAction)}
-        busyLabel={selectedAction.busyLabel}
         confirmLabel={selectedAction.confirmLabel}
         danger={selectedAction.tone === "danger" || pendingAction === "evenings"}
         icon={<ConfirmationIcon size={24} />}
@@ -183,6 +179,7 @@ function TestActionCard({ action, busy, disabled, onClick }) {
       </div>
       <Button
         disabled={disabled}
+        busy={busy}
         fullWidth
         onClick={onClick}
         variant={
@@ -193,7 +190,7 @@ function TestActionCard({ action, busy, disabled, onClick }) {
               : "primary"
         }
       >
-        {busy ? action.busyLabel : action.buttonLabel}
+        {action.buttonLabel}
       </Button>
     </Card>
   );

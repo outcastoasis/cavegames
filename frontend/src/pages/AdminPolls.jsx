@@ -328,7 +328,6 @@ export default function AdminPolls() {
 
       <ConfirmDialog
         busy={actionBusy}
-        busyLabel={confirmation.busyLabel}
         confirmLabel={confirmation.confirmLabel}
         danger={confirmation.danger}
         icon={confirmation.icon}
@@ -582,7 +581,6 @@ function PollAdminCard({ onDelete, onEdit, onFinalize, onOpen, onReopen, poll })
 function getConfirmationContent(action) {
   if (action?.type === "finalize") {
     return {
-      busyLabel: "Wird fixiert …",
       confirmLabel: "Termin fixieren",
       danger: false,
       description: `${formatFullDate(action.option.date)}, ${formatSwissTime(
@@ -595,7 +593,6 @@ function getConfirmationContent(action) {
 
   if (action?.type === "reopen") {
     return {
-      busyLabel: "Wird geöffnet …",
       confirmLabel: "Neu öffnen",
       danger: false,
       description:
@@ -606,7 +603,6 @@ function getConfirmationContent(action) {
   }
 
   return {
-    busyLabel: "Wird gelöscht …",
     confirmLabel: "Löschen",
     danger: true,
     description:
