@@ -32,7 +32,8 @@ exports.resetTestEveningData = async (req, res) => {
         { isTestData: true },
         {
           $set: { status: YEAR_STATUSES.PLANNED },
-          $unset: { activatedAt: "", closedAt: "" },
+          $unset: { activatedAt: "", closedAt: "", result: "", resultRevision: "",
+            resultPublishedAt: "", resultRevealedRevision: "", resultCorrectedAt: "", resultCorrections: "" },
         }, { session },
       );
       const latestYear = await Year.findOne({ isTestData: true }).sort({ year: -1 }).session(session);

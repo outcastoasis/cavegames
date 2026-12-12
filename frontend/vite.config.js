@@ -8,5 +8,11 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    rollupOptions: {
+      input: {
+        app: "index.html",
+        jahresabschlussDemo: "jahresabschluss-demo.html",
+      },
+    },
   },
 });

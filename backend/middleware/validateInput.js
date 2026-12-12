@@ -26,6 +26,7 @@ const newPollDate = (value, field, now = new Date()) => {
 const points = (value, field) => value === undefined || value === "" ? undefined :
   v.integer(0, 1_000_000, "Die Punktzahl")(value, field);
 const scores = v.list(v.object({ userId: v.id, points }));
+const expectedRevision = v.integer(1, Number.MAX_SAFE_INTEGER, "Die Ergebnisversion");
 const empty = {};
 const contracts = {
   game: {
@@ -46,6 +47,17 @@ const contracts = {
     login: { body: { username: v.text(10000, { min: 1, trim: false, label: "Der Benutzername" }), password: v.text(10000, { min: 1, trim: false, label: "Das Passwort" }) } },
   },
   year: { createYear: { body: { year: v.year } } },
+  yearRecap: {
+    completePresentation: { body: { expectedRevision } },
+    publishRecap: { body: { expectedRevision } },
+    correctEvening: { body: {
+      expectedRevision: v.integer(0, Number.MAX_SAFE_INTEGER, "Die Ergebnisversion"),
+      expectedVersion: v.integer(0, Number.MAX_SAFE_INTEGER, "Die Abendversion"),
+      gameEntryId: v.id,
+      scores: v.list(v.object({ userId: v.id, points: v.integer(0, 1_000_000, "Die Punktzahl") }), 1),
+      reason: v.text(500, { min: 1, label: "Die Begründung" }),
+    } },
+  },
   evening: {
     createEvening: { body: { spieljahr: v.year, spielleiterId: v.id, location: opt(v.nullable(v.text(120, { label: "Der Ort" }))) } },
     updateEvening: { body: { spieljahr: opt(v.year), spielleiterId: opt(v.id), date: opt(v.nullable(date)), location: opt(v.nullable(v.text(120, { label: "Der Ort" }))) }, update: true },

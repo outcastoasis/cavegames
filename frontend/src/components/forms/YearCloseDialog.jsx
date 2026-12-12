@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Link } from "react-router-dom";
 import Dialog from "../ui/Dialog";
 import {
   AlertTriangle,
@@ -11,6 +12,7 @@ import {
 import Button from "../ui/Button";
 import { SkeletonBlock } from "../ui/Skeleton";
 import "../../styles/components/YearCloseDialog.css";
+import "../../styles/components/YearResultViews.css";
 
 export default function YearCloseDialog({
   busy,
@@ -51,6 +53,7 @@ export default function YearCloseDialog({
               label="Abende"
               value={preview.summary.eveningsTotal}
             />
+            {preview.summary.playersTotal != null && <SummaryItem icon={<Users size={18} />} label="Gewertete Spieler" value={preview.summary.playersTotal} />}
             <SummaryItem
               icon={<AlertTriangle size={18} />}
               label="Blocker"
@@ -71,6 +74,7 @@ export default function YearCloseDialog({
               title="Vor dem Abschluss"
               tone="error"
               valuesKey="issues"
+              year={year}
             />
           )}
 
@@ -80,8 +84,10 @@ export default function YearCloseDialog({
               title="Hinweise"
               tone="warning"
               valuesKey="warnings"
+              year={year}
             />
           )}
+          {preview.warnings.length > 0 && <p className="year-close-zero-hint">Gültige Nullwertungen zählen mit und können zu geteilten Rängen führen.</p>}
 
           <div
             className={`year-close-result year-close-result--${
@@ -133,7 +139,7 @@ function SummaryItem({ icon, label, tone = "neutral", value }) {
   );
 }
 
-function PreviewSection({ items, title, tone, valuesKey }) {
+function PreviewSection({ items, title, tone, valuesKey, year }) {
   return (
     <section className="year-close-preview-section">
       <h3>{title}</h3>
@@ -143,7 +149,8 @@ function PreviewSection({ items, title, tone, valuesKey }) {
             className={`year-close-preview-item year-close-preview-item--${tone}`}
             key={`${tone}-${item.id}`}
           >
-            <strong>{item.label}</strong>
+            {item.id === "year-empty" ? <strong>{item.label}</strong> : <Link className="year-result-link"
+              to={`/abende/${item.id}`} state={{ adminYear: Number(year) }}>{item.label}</Link>}
             <span className="year-close-preview-item__facts">
               <span>
                 <Users size={15} aria-hidden="true" />

@@ -7,7 +7,7 @@ import { requestMessage, saveMessage } from "../services/requestState";
 import { useCallback, useEffect, useState, useRef } from "react";
 import Dialog from "../components/ui/Dialog";
 import SwissDateTimeInput from "../components/forms/SwissDateTimeInput";
-import { useParams, useNavigate, useOutletContext } from "react-router-dom";
+import { useLocation, useParams, useNavigate, useOutletContext } from "react-router-dom";
 import API from "../services/api";
 import usePendingChanges from "../hooks/usePendingChanges";
 import { confirmDiscardChanges } from "../services/pendingChanges";
@@ -96,6 +96,7 @@ function GameImage({ imageUrl, name, onPreview }) {
 export default function AbendDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { state: origin } = useLocation();
   const { user } = useAuth();
 
   const [abend, setAbend] = useState(null);
@@ -547,7 +548,11 @@ export default function AbendDetail() {
     (participant) => toId(participant._id) === toId(user._id),
   );
   const hasRecordedGames = (abend.games?.length || 0) > 0;
-  const backTarget = abend.status === "gesperrt" ? "/historie" : "/abende";
+  let backTarget = abend.status === "gesperrt" ? `/historie?year=${abend.spieljahr}` : "/abende";
+  if (origin?.historyYear === abend.spieljahr) backTarget = `/historie?year=${abend.spieljahr}`;
+  if (origin?.profileAwardsYear === abend.spieljahr) backTarget = "/profil?view=auszeichnungen";
+  if (user?.role === "admin" && origin?.adminYear === abend.spieljahr) backTarget = `/admin/years/${abend.spieljahr}`;
+  if (user?.role === "admin" && origin?.returnToYearPresentation === abend.spieljahr) backTarget = `/admin/years/${abend.spieljahr}/verkuendung`;
   const isGesperrt = abend.status === "gesperrt";
   const isYearActive = abend.yearStatus
     ? abend.yearStatus === YEAR_STATUSES.ACTIVE

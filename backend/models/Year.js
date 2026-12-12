@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { result, correction } = require("./yearResultSchemas");
 
 const yearSchema = new mongoose.Schema(
   {
@@ -19,6 +20,12 @@ const yearSchema = new mongoose.Schema(
     closedAt: {
       type: Date,
     },
+    resultRevision: { type: Number, min: 1 },
+    resultRevealedRevision: { type: Number, min: 1 },
+    resultPublishedAt: Date,
+    resultCorrectedAt: Date,
+    result: { type: result, select: false },
+    resultCorrections: { type: [correction], select: false, default: undefined },
     isTestData: {
       type: Boolean,
       default: false,

@@ -1,4 +1,5 @@
 const { validateEveningClosing } = require("./eveningClosing");
+const { normalizeId } = require("./eveningParticipants");
 
 function getEveningLabel(evening) {
   const date = evening.date
@@ -10,6 +11,7 @@ function getEveningLabel(evening) {
 function validateYearClosing(evenings) {
   const blockers = [];
   const warnings = [];
+  const valuedPlayers = new Set();
 
   if (evenings.length === 0) {
     blockers.push({
@@ -45,6 +47,7 @@ function validateYearClosing(evenings) {
     };
 
     if (check.issues.length) blockers.push(check);
+    else (evening.participantIds || []).forEach((id) => valuedPlayers.add(normalizeId(id)));
     if (check.warnings.length) warnings.push(check);
     return check;
   });
@@ -53,6 +56,7 @@ function validateYearClosing(evenings) {
     canClose: blockers.length === 0,
     summary: {
       eveningsTotal: evenings.length,
+      playersTotal: valuedPlayers.size,
       blockersTotal: blockers.length,
       warningsTotal: warnings.length,
     },

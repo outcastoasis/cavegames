@@ -42,6 +42,7 @@ async function restoreTestYearsFromEvenings() {
   let createdPlannedYear = false;
 
   for (const year of testYearNumbers) {
+    if (await Year.exists({ year, isTestData: true, resultRevision: { $exists: true } })) continue;
     const testEvenings = await Evening.find({
       spieljahr: year,
       isTestData: true,

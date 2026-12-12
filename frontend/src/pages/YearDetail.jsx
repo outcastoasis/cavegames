@@ -17,6 +17,7 @@ import {
   Gamepad2,
   Pencil,
   RotateCcw,
+  Send,
   Trash2,
   Trophy,
   Users,
@@ -30,6 +31,9 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import PageLoader from "../components/ui/PageLoader";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import PublishRecapDialog from "../components/yearResults/PublishRecapDialog";
+import YearCorrectionDialog from "../components/yearResults/YearCorrectionDialog";
+import YearCorrectionLog from "../components/yearResults/YearCorrectionLog";
 import { useAuth } from "../context/authState";
 import API from "../services/api";
 import { formatSwissDate } from "../utils/swissDateTime";
@@ -64,6 +68,8 @@ export default function YearDetail() {
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  const [correctEvening, setCorrectEvening] = useState(null);
+  const [publishOpen, setPublishOpen] = useState(false);
 
   const startRequest = useDataRequest();
   const fetchYearData = useCallback(async ({ showLoader = false, signal } = {}) => {
@@ -242,6 +248,8 @@ export default function YearDetail() {
   const { year: yearData, evenings } = data;
   const yearStatus = getYearStatus(yearData);
   const yearStatusMeta = getYearStatusMeta(yearData);
+  const canPublish = yearData.resultRevision && !yearData.resultPublishedAt &&
+    yearData.resultRevealedRevision === yearData.resultRevision;
   const blockingActiveYear =
     data.activeYear && Number(data.activeYear) !== Number(yearData.year)
       ? data.activeYear
@@ -286,6 +294,8 @@ export default function YearDetail() {
               label={yearStatusMeta.label}
               tone={yearStatusMeta.tone}
             />
+            {yearData.resultRevision && <StatusBadge label={yearData.resultPublishedAt ? "Freigegeben" : "Unveröffentlicht"}
+              tone={yearData.resultPublishedAt ? "success" : "warning"} />}
             {yearData.isTestData && (
               <StatusBadge label="Test" tone="warning" />
             )}
@@ -359,6 +369,15 @@ export default function YearDetail() {
               Abschluss prüfen
             </Button>
           )}
+          {yearStatus === YEAR_STATUSES.CLOSED && yearData.resultRevision && <>
+            {canPublish && <Button size="sm" leadingIcon={<Send size={18} />} onClick={() => setPublishOpen(true)}>
+              Endstand freigeben
+            </Button>}
+            <Button size="sm" variant={canPublish || yearData.resultPublishedAt ? "secondary" : "primary"}
+              leadingIcon={<CirclePlay size={18} />} onClick={() => navigate(`/admin/years/${year}/verkuendung`)}>
+              {canPublish || yearData.resultPublishedAt ? "Verkündung wiederholen" : "Rangverkündung starten"}
+            </Button>
+          </>}
           <Button
             leadingIcon={<Trash2 size={18} />}
             onClick={() => setConfirmAction({ type: "delete-year" })}
@@ -400,6 +419,10 @@ export default function YearDetail() {
                         setConfirmAction({ type: "reset-evening", evening })
                       }
                     />
+                  ) : evening.status === "gesperrt" && evening.games?.some((game) => game.scores?.length) ? (
+                    <Button size="sm" variant="secondary" leadingIcon={<Pencil size={17} />} onClick={() => setCorrectEvening(evening)}>
+                      Abendresultat korrigieren
+                    </Button>
                   ) : null
                 }
                 key={evening._id}
@@ -409,6 +432,16 @@ export default function YearDetail() {
           </div>
         )}
       </section>
+
+      {yearData.resultCorrectedAt && <YearCorrectionLog key={yearData.resultRevision} year={year} evenings={evenings} />}
+
+      {publishOpen && <PublishRecapDialog year={year} revision={yearData.resultRevision}
+        onCancel={() => setPublishOpen(false)} onReload={() => { setPublishOpen(false); fetchYearData(); }}
+        onPublished={() => { setPublishOpen(false); setToastMessage("Der Jahresrückblick ist freigegeben."); fetchYearData(); }} />}
+
+      {correctEvening && <YearCorrectionDialog evening={correctEvening} revision={yearData.resultRevision || 0}
+        onClose={() => setCorrectEvening(null)} onReload={() => { setCorrectEvening(null); fetchYearData(); }}
+        onSaved={() => { setCorrectEvening(null); setToastMessage("Die Korrektur wurde übernommen."); fetchYearData(); }} />}
 
       {editEvening && (
         <YearEveningModal

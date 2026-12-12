@@ -83,7 +83,7 @@ async function loadDashboard(req) {
   const now = new Date();
   const [dayStart, dayEnd] = swissDayBounds(now);
   const planningYears = loadPlanningYearStatuses(req);
-  const [upcoming, last, myEvenings, hostedEvenings, yearStatuses, notices] = await Promise.all([
+  const [upcoming, last, myEvenings, hostedEvenings, yearStatuses, notices, latestRecap] = await Promise.all([
     Evening.findOne(scopedFilter(req, { status: { $ne: "gesperrt" }, date: { $gte: dayStart } }))
       .select(`${cardFields} games._id`).populate(historicalUser("spielleiterId"))
       .sort({ date: 1, _id: 1 }).lean(),
@@ -94,6 +94,9 @@ async function loadDashboard(req) {
     Evening.countDocuments(scopedFilter(req, { spielleiterId: userId })),
     planningYears,
     planningYears.then((years) => loadDashboardNotices(req, years)),
+    Year.findOne(scopedFilter(req, { status: "closed", resultPublishedAt: {
+      $gte: new Date(+now - 14 * 24 * 60 * 60 * 1000),
+    } })).sort({ resultPublishedAt: -1 }).select("year").lean(),
   ]);
 
   const upcomingCard = upcoming ? card(upcoming, userId, yearStatuses) : null;
@@ -115,6 +118,7 @@ async function loadDashboard(req) {
     nextEvening: isToday ? null : upcomingCard,
     lastEvening,
     dashboardStats: { myEvenings, hostedEvenings },
+    latestRecapYear: latestRecap?.year ?? null,
     ...notices,
   };
 }

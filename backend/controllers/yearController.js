@@ -14,6 +14,7 @@ const {
 } = require("../utils/stats");
 const { scopedFilter } = require("../utils/testMode");
 const { validateYearClosing } = require("../utils/yearClosing");
+const { buildYearResult, publicYear } = require("../services/yearResultService");
 const {
   YEAR_STATUSES,
   getYearStatus,
@@ -30,7 +31,7 @@ function getYearFilter(req, year) {
 
 async function loadClosingEvenings(req, year, session) {
   const query = Evening.find(scopedFilter(req, { spieljahr: year }))
-    .sort({ date: 1, createdAt: 1 })
+    .sort({ date: 1, createdAt: 1, _id: 1 })
     .populate(historicalGame("games.gameId", "name"));
   if (session) query.session(session);
   const evenings = await query;
@@ -262,9 +263,11 @@ exports.closeYear = async (req, res) => {
       if (written.matchedCount !== operations.length) {
         throw new YearWriteError(409, "Ein Abend wurde inzwischen geändert. Bitte Abschluss erneut prüfen.");
       }
-      await rebuildUserStatsForYear(year, { session, isTestData: req.isTestMode });
+      const statistics = await rebuildUserStatsForYear(year, { session, isTestData: req.isTestMode });
       document.status = YEAR_STATUSES.CLOSED;
       document.closedAt = new Date();
+      document.resultRevision = 1;
+      document.result = buildYearResult(evenings, statistics);
       await document.save({ session });
       return document;
     }, transactionOptions);
@@ -272,7 +275,7 @@ exports.closeYear = async (req, res) => {
       message: req.isTestMode
         ? "Testjahr erfolgreich abgeschlossen"
         : "Jahr erfolgreich abgeschlossen",
-      year: yearDoc,
+      year: publicYear(yearDoc),
     });
   } catch (error) {
     if (sendInputError(res, error)) return;

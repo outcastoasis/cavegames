@@ -135,8 +135,16 @@
 }
 
 .profile-view-control {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   width: 100%;
 }
+.profile-view-control .ui-segmented-control__option { overflow-wrap: anywhere; }
+@media (max-width: 380px) {
+  .profile-view-control { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 1.2fr); }
+  .profile-view-control .ui-segmented-control__option { font-size: var(--font-size-xs); padding-inline: var(--space-1); }
+}
+.profile-awards > .ui-card { min-width: 0; }
+.profile-year-embargo { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 
 .profile-view {
   min-width: 0;

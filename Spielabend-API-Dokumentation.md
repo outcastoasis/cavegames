@@ -337,7 +337,24 @@ als spätere Erweiterung vorgesehen.
 | GET     | `/api/years`             | Liste aller Spieljahre     |
 | POST    | `/api/years`             | Neues Jahr anlegen (Admin) |
 | GET     | `/api/years/:year`       | Jahresdetails abrufen      |
+| GET     | `/api/years/:year/close-preview` | Abschluss prüfen (Admin) |
 | POST    | `/api/years/:year/close` | Jahr abschliessen (Admin)  |
+| GET     | `/api/years/recaps` | Spieljahre mit Jahresrückblick auswählen |
+| GET     | `/api/years/:year/recap` | Jahresrückblick und Freigabestatus abrufen |
+| GET     | `/api/years/:year/recap/players/:userId` | Punktebeleg zum freigegebenen Jahresergebnis abrufen |
+| GET     | `/api/years/awards` | Eigene Auszeichnungen aus freigegebenen Jahren abrufen |
+| GET     | `/api/years/:year/recap/presentation` | Gespeicherten Stand für die Verkündung laden (Admin) |
+| POST    | `/api/years/:year/recap/reveal` | Erreichen des Endstands bestätigen (Admin) |
+| POST    | `/api/years/:year/recap/publish` | Enthüllten Endstand veröffentlichen (Admin) |
+| PATCH   | `/api/years/:year/recap/evenings/:eveningId` | Erfasste Punkte eines gesperrten Abends korrigieren (Admin) |
+| GET     | `/api/years/:year/recap/corrections` | Änderungsverlauf abrufen (Admin) |
+
+Der Abschluss speichert den Ergebnisstand gemeinsam mit den gesperrten Abendresultaten.
+`reveal` und `publish` erwarten `expectedRevision` aus der Verkündungsantwort.
+Die Freigabe setzt voraus, dass der Endstand dieser Revision erreicht wurde.
+Die Korrektur erwartet `expectedRevision`, `expectedVersion` des Abends,
+`gameEntryId`, eine Begründung (`reason`) und eine Liste `scores` mit `userId`
+und dem neuen Wert `points`. Bei einem veralteten Stand antwortet der Server mit HTTP 409.
 
 ---
 
@@ -370,15 +387,14 @@ gespeicherten Dokumente zu verändern. Es zählen die Abende mit Status
 `abgeschlossen` oder `gesperrt`; das Spieljahr selbst muss nicht abgeschlossen
 sein. `offen` und `fixiert` gehen nicht in die Jahreswertung ein.
 
-Die Rangliste liefert zusätzlich `yearStatus`, `isLeading` und `isYearWinner`.
-`isYearWinner` ist nur bei Rang 1 in einem tatsächlich abgeschlossenen Spieljahr
-(`closed`) wahr. Alle gleichplatzierten Sieger erhalten denselben Rang und
-werden in der Historie gleichwertig angezeigt. Jahres- und Abendzusammenfassungen
-liefern `isFinal`; andernfalls handelt es sich um einen Zwischenstand.
+Der Ranglisten-Endpunkt liefert vor der Freigabe ein leeres Array. Nach der
+Freigabe erhalten gleichplatzierte Sieger denselben Rang. Im Profil ist
+`annualRank` ab Freigabe verfügbar. `isFinal` beschreibt den Abschluss der
+Abende und `yearResultState` den Stand des Jahresrückblicks.
 
-**Keine Migration für diese Korrektur:** Statistikabrufe führen weder einen
-Neuaufbau in MongoDB noch Schreib- oder Löschoperationen aus. Es gibt keine neuen
-Schemafelder oder Startmigrationen. Auch vorhandene Zusammenfassungen ohne
+Statistikabrufe lesen den gespeicherten Ergebnisstand neuer Abschlüsse.
+Bereits abgeschlossene Spieljahre bleiben über die historische Leseauswertung
+verfügbar. Auch vorhandene Zusammenfassungen ohne
 zugrunde liegende Abenddokumente bleiben lesbar und gespeichert. Bei älteren
 Abenden ohne Spielaufzeichnungen dienen vorhandene Spieler-Gesamtpunkte als
 Rückfallquelle. Nicht vorhandene Einzelplatzierungen lassen sich aus einer reinen

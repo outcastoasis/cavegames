@@ -2,7 +2,7 @@ import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useOutletContext } from "react-router-dom";
+import { Link, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import {
   Award,
   BarChart3,
@@ -14,6 +14,7 @@ import {
   ChevronRight,
   FlaskConical,
   Gauge,
+  LockKeyhole,
   Medal,
   Percent,
   Shield,
@@ -33,6 +34,7 @@ import SegmentedControl from "../components/ui/SegmentedControl";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import Switch from "../components/ui/Switch";
 import Toast from "../components/ui/Toast";
+import { YearAwards } from "../components/yearResults/YearResultViews";
 import { formatSwissDate } from "../utils/swissDateTime";
 import { YEAR_STATUSES, getYearStatus } from "../utils/yearLifecycle";
 import "../styles/pages/Profile.css";
@@ -104,9 +106,13 @@ export default function Profile() {
   const { user, setUser } = useAuth();
   const { testMode, setTestMode } = useTestMode();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const statsView = params.get("view") === "auszeichnungen" ? "awards" : params.get("view") === "alle" ? "all" : "year";
+  const viewAllYears = statsView === "all";
   const userId = user?._id;
 
   const [yearList, setYearList] = useState([]);
+  const [publishedYears, setPublishedYears] = useState(new Set());
   const [selectedYear, setSelectedYear] = useState(null);
   const [yearStats, setYearStats] = useState(null);
   const [multiStats, setMultiStats] = useState(null);
@@ -116,7 +122,8 @@ export default function Profile() {
   const [yearListError, setYearListError] = useState("");
   const [yearError, setYearError] = useState("");
   const [multiError, setMultiError] = useState("");
-  const [viewAllYears, setViewAllYears] = useState(false);
+  const [awards, setAwards] = useState(null);
+  const [awardError, setAwardError] = useState("");
   const [showMoreYearStats, setShowMoreYearStats] = useState(false);
   const [activeYearChart, setActiveYearChart] = useState("placements");
   const [activeMultiChart, setActiveMultiChart] = useState("points");
@@ -128,6 +135,7 @@ export default function Profile() {
   const startYearRequest = useDataRequest();
   const startYearsRequest = useDataRequest();
   const startMultiRequest = useDataRequest();
+  const startAwardRequest = useDataRequest();
 
   const loadYearStats = useCallback(
     async (year, { signal, keepData = false } = {}) => {
@@ -161,14 +169,15 @@ export default function Profile() {
     if (!preserveSelection) setLoadingYears(true);
 
     try {
-      const response = await API.get("/years", { signal: request.signal });
+      const [response, recaps] = await Promise.all([
+        API.get("/years", { signal: request.signal }),
+        API.get("/years/recaps", { signal: request.signal }),
+      ]);
       if (!request.isCurrent()) return false;
       const statisticalYears = response.data.filter(
         (item) => getYearStatus(item) !== YEAR_STATUSES.PLANNED,
       );
-      const years = statisticalYears
-        .map((item) => item.year)
-        .sort((a, b) => b - a);
+      const years = [...new Set([...statisticalYears.map((item) => item.year), ...recaps.data])].sort((a, b) => b - a);
       const activeYear = statisticalYears.find(
         (item) => getYearStatus(item) === YEAR_STATUSES.ACTIVE,
       );
@@ -176,6 +185,12 @@ export default function Profile() {
 
       setYearListError("");
       setYearList(years);
+      const known = new Set(statisticalYears.map(({ year }) => year));
+      setPublishedYears(new Set([
+        ...statisticalYears.filter((item) => getYearStatus(item) === YEAR_STATUSES.CLOSED &&
+          (!item.resultRevision || item.resultPublishedAt)).map(({ year }) => year),
+        ...recaps.data.filter((year) => !known.has(year)),
+      ]));
       const nextYear = preserveSelection && years.includes(selectedYearRef.current)
         ? selectedYearRef.current : initialYear;
       setSelectedYear(nextYear);
@@ -221,7 +236,23 @@ export default function Profile() {
     }
     return true;
   }, [userId, startMultiRequest]);
+
+  const loadAwards = useCallback(async ({ signal } = {}) => {
+    const request = startAwardRequest(signal);
+    setAwardError("");
+    try {
+      const { data } = await API.get("/years/awards", { signal: request.signal });
+      if (!request.isCurrent()) return false;
+      setAwards(data);
+      return true;
+    } catch {
+      if (request.isCurrent()) setAwardError("Die Auszeichnungen konnten nicht geladen werden.");
+      return false;
+    } finally { request.finish(); }
+  }, [startAwardRequest]);
+
   usePageRefresh(async (options) => {
+    if (statsView === "awards") return loadAwards(options);
     const years = await loadAvailableYears({ ...options, preserveSelection: true, loadStats: false });
     if (years === false) return false;
     return viewAllYears ? loadMultiYearStats({ ...options, keepData: true })
@@ -232,6 +263,11 @@ export default function Profile() {
     setTitle("Profil");
     loadAvailableYears();
   }, [loadAvailableYears, setTitle]);
+  useEffect(() => {
+    if (statsView === "awards") loadAwards();
+    if (statsView === "all") loadMultiYearStats({ keepData: true });
+    if (statsView === "year" && selectedYearRef.current) loadYearStats(selectedYearRef.current, { keepData: true });
+  }, [statsView, loadAwards, loadMultiYearStats, loadYearStats]);
 
   const selectedYearIndex = yearList.indexOf(selectedYear);
   const previousYear =
@@ -296,9 +332,7 @@ export default function Profile() {
   };
 
   const handleViewChange = (view) => {
-    const showAllYears = view === "all";
-    setViewAllYears(showAllYears);
-    if (showAllYears && !multiStats && !loadingMulti) loadMultiYearStats();
+    setParams(view === "awards" ? { view: "auszeichnungen" } : view === "all" ? { view: "alle" } : {});
   };
 
   const handleYearChange = (year) => {
@@ -311,7 +345,7 @@ export default function Profile() {
   return (
     <div className="page-shell profile-page">
       {yearListError && yearList.length > 0 && <Feedback message={yearListError} onRetry={() => loadAvailableYears({ preserveSelection: true })} />}
-      {!viewAllYears && yearError && yearStats && <Feedback message={yearError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
+      {statsView === "year" && yearError && yearStats && <Feedback message={yearError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
       {viewAllYears && multiError && multiStats && <Feedback message={multiError} onRetry={() => loadMultiYearStats({ keepData: true })} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
@@ -383,11 +417,12 @@ export default function Profile() {
         options={[
           { label: "Jahresstatistik", value: "year" },
           { label: "Alle Jahre", value: "all" },
+          { label: "Auszeichnungen", value: "awards" },
         ]}
-        value={viewAllYears ? "all" : "year"}
+        value={statsView}
       />
 
-      {!viewAllYears && (
+      {statsView === "year" && (
         <section className="profile-view" aria-labelledby="profile-year-title">
           <div className="profile-year-heading">
             <SectionHeading
@@ -448,16 +483,24 @@ export default function Profile() {
           ) : !yearStats ? (
             <Card className="profile-state" variant="muted">
               <CalendarDays size={22} aria-hidden="true" />
-              <p>{selectedYear ? "Für dieses Spieljahr hast du noch keine Statistik." : "Noch keine Spieljahre vorhanden."}</p>
+              <p>{publishedYears.has(selectedYear) ? "In diesem Spieljahr nicht gewertet."
+                : selectedYear ? "Für dieses Spieljahr hast du noch keine Statistik." : "Noch keine Spieljahre vorhanden."}</p>
             </Card>
           ) : (
               <>
                 <div className="profile-metric-grid profile-metric-grid--primary">
-                  <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(yearStats.totalPoints)} />
+                  {yearStats.annualRank != null && <MetricCard icon={<Medal size={19} />} label="Jahresrang" value={formatProfileNumber(yearStats.annualRank)} />}
+                  <MetricCard icon={<Trophy size={19} />} label="Jahrespunkte" value={formatProfileNumber(yearStats.totalPoints)} />
                   <MetricCard icon={<CalendarCheck2 size={19} />} label="Teilnahmen" value={formatProfileNumber(yearStats.eveningsAttended)} />
-                  <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />
-                  <MetricCard icon={<Medal size={19} />} label="Ø Platz" value={formatProfileNumber(yearStats.averagePlacement, 1)} />
+                  {yearStats.annualRank == null && <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />}
+                  <MetricCard icon={<Medal size={19} />} label="Ø Abendplatz" value={formatProfileNumber(yearStats.averagePlacement, 1)} />
                 </div>
+                {yearStats.annualRank != null && <Link className="year-result-link" to={`/historie?year=${selectedYear}`}>
+                  Zur Jahresrangliste <ChevronRight size={17} aria-hidden="true" />
+                </Link>}
+                {yearStats.yearResultState === "unpublished" && <p className="profile-year-embargo">
+                  <LockKeyhole size={17} aria-hidden="true" /> Jahresrang folgt nach der Freigabe.
+                </p>}
 
                 <Button
                   className="profile-more-button"
@@ -472,6 +515,7 @@ export default function Profile() {
 
                 {showMoreYearStats && (
                   <div className="profile-metric-grid profile-metric-grid--secondary">
+                    {yearStats.annualRank != null && <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />}
                     <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(yearStats.avgPoints, 1)} />
                     <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(yearStats.attendanceRate)} />
                     <MetricCard icon={<Award size={19} />} label="Top 3" value={`${topThreeRate}%`} />
@@ -581,7 +625,7 @@ export default function Profile() {
       {viewAllYears && (
         <section className="profile-view">
           <SectionHeading eyebrow="Gesamtstatistik" title="Alle Jahre" />
-          {loadingMulti ? (
+          {loadingMulti || (!multiStats && !multiError) ? (
             <ProfileStatsSkeleton />
           ) : multiError && !multiStats ? (
             <Feedback message={multiError} onRetry={loadMultiYearStats} />
@@ -636,6 +680,7 @@ export default function Profile() {
                             <div><dt>Punkte</dt><dd>{formatProfileNumber(stats.totalPoints)}</dd></div>
                             <div><dt>Teilnahmen</dt><dd>{stats.eveningsAttended}/{stats.totalPossibleEvenings ?? "–"}</dd></div>
                             <div><dt>Gewinnrate</dt><dd>{formatProfilePercent(stats.winRate)}</dd></div>
+                            {stats.annualRank != null && <div><dt>Jahresrang</dt><dd>{stats.annualRank}</dd></div>}
                           </dl>
                         </Card>
                       );
@@ -646,6 +691,17 @@ export default function Profile() {
           )}
         </section>
       )}
+      {statsView === "awards" && <section className="profile-view profile-awards" aria-label="Auszeichnungen">
+        <Feedback message={awardError} onRetry={loadAwards} />
+        {!awards && !awardError && <ProfileStatsSkeleton />}
+        {awards?.length === 0 && <Card className="profile-state" variant="muted">
+          <Award size={22} aria-hidden="true" /><p>Hier erscheinen deine Auszeichnungen aus freigegebenen Spieljahren.</p>
+        </Card>}
+        {awards?.map(({ year, awards: entries }) => <Card as="section" key={year}>
+          <SectionHeading title={`Spieljahr ${year}`} />
+          <YearAwards awards={entries} year={year} fromProfile />
+        </Card>)}
+      </section>}
     </div>
   );
 }

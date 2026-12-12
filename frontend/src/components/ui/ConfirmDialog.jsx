@@ -12,6 +12,7 @@ export default function ConfirmDialog({
   cancelLabel = "Abbrechen",
   busy = false,
   danger = false,
+  describeContent = true,
   icon = null,
   onCancel,
   onConfirm,
@@ -27,7 +28,7 @@ export default function ConfirmDialog({
       onClose={onCancel} busy={busy} initialFocusRef={cancelButtonRef}
       role={danger ? "alertdialog" : "dialog"}
       aria-labelledby={`${id}-title`}
-      aria-describedby={children ? `${id}-description` : undefined}
+      aria-describedby={children && describeContent ? `${id}-description` : undefined}
     >
       <div
         className={`confirm-dialog-icon confirm-dialog-icon--${

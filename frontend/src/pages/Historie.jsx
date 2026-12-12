@@ -1,288 +1,140 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
+import { CalendarDays, CircleCheck, LockKeyhole, Trophy } from "lucide-react";
+import API from "../services/api";
+import { requestMessage } from "../services/requestState";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
-import Feedback from "../components/ui/Feedback";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useOutletContext } from "react-router-dom";
-import {
-  CalendarDays,
-  RefreshCw,
-  Trophy,
-  UserRoundCheck,
-  Users,
-} from "lucide-react";
-import API from "../services/api";
 import { useAuth } from "../context/authState";
 import EveningCard from "../components/evenings/EveningCard";
-import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Feedback from "../components/ui/Feedback";
 import PageLoader from "../components/ui/PageLoader";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { SkeletonBlock } from "../components/ui/Skeleton";
-import "../styles/pages/Historie.css";
+import YearLedgerDialog from "../components/yearResults/YearLedgerDialog";
+import { PersonalYearResult, YearAwards, YearRanking } from "../components/yearResults/YearResultViews";
 import { getYearResultSummary } from "../utils/yearResults";
+import { formatSwissDate } from "../utils/swissDateTime";
+import "../styles/pages/Historie.css";
 
 export default function Historie() {
   const { user } = useAuth();
   const { setTitle } = useOutletContext();
   const navigate = useNavigate();
-
-  const [groupedEvenings, setGroupedEvenings] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [selectedYear, setSelectedYear] = useState(null);
-  const [summary, setSummary] = useState(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState("");
-  const summaryRequestRef = useRef(0);
-  const selectedYearRef = useRef(null);
-  useEffect(() => { selectedYearRef.current = selectedYear; }, [selectedYear]);
+  const [params, setParams] = useSearchParams();
+  const [archive, setArchive] = useState(null);
+  const [archiveError, setArchiveError] = useState("");
+  const [recap, setRecap] = useState(null);
+  const [recapError, setRecapError] = useState("");
+  const [player, setPlayer] = useState(null);
   const startArchiveRequest = useDataRequest();
-  const startSummaryRequest = useDataRequest();
+  const startRecapRequest = useDataRequest();
+  const desiredYear = Number(params.get("year"));
+  const years = archive?.years || [];
+  const selectedYear = years.includes(desiredYear) ? desiredYear : years[0];
+  const evenings = archive?.grouped[selectedYear] || [];
+  const result = recap?.year === selectedYear ? recap : null;
 
-  const years = useMemo(
-    () =>
-      Object.keys(groupedEvenings)
-        .map(Number)
-        .sort((a, b) => b - a),
-    [groupedEvenings],
-  );
-
-  const evenings = useMemo(
-    () => groupedEvenings[selectedYear] || [],
-    [groupedEvenings, selectedYear],
-  );
-
-  const loadYearStats = useCallback(
-    async (year, { signal, keepData = false } = {}) => {
-      const request = startSummaryRequest(signal);
-      const requestId = ++summaryRequestRef.current;
-      if (!keepData) setSummary(null);
-      if (!keepData) setSummaryLoading(true);
-
-      try {
-        const [leaderResponse, eveningResponse] = await Promise.all([
-          API.get(`/stats/leaderboard?year=${year}`, { signal: request.signal }),
-          API.get(`/stats/evenings?year=${year}`, { signal: request.signal }),
-        ]);
-        if (requestId !== summaryRequestRef.current || !request.isCurrent()) return false;
-        const result = getYearResultSummary(
-          leaderResponse.data, eveningResponse.data.isFinal === true,
-        );
-        setSummaryError("");
-        setSummary({
-          result,
-          totalEvenings: eveningResponse.data.totalEvenings ?? 0,
-          avgParticipants: eveningResponse.data.avgParticipants ?? 0,
-        });
-      } catch (error) {
-        if (requestId !== summaryRequestRef.current || !request.isCurrent()) return false;
-        console.error("Fehler beim Laden der Jahresstatistik:", error);
-        setSummaryError("Die Jahresübersicht konnte nicht geladen werden.");
-        return false;
-      } finally {
-        if (requestId === summaryRequestRef.current && request.isCurrent()) setSummaryLoading(false);
-        request.finish();
-      }
-      return true;
-    },
-    [startSummaryRequest],
-  );
-
-  const fetchArchived = useCallback(async ({ showLoader = false, signal } = {}) => {
-    const request = startArchiveRequest(signal);
-    if (showLoader) setLoading(true);
-
+  const loadRecap = useCallback(async (year, { signal } = {}) => {
+    const request = startRecapRequest(signal);
+    setRecapError("");
     try {
-      const response = await API.get("/evenings/archived", { signal: request.signal });
+      const { data } = await API.get(`/years/${year}/recap`, { signal: request.signal });
       if (!request.isCurrent()) return false;
-      const nextGroupedEvenings = response.data.reduce((grouped, evening) => {
-        const year = Number(evening.spieljahr);
-        if (!grouped[year]) grouped[year] = [];
-        grouped[year].push(evening);
-        return grouped;
-      }, {});
-      const sortedYears = Object.keys(nextGroupedEvenings)
-        .map(Number)
-        .sort((a, b) => b - a);
-
-      setLoadError("");
-      setGroupedEvenings(nextGroupedEvenings);
-      const nextYear = sortedYears.includes(selectedYearRef.current)
-        ? selectedYearRef.current : sortedYears[0] || null;
-      setSelectedYear(nextYear);
-      if (nextYear) return await loadYearStats(nextYear, { signal, keepData: nextYear === selectedYearRef.current });
-      setSummary(null);
+      setRecap(data);
       return true;
     } catch (error) {
-      if (!request.isCurrent()) return false;
-      console.error("Fehler beim Laden der Historie:", error);
-      setLoadError("Die Historie konnte nicht geladen werden.");
+      if (request.isCurrent()) setRecapError(requestMessage(error, "Der Jahresrückblick konnte nicht geladen werden."));
       return false;
-    } finally {
-      if (request.isCurrent()) setLoading(false);
-      request.finish();
-    }
-  }, [startArchiveRequest, loadYearStats]);
+    } finally { request.finish(); }
+  }, [startRecapRequest]);
 
-  usePageRefresh(fetchArchived);
+  const fetchArchived = useCallback(async ({ signal } = {}) => {
+    const request = startArchiveRequest(signal);
+    try {
+      const [cards, recaps] = await Promise.all([
+        API.get("/evenings/archived", { signal: request.signal }),
+        API.get("/years/recaps", { signal: request.signal }),
+      ]);
+      if (!request.isCurrent()) return false;
+      const grouped = {};
+      for (const evening of cards.data) (grouped[evening.spieljahr] ??= []).push(evening);
+      const years = [...new Set([...Object.keys(grouped).map(Number), ...recaps.data])].sort((a, b) => b - a);
+      setArchive({ grouped, years });
+      setArchiveError("");
+      return years;
+    } catch (error) {
+      if (request.isCurrent()) setArchiveError(requestMessage(error, "Die Historie konnte nicht geladen werden."));
+      return false;
+    } finally { request.finish(); }
+  }, [startArchiveRequest]);
+
+  usePageRefresh(async (options) => {
+    const years = await fetchArchived(options);
+    if (years === false) return false;
+    const nextYear = years.includes(desiredYear) ? desiredYear : years[0];
+    return nextYear && nextYear === selectedYear ? loadRecap(nextYear, options) : true;
+  });
   useEffect(() => { setTitle("Historie"); fetchArchived(); }, [fetchArchived, setTitle]);
+  useEffect(() => { if (selectedYear) loadRecap(selectedYear); }, [loadRecap, selectedYear]);
 
-  if (loading) {
-    return (
-      <div className="page-shell page-shell--compact historie-page">
-        <PageLoader
-          compact
-          title="Historie wird geladen"
-          message="Archivierte Spielabende werden vorbereitet."
-        />
-      </div>
-    );
-  }
+  const winner = useMemo(() => result?.state === "published" ? getYearResultSummary(result.leaderboard, true) : null, [result]);
 
-  return (
-    <div className="page-shell page-shell--compact historie-page">
-      {loadError && years.length > 0 && <Feedback message={loadError} onRetry={() => fetchArchived()} />}
-      {summaryError && summary && <Feedback message={summaryError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
-      {loadError && years.length === 0 ? (
-        <Feedback message={loadError} onRetry={() => fetchArchived()} />
-      ) : years.length === 0 ? (
-        <Card as="section" className="historie-empty-state" variant="muted">
-          <span className="historie-empty-state__icon" aria-hidden="true">
-            <CalendarDays size={23} />
-          </span>
-          <h2>Noch keine Historie</h2>
-          <p>Archivierte Spielabende erscheinen später hier.</p>
-        </Card>
-      ) : (
-        <>
-          <SegmentedControl
-            ariaLabel="Spieljahr auswählen"
-            className="historie-year-selector"
-            onChange={(year) => { setSelectedYear(year); loadYearStats(year); }}
-            options={years.map((year) => ({
-              label: String(year),
-              value: year,
-            }))}
-            value={selectedYear}
-          />
+  if (!archive && !archiveError) return <div className="page-shell page-shell--compact historie-page">
+    <PageLoader compact title="Historie wird geladen" message="Archivierte Spielabende werden vorbereitet." />
+  </div>;
 
-          <section
-            className="historie-section"
-            aria-labelledby="historie-summary-title"
-          >
-            <div className="historie-section-heading">
-              <h2 id="historie-summary-title">Jahresübersicht</h2>
-              <span>{selectedYear}</span>
+  return <div className="page-shell page-shell--compact historie-page">
+    <Feedback message={archiveError} onRetry={fetchArchived} />
+    {archive && (selectedYear ? <>
+      <SegmentedControl ariaLabel="Spieljahr auswählen" className="historie-year-selector"
+        onChange={(year) => { setPlayer(null); setRecapError(""); setParams({ year: String(year) }); }}
+        options={years.map((year) => ({ label: String(year), value: year }))} value={selectedYear} />
+
+      <section className="historie-section historie-recap" aria-labelledby="historie-summary-title">
+        <div className="historie-section-heading"><h2 id="historie-summary-title">Jahresrückblick</h2></div>
+        <Feedback message={recapError} onRetry={() => loadRecap(selectedYear)} />
+        {!result && !recapError && <Card><SkeletonBlock className="historie-recap__skeleton" /></Card>}
+        {result && <>
+          {winner?.leaders.length > 0 && <Card padding="none" className="historie-winner">
+            <span className="historie-winner__icon"><Trophy size={23} aria-hidden="true" /></span>
+            <div className="historie-winner__copy"><span>{winner.leaders.length > 1 ? "Geteilter Jahressieg" : "Jahressieg"}</span>
+              <div className="historie-winner__names">{winner.leaders.map(({ userId, name }) => <strong key={userId}>{name}</strong>)}</div>
             </div>
+            <span className="historie-winner__points">{winner.leaders.length > 1 && "Je "}{winner.points} Punkte</span>
+          </Card>}
+          {result.state !== "published" && <Card variant="muted" className="historie-recap__notice">
+            <LockKeyhole size={21} aria-hidden="true" /><div><h3>{result.state === "unpublished" ? "Jahr geschlossen" : "Spieljahr läuft"}</h3>
+              <p>Die Jahresrangliste erscheint nach der Freigabe.</p></div>
+          </Card>}
+          {result.correctedAt && <p className="historie-recap__correction"><CircleCheck size={17} aria-hidden="true" />
+            Korrigiert am {formatSwissDate(result.correctedAt)}
+          </p>}
+          <PersonalYearResult result={result.myResult} published={result.state === "published"} />
+          {winner?.leaders.length > 0 && <Card as="section" padding="none" className="historie-recap__ranking">
+            <h3 id="jahresrangliste">Jahresrangliste</h3>
+            <p>Wähle einen Namen für den Punktebeleg.</p>
+            <YearRanking leaderboard={result.leaderboard} currentUserId={user?._id} onPlayer={(row) => setPlayer({ year: selectedYear, row })} />
+            <details><summary>Wie wird gewertet?</summary><p>Die Punkte aller gewerteten Abende zählen. Gleiche Punkte ergeben denselben Rang. Der nächste Rang entspricht der Position in der Liste.</p></details>
+          </Card>}
+          {result.awards?.length > 0 && <Card padding="none" className="historie-recap__awards"><details>
+            <summary>Auszeichnungen des Spieljahrs</summary>
+            <YearAwards awards={result.awards} year={selectedYear} showNames />
+          </details></Card>}
+        </>}
+      </section>
 
-            <Card className="historie-summary" padding="md">
-              {summaryLoading ? (
-                <HistorySummarySkeleton />
-              ) : summaryError && !summary ? (
-                <div className="historie-summary-error">
-                  <p>{summaryError}</p>
-                  <Button
-                    leadingIcon={<RefreshCw size={17} />}
-                    onClick={() => loadYearStats(selectedYear)}
-                    size="sm"
-                    variant="secondary"
-                  >
-                    Erneut laden
-                  </Button>
-                </div>
-              ) : (
-                summary && (
-                  <>
-                    <div className="historie-winner">
-                      <span className="historie-winner__icon" aria-hidden="true">
-                        <Trophy size={25} />
-                      </span>
-                      <div className="historie-winner__copy">
-                        <span>{summary.result.label}</span>
-                        <div className="historie-winner__names">
-                          {summary.result.leaders.length ? summary.result.leaders.map((leader) => (
-                            <strong key={leader.userId}>{leader.name}</strong>
-                          )) : <strong>–</strong>}
-                        </div>
-                      </div>
-                      <span className="historie-winner__points">
-                        {summary.result.points == null ? "–" :
-                          `${summary.result.leaders.length > 1 ? "Je " : ""}${summary.result.points} Punkte`}
-                      </span>
-                    </div>
-
-                    <div className="historie-summary-grid">
-                      <SummaryMetric
-                        icon={<CalendarDays size={18} />}
-                        label="Abende"
-                        value={summary.totalEvenings}
-                      />
-                      <SummaryMetric
-                        icon={<Users size={18} />}
-                        label="Ø Teilnehmer"
-                        value={summary.avgParticipants}
-                      />
-                      <SummaryMetric
-                        icon={<UserRoundCheck size={18} />}
-                        label="Spielleiter"
-                        value={new Set((groupedEvenings[selectedYear] || []).map((evening) => evening.spielleiterRef?._id).filter(Boolean).map(String)).size}
-                      />
-                    </div>
-                  </>
-                )
-              )}
-            </Card>
-          </section>
-
-          <section
-            className="historie-section"
-            aria-labelledby="historie-evenings-title"
-          >
-            <div className="historie-section-heading">
-              <h2 id="historie-evenings-title">Spielabende</h2>
-              <span>{evenings.length}</span>
-            </div>
-
-            <div className="historie-evening-list">
-              {evenings.map((evening) => (
-                <EveningCard
-                  actionLabel="Abend ansehen"
-                  className="historie-evening-card"
-                  currentUserId={user?._id}
-                  evening={evening}
-                  key={evening._id}
-                  onOpen={() => navigate(`/abende/${evening._id}`)}
-                  showPersonalWinBadge
-                  showResult
-                />
-              ))}
-            </div>
-          </section>
-        </>
-      )}
-    </div>
-  );
-}
-
-function SummaryMetric({ icon, label, value }) {
-  return (
-    <div className="historie-summary-metric">
-      <span aria-hidden="true">{icon}</span>
-      <strong>{value}</strong>
-      <small>{label}</small>
-    </div>
-  );
-}
-
-function HistorySummarySkeleton() {
-  return (
-    <div className="historie-summary-skeleton" aria-label="Jahresübersicht wird geladen">
-      <SkeletonBlock className="historie-summary-skeleton__winner" />
-      <div className="historie-summary-skeleton__metrics">
-        <SkeletonBlock />
-        <SkeletonBlock />
-        <SkeletonBlock />
-      </div>
-    </div>
-  );
+      {evenings.length > 0 && <section className="historie-section" aria-labelledby="historie-evenings-title">
+        <div className="historie-section-heading"><h2 id="historie-evenings-title">Spielabende</h2><span>{evenings.length}</span></div>
+        <div className="historie-evening-list">{evenings.map((evening) => <EveningCard key={evening._id}
+          evening={evening} currentUserId={user?._id} actionLabel="Abend ansehen" showPersonalWinBadge showResult
+          onOpen={() => navigate(`/abende/${evening._id}`, { state: { historyYear: selectedYear } })} />)}</div>
+      </section>}
+    </> : <Card as="section" className="historie-empty-state" variant="muted">
+      <span className="historie-empty-state__icon"><CalendarDays size={23} aria-hidden="true" /></span>
+      <h2>Noch keine Historie</h2><p>Archivierte Spielabende erscheinen später hier.</p>
+    </Card>)}
+    {player?.year === selectedYear && <YearLedgerDialog year={selectedYear} player={player.row} onClose={() => setPlayer(null)} />}
+  </div>;
 }

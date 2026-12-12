@@ -25,6 +25,7 @@ class Query {
   select() { return this; }
   populate() { return this; }
   sort() { return this; }
+  lean() { return this; }
   then(resolve, reject) { return Promise.resolve().then(this.read).then(resolve, reject); }
 }
 function makeEvening(index, points, overrides = {}) {

@@ -242,6 +242,7 @@ test("test data reset removes unreferenced candidates and rolls back on partial 
 
 test("existing missing references keep IDs, points and placeholders in historical responses without database repairs", async (t) => {
   const f = await historyFixture(t);
+  f.db.Year.find((year) => year.year === 2026 && !year.isTestData).status = "closed";
   f.evening({ spielleiterId: ids.player, status: "gesperrt" });
   f.db.User = f.db.User.filter((u) => u._id !== ids.player);
   f.db.Game = f.db.Game.filter((g) => g._id !== ids.game);

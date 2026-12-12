@@ -11,6 +11,7 @@ import { pollLink } from "../utils/pollLink";
 import {
   Lightbulb,
   Megaphone,
+  Trophy,
   UserRound,
   UserRoundCheck,
   Vote,
@@ -102,7 +103,7 @@ export default function Home() {
   const [actionError, setActionError] = useState("");
   const [sayingSeed] = useState(() => Math.random());
   const {
-    todayEvening, nextEvening, lastEvening, dashboardStats, leaderEveningIds = [], pendingPolls = [],
+    todayEvening, nextEvening, lastEvening, dashboardStats, leaderEveningIds = [], pendingPolls = [], latestRecapYear,
   } = dashboard || {};
   const notificationList = [
     ...leaderEveningIds.map((eveningId) => ({
@@ -275,6 +276,11 @@ export default function Home() {
           ))}
         </section>
       )}
+
+      {!loading && latestRecapYear && <section className="home-section home-section--primary" aria-label="Jahresrückblick">
+        <ActionNotice icon={<Trophy size={21} />} title="Dein Jahresrückblick ist da"
+          onClick={() => navigate(`/historie?year=${latestRecapYear}`)}>Spieljahr {latestRecapYear}</ActionNotice>
+      </section>}
 
       {!loading && dashboard && todayEvening && (
         <section className="home-section home-section--primary">

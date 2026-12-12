@@ -24,6 +24,7 @@ const AdminGames = lazyComponent(() => import("./pages/AdminGames"));
 const AdminPolls = lazyComponent(() => import("./pages/AdminPolls"));
 const AdminTestMode = lazyComponent(() => import("./pages/AdminTestMode"));
 const YearDetail = lazyComponent(() => import("./pages/YearDetail"));
+const YearPresentationPage = lazyComponent(() => import("./pages/YearPresentationPage"));
 
 function AdminRoute() {
   const { user } = useAuth();
@@ -34,6 +35,9 @@ function AdminRoute() {
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<PendingChangesGuard />} errorElement={<RouteError standalone />}>
     <Route path="/login" element={<Suspense fallback={<PageLoader />}><Login /></Suspense>} />
+    <Route element={<ProtectedRoute><AdminRoute /></ProtectedRoute>}>
+      <Route path="/admin/years/:year/verkuendung" element={<Suspense fallback={<PageLoader />}><YearPresentationPage /></Suspense>} />
+    </Route>
     <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
       <Route errorElement={<RouteError />}>
         <Route index element={<Home />} />

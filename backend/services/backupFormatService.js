@@ -124,6 +124,19 @@ function safeDocument(value, depth = 0) {
   }
 }
 
+function validateYearResult(record) {
+  const revision = number(record.resultRevision);
+  const revealed = record.resultRevealedRevision == null ? null : number(record.resultRevealedRevision);
+  const hasResultData = [record.result, record.resultRevision, record.resultPublishedAt, record.resultCorrectedAt,
+    record.resultRevealedRevision, record.resultCorrections].some((value) => value != null);
+  if (!hasResultData) return;
+  if (record.status !== "closed" || !record.result || !Number.isSafeInteger(revision) || revision < 1 ||
+      (revealed !== null && revealed !== revision) || (record.resultPublishedAt && revealed !== revision) ||
+      (record.resultCorrections || []).some((entry) => number(entry.revision) > revision)) {
+    fail(`Ungültiger Jahresabschluss im Backup: ${id(record._id)}`);
+  }
+}
+
 async function validate(payload) {
   const names = MODELS.map((Model) => Model.collection.collectionName);
   if (
@@ -154,6 +167,7 @@ async function validate(payload) {
       } catch {
         fail(`Ungültiger Datensatz in ${name}: ${id(record._id)}`);
       }
+      if (Model.modelName === "Year") validateYearResult(record);
     }
     for (const [fields, options] of Model.schema.indexes()) {
       if (!options.unique) continue;
@@ -191,6 +205,10 @@ async function validate(payload) {
   )
     fail("Das Backup enthält keinen nutzbaren aktiven Live-Admin.");
   const refs = [
+    ["Year", "User", ["result.players.stat.userId", "result.awards.userIds", "resultCorrections.actorId",
+      "resultCorrections.scores.userId", "resultCorrections.previousAwards.userIds"]],
+    ["Year", "Evening", ["result.photoEveningId", "result.awards.eveningId", "result.players.stat.scoreTrend.eveningId",
+      "result.players.stat.placementTrend.eveningId", "resultCorrections.eveningId", "resultCorrections.previousAwards.eveningId"]],
     [
       "Evening",
       "User",

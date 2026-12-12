@@ -16,10 +16,8 @@ for (const cached of [true, false]) {
     assert.equal(annual.data.yearStatus, "active");
     const board = await f.request("/stats/leaderboard?year=2026");
     assert.equal(board.status, 200);
-    assert.deepEqual(board.data.map((entry) => entry.rank), [1, 2, 2, 4]);
-    assert.deepEqual(board.data.map((entry) => entry.totalPoints), [70, 50, 50, 30]);
-    assert.ok(board.data.every((entry) => entry.isYearWinner === false));
-    assert.equal(board.data[0].isLeading, true);
+    assert.deepEqual(board.data, []);
+    assert.equal(annual.data.annualRank, undefined);
     const totals = await f.request("/stats/evenings?year=2026");
     assert.equal(totals.status, 200);
     assert.equal(totals.data.totalEvenings, 2);
@@ -43,9 +41,10 @@ for (const yearStatus of ["planned", "active", "closed"]) {
     const before = JSON.stringify(f.db);
     const result = await f.request("/stats/leaderboard?year=2026");
     assert.equal(result.status, 200);
-    assert.deepEqual(result.data.map((entry) => entry.rank), [1, 1, 3, 4]);
-    assert.deepEqual(result.data.filter((entry) => entry.isLeading).map((entry) => entry.userId), ids.slice(0, 2));
-    assert.equal(result.data.filter((entry) => entry.isYearWinner).length, yearStatus === "closed" ? 2 : 0);
+    if (yearStatus === "closed") {
+      assert.deepEqual(result.data.map((entry) => entry.rank), [1, 1, 3, 4]);
+      assert.deepEqual(result.data.filter((entry) => entry.isYearWinner).map((entry) => entry.userId), ids.slice(0, 2));
+    } else assert.deepEqual(result.data, []);
     assert.equal(JSON.stringify(f.db), before);
     assert.deepEqual(f.writes, []);
   });
@@ -152,7 +151,7 @@ test("existing profiles without statistics return successful empty results witho
 });
 
 test("a missing user profile does not remove historical points or crash the leaderboard", async (t) => {
-  const f = await readOnlyStatisticsFixture(t);
+  const f = await readOnlyStatisticsFixture(t, { yearStatus: "closed" });
   f.db.users = f.db.users.filter((user) => user._id !== ids[1]);
   const result = await f.request("/stats/leaderboard?year=2026");
   assert.equal(result.status, 200);

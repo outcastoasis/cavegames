@@ -1,0 +1,183 @@
+.yd-show {
+  --yd-gutter: clamp(0.875rem, 3vw, 2rem);
+  --yd-ink: var(--color-primary-active);
+  --yd-lavender: var(--color-primary-subtle);
+  --yd-gold: #ffedbc;
+  --yd-gold-ink: #854a10;
+}
+.yd-show h1 { margin: 0; line-height: var(--line-height-heading); }
+.yd-show h1[tabindex="-1"] { outline: none; }
+.yd-show ul { margin: 0; padding: 0; list-style: none; }
+.yd-show .yd-metric { display: grid; align-content: center; align-items: center; }
+.yd-show .yd-metric svg { grid-area: icon; color: var(--color-primary); }
+.yd-show .yd-metric dt { grid-area: label; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.yd-show .yd-metric dd { grid-area: value; margin: 0; font-weight: 700; line-height: 1.2; }
+.yd-show__controls > .ui-feedback { width: min(100%, 42rem); }
+
+.yd-show { min-height: 100svh; display: flex; flex-direction: column; background: var(--yd-lavender); }
+.yd-show__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-2) + var(--safe-area-top)) var(--yd-gutter) var(--space-2);
+  border-bottom: 1px solid var(--color-primary-soft-hover);
+  color: var(--yd-ink);
+}
+.yd-show__top > div { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); }
+.yd-show__top strong { padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--color-primary-soft-hover); }
+.yd-show__stage { display: grid; flex: 1; place-items: center; padding: var(--space-6) var(--yd-gutter); }
+.yd-show__stage--final { place-items: start center; }
+.yd-show__scene { display: grid; justify-items: center; gap: clamp(1rem, 3vw, 2rem); width: min(100%, 54rem); text-align: center; }
+.yd-show h1 { color: var(--yd-ink); font-size: clamp(1.9rem, 6vw, 4.3rem); font-weight: 700; letter-spacing: -0.045em; }
+.yd-show-emblem {
+  display: grid;
+  width: clamp(3rem, 9vw, 5rem);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-primary-soft-hover);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  transform: rotate(-9deg);
+}
+.yd-show-emblem svg { width: 58%; height: auto; }
+.yd-show-tiles { display: grid; width: 100%; margin: 0; grid-template-columns: repeat(var(--tile-count), minmax(0, 1fr)); gap: clamp(0.35rem, 2vw, 1.2rem); }
+.yd-show-tiles .yd-metric {
+  grid-template-columns: 1fr;
+  grid-template-areas: "icon" "value" "label";
+  justify-items: center;
+  gap: var(--space-2);
+  padding: clamp(0.55rem, 3.5vw, 2.4rem) 0.35rem;
+  border: 1px solid var(--color-primary-soft-hover);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 4px 0 var(--color-primary-soft-hover);
+  animation: yd-tile-land 520ms cubic-bezier(0.2, 0.75, 0.35, 1.05) both;
+}
+.yd-show-tiles .yd-metric:nth-child(2) { animation-delay: 105ms; }
+.yd-show-tiles .yd-metric:nth-child(3) { animation-delay: 210ms; }
+.yd-show-tiles svg { width: clamp(1.2rem, 3vw, 2.2rem); height: auto; }
+.yd-show-tiles dd { color: var(--yd-ink); font-size: clamp(1.65rem, 5.3vw, 3.75rem); }
+.yd-show-tiles dt { font-size: clamp(0.63rem, 2.2vw, 1.18rem); }
+.yd-show-moments, .yd-show-endstand { width: min(100%, 42rem); text-align: start; }
+.yd-show-moments .year-awards__item { padding-inline: clamp(0.75rem, 4vw, 2rem); }
+.yd-show-moments .year-awards__copy strong { font-size: clamp(0.9rem, 2.2vw, 1.35rem); }
+.yd-show-moments .year-awards__copy span { font-size: clamp(0.8rem, 2vw, 1.13rem); }
+.yd-show-endstand { overflow: hidden; animation: yd-endstand-in 480ms ease-out both; }
+.yd-show-endstand tbody tr:last-child > * { border-bottom: 0; }
+.yd-reveal { display: grid; justify-items: center; gap: var(--space-5); width: 100%; }
+.yd-reveal__cards { position: relative; isolation: isolate; width: min(100%, 42rem); }
+.yd-reveal__players { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+.yd-reveal__players li {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: clamp(7.25rem, 20vw, 13rem);
+  padding: clamp(0.65rem, 3vw, 1.5rem);
+  border: 1px solid var(--color-primary-soft-hover);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 4px 0 var(--color-primary-soft-hover);
+  animation: yd-card-in 420ms 100ms ease-out both;
+}
+.yd-reveal__players .year-avatar { width: clamp(2.15rem, 6vw, 3.65rem); height: auto; aspect-ratio: 1; font-size: clamp(0.8rem, 2.2vw, 1.3rem); }
+.yd-reveal__players strong { font-size: clamp(1.15rem, 3.5vw, 2.35rem); line-height: var(--line-height-tight); overflow-wrap: anywhere; }
+.yd-reveal__players li > span:last-child { color: var(--color-text-secondary); font-size: clamp(0.9rem, 2.4vw, 1.35rem); }
+.yd-reveal__cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid #8e68d4;
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  pointer-events: none;
+  animation: yd-card-sweep 525ms cubic-bezier(0.42, 0, 0.3, 1) both;
+}
+.yd-reveal__cover svg { width: 2.5rem; height: 2.5rem; }
+.yd-reveal--champion .yd-reveal__players li { border-color: #edd295; background: #fffaf0; box-shadow: 0 4px 0 #edd295; }
+.yd-victory { position: relative; display: grid; place-items: center; width: clamp(4rem, 13vw, 8rem); aspect-ratio: 1; }
+.yd-victory > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #e2bc67;
+  border-radius: 50%;
+  background: var(--yd-gold);
+  color: var(--yd-gold-ink);
+  box-shadow: 0 4px 0 #e2bc67;
+  animation: yd-trophy-in 760ms cubic-bezier(0.12, 0.68, 0.23, 1) both;
+}
+.yd-victory svg { width: 55%; height: auto; stroke-width: 1.65; }
+.yd-victory__token {
+  position: absolute;
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 2px;
+  background: #9c73e2;
+  animation: yd-token-fan 850ms cubic-bezier(0.15, 0.7, 0.2, 1) both;
+  pointer-events: none;
+}
+.yd-victory__token--1 { border-radius: 50%; background: #d29933; }
+.yd-victory__token--2 { background: #5c9a88; }
+.yd-show__controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--yd-gutter) calc(var(--space-3) + var(--safe-area-bottom));
+  border-top: 1px solid var(--color-primary-soft-hover);
+  background: var(--color-surface);
+}
+.yd-show__actions, .yd-show__progress { display: flex; gap: var(--space-2); width: min(100%, 42rem); }
+.yd-show__actions { justify-content: space-between; }
+.yd-show__actions .ui-button { padding-inline: var(--space-2); font-size: var(--font-size-sm); }
+.yd-show__progress span { flex: 1; height: 0.26rem; border-radius: var(--radius-full); background: var(--color-primary-soft); }
+.yd-show__progress .is-complete { background: var(--color-primary); }
+
+@keyframes yd-tile-land {
+  0% { transform: translateY(-1.4rem) rotate(-8deg); opacity: 0; }
+  65% { transform: translateY(0.24rem) rotate(1deg); opacity: 1; }
+  100% { transform: translateY(0) rotate(0); opacity: 1; }
+}
+@keyframes yd-card-in {
+  from { transform: translateY(0.45rem) scale(0.98); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes yd-card-sweep {
+  0%, 16% { transform: none; opacity: 1; }
+  100% { transform: translateY(-0.75rem) rotate(-9deg) scale(0.88); opacity: 0; }
+}
+@keyframes yd-trophy-in {
+  0% { transform: scale(0.55) rotate(-14deg); opacity: 0; }
+  55% { transform: scale(1.1) rotate(4deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes yd-token-fan {
+  0%, 14% { transform: none; opacity: 0; }
+  38% { opacity: 1; }
+  78% { opacity: 0.9; }
+  100% { transform: translate(var(--x), var(--y)) rotate(var(--angle)); opacity: 0; }
+}
+@keyframes yd-endstand-in {
+  from { transform: translateY(1rem); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (min-width: 44rem) {
+  .yd-show__actions .ui-button { min-width: 8rem; padding-inline: var(--space-4); font-size: var(--font-size-md); }
+  .yd-show-endstand .year-ranking { font-size: var(--font-size-lg); }
+  .yd-show-endstand .year-ranking thead th { font-size: var(--font-size-sm); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yd-show *, .yd-show *::before, .yd-show *::after { animation: none !important; transition: none !important; }
+  .yd-reveal__cover, .yd-victory__token { display: none; }
+}

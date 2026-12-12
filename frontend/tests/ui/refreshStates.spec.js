@@ -64,6 +64,8 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === `/evenings/${eveningId}/eligible-users`) return json([user]);
     if (path.endsWith("/participation") && request.method() === "PATCH") { state.participants = [user]; return json({}); }
     if (path === "/years") return json(state.years);
+    if (path === "/years/recaps") return json([]);
+    if (path === "/years/2025/recap") return json({ year: 2025, state: "published", myResult: null, leaderboard: [], awards: [] });
     if (path === "/years/2026") return json({ year: { year: 2026, status: "active" }, evenings: [evening] });
     if (path === "/games") return json([]);
     if (path === "/users") return json([user]);
@@ -75,8 +77,6 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === "/notifications/preferences") return json({ pollAssignment: true });
     if (path === `/stats/user/${user._id}`) return json(capturedPoints === null ? null : stats(capturedPoints));
     if (path === `/stats/user/${user._id}/all`) return json({ global: {}, years: [], byYear: {} });
-    if (path === "/stats/leaderboard") return json([]);
-    if (path === "/stats/evenings") return json({ isFinal: true, totalEvenings: 1 });
     throw new Error(`Unexpected API request: ${request.method()} ${key}`);
   });
   return state;
@@ -117,7 +117,7 @@ async function refresh(page) {
 
 for (const [path, read] of [
   ["/", "/evenings/dashboard"], ["/abende", "/evenings/cards"], [`/abende/${eveningId}`, `/evenings/${eveningId}/eligible-users`],
-  ["/umfragen", "/polls/player"], ["/historie", "/stats/evenings?year=2025"],
+  ["/umfragen", "/polls/player"], ["/historie", "/years/2025/recap"],
   ["/profil", `/stats/user/${user._id}?year=2026`], ["/einstellungen", "/notifications/preferences"],
   ["/admin/users", "/users"], ["/admin/games", "/games?includeArchived=true"], ["/admin/polls", "/polls"],
   ["/admin/years", "/years"], ["/admin/years/2026", "/years/2026"], ["/admin/backups", "/photo-cleanup"],
@@ -456,6 +456,7 @@ test("home participation failure remains visible until closed", async ({ page })
 
 test("point drafts block refresh without clearing the inputs", async ({ page }) => {
   const state = await mockApp(page);
+  state.participants = [user];
   state.games = [{ _id: "64b000000000000000000030", gameId: { _id: pollId, name: "Codenames" },
     scores: [{ userId: user._id, userName: "Lena", points: 3 }] }];
   await page.goto(`/abende/${eveningId}`);
