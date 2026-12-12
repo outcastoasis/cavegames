@@ -134,11 +134,29 @@ async function listRecapYears(isTestData) {
 }
 
 function eveningLedger(stat) {
-  const placements = new Map((stat.placementTrend || []).filter(({ eveningId }) => eveningId)
-    .map(({ eveningId, place }) => [reference(eveningId), place]));
-  return (stat.scoreTrend || []).map(({ date, points, eveningId }) => ({
-    date, points, eveningId, place: placements.get(reference(eveningId)),
-  })).reverse();
+  const scores = stat.scoreTrend || [];
+  const placements = stat.placementTrend || [];
+  const byId = new Map(placements.filter(({ eveningId }) => eveningId)
+    .map((entry) => [reference(entry.eveningId), entry]));
+  const timestamp = ({ date }) => date ? new Date(date).getTime() : NaN;
+  const uniqueDates = (entries) => {
+    const byDate = new Map();
+    for (const entry of entries) {
+      const time = timestamp(entry);
+      if (Number.isFinite(time)) byDate.set(time, byDate.has(time) ? null : entry);
+    }
+    return byDate;
+  };
+  const scoresByDate = uniqueDates(scores);
+  const placementsByDate = uniqueDates(placements);
+  return scores.map((entry) => {
+    const { date, points, eveningId } = entry;
+    const time = timestamp(entry);
+    const dateMatch = scoresByDate.get(time) ? placementsByDate.get(time) : null;
+    const match = byId.get(reference(eveningId)) ??
+      (dateMatch && (!eveningId || !dateMatch.eveningId) ? dateMatch : null);
+    return { date, points, eveningId, place: match?.place ?? null };
+  }).reverse();
 }
 
 module.exports = {

@@ -13,7 +13,7 @@ export default function MultiYearWinRateChart({ years, byYear }) {
 
   const data = years.map((year) => ({
     year,
-    winRate: byYear[year]?.winRate ?? 0,
+    winRate: byYear[year]?.winRate ?? null,
   }));
 
   return (

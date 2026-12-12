@@ -1,7 +1,7 @@
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import {
   Award,
@@ -274,25 +274,10 @@ export default function Profile() {
     selectedYearIndex >= 0 ? yearList[selectedYearIndex + 1] : null;
   const nextYear = selectedYearIndex > 0 ? yearList[selectedYearIndex - 1] : null;
 
-  const topThreeRate = useMemo(() => {
-    if (!yearStats?.eveningsAttended) return 0;
-    return Math.round(
-      ((yearStats.firstPlaces + yearStats.secondPlaces + yearStats.thirdPlaces) /
-        yearStats.eveningsAttended) *
-        100,
-    );
-  }, [yearStats]);
-
-  const placementsByEvening = useMemo(
-    () =>
-      new Map(
-        (yearStats?.placementTrend || []).map((entry) => [
-          String(entry.eveningId),
-          entry.place,
-        ]),
-      ),
-    [yearStats],
-  );
+  const podiums = (yearStats?.firstPlaces ?? 0) + (yearStats?.secondPlaces ?? 0) + (yearStats?.thirdPlaces ?? 0);
+  const rankedEvenings = podiums + (yearStats?.otherPlaces ?? 0);
+  const topThreeRate = rankedEvenings ? Math.round(100 * podiums / rankedEvenings) : null;
+  const eveningResults = yearStats?.eveningResults ?? yearStats?.scoreTrend ?? [];
 
   const showToast = useCallback((message) => setToast(message), []);
 
@@ -490,7 +475,7 @@ export default function Profile() {
               <>
                 <div className="profile-metric-grid profile-metric-grid--primary">
                   {yearStats.annualRank != null && <MetricCard icon={<Medal size={19} />} label="Jahresrang" value={formatProfileNumber(yearStats.annualRank)} />}
-                  <MetricCard icon={<Trophy size={19} />} label="Jahrespunkte" value={formatProfileNumber(yearStats.totalPoints)} />
+                  <MetricCard icon={<Trophy size={19} />} label="Jahrespunkte" value={formatProfileNumber(yearStats.totalPoints, 3)} />
                   <MetricCard icon={<CalendarCheck2 size={19} />} label="Teilnahmen" value={formatProfileNumber(yearStats.eveningsAttended)} />
                   {yearStats.annualRank == null && <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />}
                   <MetricCard icon={<Medal size={19} />} label="Ø Abendplatz" value={formatProfileNumber(yearStats.averagePlacement, 1)} />
@@ -518,10 +503,10 @@ export default function Profile() {
                     {yearStats.annualRank != null && <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />}
                     <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(yearStats.avgPoints, 1)} />
                     <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(yearStats.attendanceRate)} />
-                    <MetricCard icon={<Award size={19} />} label="Top 3" value={`${topThreeRate}%`} />
+                    <MetricCard icon={<Award size={19} />} label="Top 3" value={formatProfilePercent(topThreeRate)} />
                     <MetricCard icon={<Shield size={19} />} label="Spielleiter" value={`${formatProfileNumber(yearStats.spielleiterCount)}×`} />
-                    <MetricCard icon={<BarChart3 size={19} />} label="Bester Abend" value={formatProfileNumber(yearStats.bestEveningPoints)} />
-                    <MetricCard icon={<BarChart3 size={19} />} label="Tiefster Abend" value={formatProfileNumber(yearStats.worstEveningPoints)} />
+                    <MetricCard icon={<BarChart3 size={19} />} label="Bester Abend" value={formatProfileNumber(yearStats.bestEveningPoints, 3)} />
+                    <MetricCard icon={<BarChart3 size={19} />} label="Tiefster Abend" value={formatProfileNumber(yearStats.worstEveningPoints, 3)} />
                     <MetricCard icon={<Trophy size={19} />} label="Top-3-Schnitt" value={formatProfileNumber(yearStats.peakPerformance, 1)} />
                   </div>
                 )}
@@ -538,7 +523,7 @@ export default function Profile() {
 
                   {activeYearChart === "placements" && (
                     <ChartWrapper title="Platzierungen">
-                      {yearStats.firstPlaces + yearStats.secondPlaces + yearStats.thirdPlaces + yearStats.otherPlaces > 0 ? (
+                      {rankedEvenings > 0 ? (
                         <PiePlacementChart data={yearStats} />
                       ) : (
                         <ChartPlaceholder text="Keine Platzierungen vorhanden" />
@@ -548,7 +533,7 @@ export default function Profile() {
 
                   {activeYearChart === "points" && (
                     <ChartWrapper title="Punkteverlauf">
-                      {yearStats.scoreTrend?.length ? (
+                      {yearStats.scoreTrend?.some(({ points }) => Number.isFinite(points)) ? (
                         <LinePointsChart data={yearStats.scoreTrend} />
                       ) : (
                         <ChartPlaceholder text="Noch keine Punkte vorhanden" />
@@ -573,39 +558,39 @@ export default function Profile() {
                 </section>
 
                 <section className="profile-section">
-                  <SectionHeading count={yearStats.scoreTrend?.length || 0} eyebrow="Verlauf" title="Spielabende" />
-                  {yearStats.scoreTrend?.length ? (
+                  <SectionHeading count={eveningResults.length} eyebrow="Verlauf" title="Spielabende" />
+                  {eveningResults.length ? (
                     <ul className="profile-evening-list">
-                      {yearStats.scoreTrend.map((entry, index) => {
-                        const eveningId = String(entry.eveningId || "");
-                        const placement = placementsByEvening.get(eveningId) ?? yearStats.placementTrend?.[index]?.place;
+                      {eveningResults.map((entry, index) => {
+                        const { eveningId, place } = entry;
+                        const Item = eveningId ? "button" : "div";
                         const formattedDate = formatSwissDate(entry.date, {
                           weekday: "short",
                           day: "2-digit",
                           month: "short",
                           year: "numeric",
                         });
+                        const action = eveningId ? {
+                          type: "button",
+                          onClick: () => navigate(`/abende/${eveningId}`),
+                          "aria-label": `Spieleabend vom ${formattedDate} öffnen`,
+                        } : {};
 
                         return (
                           <Card as="li" key={eveningId || index} padding="none">
-                            <button
-                              type="button"
-                              className="profile-evening-entry"
-                              onClick={() => navigate(`/abende/${entry.eveningId}`)}
-                              aria-label={`Spieleabend vom ${formattedDate} öffnen`}
-                            >
+                            <Item className="profile-evening-entry" {...action}>
                               <span className="profile-evening-date">
                                 <CalendarDays size={18} aria-hidden="true" />
                                 <strong>{formattedDate}</strong>
                               </span>
                               <span className="profile-evening-metrics">
-                                <span><small>Punkte</small><strong>{formatProfileNumber(entry.points, 1)}</strong></span>
-                                <span><small>Platz</small><strong>{placement == null ? "–" : formatProfileNumber(placement, 1)}</strong></span>
+                                <span><small>Punkte</small><strong>{formatProfileNumber(entry.points, 3)}</strong></span>
+                                <span><small>Platz</small><strong>{formatProfileNumber(place)}</strong></span>
                               </span>
-                              <span className="profile-evening-action" aria-hidden="true">
+                              {eveningId && <span className="profile-evening-action" aria-hidden="true">
                                 <span>Details</span><ChevronRight size={18} />
-                              </span>
-                            </button>
+                              </span>}
+                            </Item>
                           </Card>
                         );
                       })}
@@ -613,7 +598,7 @@ export default function Profile() {
                   ) : (
                     <Card className="profile-state" variant="muted">
                       <CalendarDays size={22} aria-hidden="true" />
-                      <p>Für dieses Jahr sind noch keine Abende vorhanden.</p>
+                      <p>Für dieses Spieljahr sind keine einzelnen Abendresultate verfügbar.</p>
                     </Card>
                   )}
                 </section>
@@ -637,11 +622,11 @@ export default function Profile() {
           ) : (
               <>
                 <div className="profile-metric-grid profile-metric-grid--global">
-                  <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(multiStats.global.totalPoints)} />
+                  <MetricCard icon={<Trophy size={19} />} label="Punkte" value={formatProfileNumber(multiStats.global.totalPoints, 3)} />
                   <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(multiStats.global.avgPoints, 1)} />
                   <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(multiStats.global.attendanceRate)} />
                   <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(multiStats.global.winRate)} />
-                  <MetricCard icon={<Medal size={19} />} label="Ø Platz" value={formatProfileNumber(multiStats.global.avgPlacement, 1)} wide />
+                  <MetricCard icon={<Medal size={19} />} label="Ø Abendplatz" value={formatProfileNumber(multiStats.global.avgPlacement, 1)} wide />
                 </div>
 
                 <section className="profile-section">
@@ -677,8 +662,9 @@ export default function Profile() {
                         <Card as="article" className="profile-year-card" key={year} padding="md">
                           <h3>{year}</h3>
                           <dl>
-                            <div><dt>Punkte</dt><dd>{formatProfileNumber(stats.totalPoints)}</dd></div>
-                            <div><dt>Teilnahmen</dt><dd>{stats.eveningsAttended}/{stats.totalPossibleEvenings ?? "–"}</dd></div>
+                            <div><dt>Punkte</dt><dd>{formatProfileNumber(stats.totalPoints, 3)}</dd></div>
+                            <div><dt>Teilnahmen</dt><dd>{formatProfileNumber(stats.eveningsAttended)}
+                              {stats.totalPossibleEvenings > 0 && stats.totalPossibleEvenings >= stats.eveningsAttended && `/${stats.totalPossibleEvenings}`}</dd></div>
                             <div><dt>Gewinnrate</dt><dd>{formatProfilePercent(stats.winRate)}</dd></div>
                             {stats.annualRank != null && <div><dt>Jahresrang</dt><dd>{stats.annualRank}</dd></div>}
                           </dl>

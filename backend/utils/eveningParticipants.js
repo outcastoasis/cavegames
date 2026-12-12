@@ -29,6 +29,10 @@ function clearParticipantDecline(evening, userId) {
 
 function hasParticipantPoints(evening, userId) {
   const targetId = normalizeId(userId);
+  if (!hasRecordedGames(evening)) {
+    return (evening.playerPoints || []).some((entry) => normalizeId(entry.userId) === targetId &&
+      Number.isFinite(entry.points) && entry.points !== 0);
+  }
   return (evening.games || []).some((game) => (game.scores || []).some(
     (score) => normalizeId(score.userId) === targetId && Number(score.points) !== 0,
   ));

@@ -1010,8 +1010,11 @@ exports.updateEveningGame = async (req, res) => {
     }
 
     if (scores !== undefined) {
+      if (evening.status === "abgeschlossen" && scores.some(({ points }) => points === undefined)) {
+        return res.status(400).json({ error: "Bitte alle Punkte ausdrücklich erfassen. Für null Punkte eine 0 eingeben." });
+      }
       const enteredScores = scores.map((score) => score.points === undefined ? {
-        ...score, points: 0, awaitingPoints: evening.status === "fixiert" || undefined,
+        ...score, points: 0, awaitingPoints: true,
       } : score);
       const validationError = validateScoresForParticipants(
         enteredScores,
@@ -1111,7 +1114,7 @@ exports.recalculateEveningStats = async (req, res) => {
       return;
 
     await saveEveningResults(req, evening, { gameplay: true, forceStats: true });
-    const stats = calculateEveningStats(evening);
+    const stats = calculateRecordedEveningStats(evening);
 
     res.json({ message: "Statistiken aktualisiert", stats });
   } catch (err) {

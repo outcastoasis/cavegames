@@ -200,7 +200,9 @@ test("write safety on an isolated real MongoDB replica set", { timeout: 180_000 
 
   await t.test("keyed additions on a completed evening refresh statistics once and roll back completely on failure", async (sub) => {
     const s = await scenario();
-    await Evening.updateOne({ _id: s.evening._id }, { $set: { status: "abgeschlossen" } });
+    await Evening.updateOne({ _id: s.evening._id }, { $set: { status: "abgeschlossen", games: [
+      { gameId: s.game._id, scores: [{ userId: s.admin._id, points: 12 }, { userId: s.player._id, points: 0 }] },
+    ] } });
     await stats.rebuildUserStatsForYear(2026);
     const before = await Evening.findById(s.evening._id).lean();
     const yearBefore = await Year.findOne({ year: 2026 }).lean();
@@ -215,7 +217,9 @@ test("write safety on an isolated real MongoDB replica set", { timeout: 180_000 
     mock.mock.restore();
     assert.equal((await add(s, body)).status, 201);
     const saved = await Evening.findById(s.evening._id).lean();
-    assert.equal(saved.gamesPlayedCount, 1);
+    assert.equal(saved.gamesPlayedCount, 2);
+    assert.equal(saved.totalPoints, 12);
+    assert.ok(saved.games[1].scores.every(({ awaitingPoints }) => awaitingPoints));
     const statsAfter = await UserStat.find({}).sort({ _id: 1 }).lean();
     assert.equal((await add(s, body)).status, 200);
     assert.deepEqual(await Evening.findById(s.evening._id).lean(), saved);

@@ -42,6 +42,9 @@ async function addGameOnce(req) {
     if (evening.status !== "fixiert" && !(evening.status === "abgeschlossen" && req.user.role === "admin")) {
       throw new PlanningError(409, "In diesem Abend können keine neuen Spiele erfasst werden.");
     }
+    if (!evening.games.length && evening.playerPoints.length) {
+      throw new PlanningError(409, "Für diesen Abend sind nur historische Abendsummen vorhanden. Beim Hinzufügen eines Spiels würden diese überschrieben.");
+    }
     await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode, allowedStatuses: ["active"] });
     let selectedId = gameId;
     if (cleanGame) {
@@ -56,7 +59,7 @@ async function addGameOnce(req) {
     }
     evening.games.push({ gameId: selectedId, notes,
       scores: evening.participantIds.map((userId) => ({
-        userId, points: 0, awaitingPoints: evening.status === "fixiert" || undefined,
+        userId, points: 0, awaitingPoints: true,
       })) });
     if (!evening.gameAddRequests) evening.gameAddRequests = [];
     evening.gameAddRequests.push({ key: requestId, actorId: req.user._id, fingerprint });

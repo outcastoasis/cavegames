@@ -37,7 +37,7 @@ export default function YearLedgerDialog({ year, player, onClose }) {
     {!data && !error && <SkeletonBlock />}
     {data && (data.evenings.length ? <ul className="year-ledger-dialog__list">{data.evenings.map(({ date, eveningId, points, place }, index) => {
       const label = <><CalendarDays size={17} aria-hidden="true" /><span><strong>{formatSwissDate(date)}</strong>
-        {place != null && <small>Abendrang {place}</small>}</span><strong>{points} Pkt.</strong></>;
+        {place != null && <small>Abendrang {place}</small>}</span><strong>{points == null ? "–" : `${points} Pkt.`}</strong></>;
       return <li key={eveningId || index}>{eveningId ? <Link to={`/abende/${eveningId}`} state={{ historyYear: year }}>
         {label}<ChevronRight size={17} aria-hidden="true" />
       </Link> : <div>{label}</div>}</li>;

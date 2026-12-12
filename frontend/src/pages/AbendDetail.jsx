@@ -359,15 +359,15 @@ export default function AbendDetail() {
 
   const handleSaveScores = async (gameId, expectedVersion = scoreEditRef.current?.version) => {
     if (originalScores?.gameId !== gameId || scoreSavingRef.current) return;
-    const missing = originalScores.scores.find((score) =>
-      score.awaitingPoints && scoreInputs[`${gameId}-${score.userId}`] === "");
+    const missing = originalScores.scores.find(({ userId }) =>
+      String(scoreInputs[`${gameId}-${userId}`] ?? "").trim() === "");
     const scores = originalScores.scores.map(({ userId }) => ({
       userId, points: Number(scoreInputs[`${gameId}-${userId}`]),
     }));
     const invalid = scores.find((score) => !validPoints(score.points));
     if (missing || invalid) {
       setScoreError(missing ? "Bitte fehlende Punkte erfassen."
-        : "Bitte ganze Punkte von 0 bis 1000000 eingeben. Ein leeres Feld zählt als 0.");
+        : "Bitte ganze Punkte von 0 bis 1000000 eingeben.");
       scoreInputRefs.current[`${gameId}-${(missing || invalid).userId}`]?.focus();
       return;
     }
@@ -609,21 +609,6 @@ export default function AbendDetail() {
     return scoreInputs[`${gameId}-${userId}`] ?? defaultValue;
   };
 
-  const handleScoreFocus = (gameId, userId, currentValue) => {
-    const key = `${gameId}-${userId}`;
-    if (currentValue === 0) {
-      setScoreInputs((prev) => ({ ...prev, [key]: "" }));
-    }
-  };
-
-  const handleScoreBlur = (gameId, userId, awaitingPoints) => {
-    const key = `${gameId}-${userId}`;
-    const currentValue = scoreInputs[key];
-    if (currentValue === "" && !awaitingPoints) {
-      setScoreInputs((prev) => ({ ...prev, [key]: 0 }));
-    }
-  };
-
   const handleScoreInputChange = (gameId, userId, value) => {
     const key = `${gameId}-${userId}`;
     setScoreInputs((prev) => ({ ...prev, [key]: value }));
@@ -817,7 +802,7 @@ export default function AbendDetail() {
                   Gesamtpunkte aller Spieler
                 </span>
                 <span className="abenddetail-stat-value">
-                  {abend.totalPoints || 0}
+                  {abend.playerPoints?.length ? abend.totalPoints : "–"}
                 </span>
               </Card>
 
@@ -1053,7 +1038,8 @@ export default function AbendDetail() {
                           <input
                             aria-labelledby={`score-label-${game._id} score-name-${game._id}-${s.userId}`}
                             aria-describedby={`game-title-${game._id}${scoreError ? ` score-error-${game._id}` : ""}`}
-                            aria-invalid={!validPoints(Number(getScoreInputValue(game._id, s.userId, s.points))) || undefined}
+                            aria-invalid={(!validPoints(Number(getScoreInputValue(game._id, s.userId, s.points))) ||
+                              Boolean(scoreError && getScoreInputValue(game._id, s.userId, s.points) === "")) || undefined}
                             disabled={savingGameId === game._id}
                             type="number"
                             inputMode="numeric"
@@ -1066,10 +1052,6 @@ export default function AbendDetail() {
                               s.userId,
                               s.points,
                             )}
-                            onFocus={() =>
-                              handleScoreFocus(game._id, s.userId, getScoreInputValue(game._id, s.userId, s.points))
-                            }
-                            onBlur={() => handleScoreBlur(game._id, s.userId, s.awaitingPoints)}
                             onChange={(e) =>
                               handleScoreInputChange(
                                 game._id,

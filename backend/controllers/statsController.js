@@ -5,12 +5,12 @@ const Evening = require("../models/Evening");
 const User = require("../models/User");
 const Year = require("../models/Year");
 const Game = require("../models/Game");
-const { calculateRecordedEveningStats } = require("../utils/stats");
+const { calculateRecordedEveningStats, knownRate } = require("../utils/stats");
 const { readStatistics } = require("../services/readStatisticsService");
 const { averagePlacement } = require("../utils/ranking");
 const { getYearStatus, YEAR_STATUSES } = require("../utils/yearLifecycle");
 const { scopedFilter } = require("../utils/testMode");
-const { namedResults, rankStatistics, readYearResult, resultState } = require("../services/yearResultService");
+const { namedResults, rankStatistics, readYearResult, resultState, eveningLedger } = require("../services/yearResultService");
 
 async function hasStatsProfile(req) {
   const { userId } = req.params;
@@ -67,7 +67,8 @@ exports.getUserStats = async (req, res) => {
     }
 
     const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
-    res.json({ ...stat, yearStatus, isFinal: yearStatus === YEAR_STATUSES.CLOSED, yearResultState: state,
+    res.set("Cache-Control", "private, no-store").json({ ...stat, eveningResults: eveningLedger(stat).reverse(),
+      yearStatus, isFinal: yearStatus === YEAR_STATUSES.CLOSED, yearResultState: state,
       ...(state === "published" && { annualRank: player.rank }),
     });
   } catch (err) {
@@ -93,27 +94,25 @@ exports.getEveningStats = async (req, res) => {
       })),
       Year.findOne(scopedFilter(req, { year })),
     ]);
-    const calculated = evenings.map(calculateRecordedEveningStats);
+    const scored = evenings.map((evening) => ({ evening, result: calculateRecordedEveningStats(evening) }))
+      .filter(({ result }) => result.playerPoints.length);
     const yearStatus = yearDoc ? getYearStatus(yearDoc) : null;
 
-    const totalEvenings = evenings.length;
-    const totalParticipants = evenings.reduce(
-      (sum, e) => sum + (e.participantIds?.length || 0),
+    const totalEvenings = scored.length;
+    const totalParticipants = scored.reduce(
+      (sum, { result }) => sum + result.participantCount,
       0
     );
-    const totalPoints = calculated.reduce(
-      (sum, e) => sum + (e.totalPoints || 0),
+    const totalPoints = scored.reduce(
+      (sum, { result }) => sum + result.totalPoints,
       0
     );
-    const maxPoints = Math.max(0, ...calculated.map((e) => e.maxPoints || 0));
-    const mostParticipants = Math.max(
-      0,
-      ...evenings.map((e) => e.participantIds?.length || 0)
-    );
+    const maxPoints = Math.max(0, ...scored.map(({ result }) => result.maxPoints));
+    const mostParticipants = Math.max(0, ...scored.map(({ result }) => result.participantCount));
 
     const organizerMap = {};
-    evenings.forEach((e) => {
-      const orgId = e.organizerId?.toString();
+    scored.forEach(({ evening }) => {
+      const orgId = evening.spielleiterId?.toString();
       if (orgId) organizerMap[orgId] = (organizerMap[orgId] || 0) + 1;
     });
 
@@ -186,10 +185,8 @@ exports.getUserStatsAllYears = async (req, res) => {
   try {
     const { userId } = req.params;
 
-    const [statistics, yearDocs] = await Promise.all([
-      readStatistics({ isTestData: req.isTestMode }),
-      Year.find(scopedFilter(req)).select("+result").lean(),
-    ]);
+    const yearDocs = await Year.find(scopedFilter(req)).select("+result").lean();
+    const statistics = await readStatistics({ isTestData: req.isTestMode });
     const docsByYear = new Map(yearDocs.map((record) => [record.year, record]));
     const stats = statistics.filter((entry) => String(entry.userId) === userId && !docsByYear.get(entry.spieljahr)?.resultRevision);
     const rankByYear = new Map();
@@ -214,26 +211,25 @@ exports.getUserStatsAllYears = async (req, res) => {
     // Liste aller Jahre
     const years = stats.map((s) => s.spieljahr);
 
-    // Global aggregieren
-    const totalPoints = stats.reduce((s, x) => s + x.totalPoints, 0);
-    const totalEvenings = stats.reduce((s, x) => s + x.eveningsAttended, 0);
-    const totalPossible = stats.reduce(
-      (s, x) => s + x.totalPossibleEvenings,
-      0
-    );
-    const totalWins = stats.reduce((s, x) => s + x.totalWins, 0);
-
-    const avgPoints = totalEvenings
-      ? Math.round(totalPoints / totalEvenings)
-      : 0;
-
-    const attendanceRate = totalPossible
-      ? Math.round((totalEvenings / totalPossible) * 100)
-      : 0;
-
-    const winRate = totalEvenings
-      ? Math.round((totalWins / totalEvenings) * 100)
-      : 0;
+    const totals = stats.reduce((acc, stat) => {
+      const scored = stat.eveningsScored ?? stat.eveningsAttended;
+      if (Number.isFinite(stat.totalPoints)) {
+        acc.points += stat.totalPoints;
+        if (scored > 0) {
+          acc.pointsWithCount += stat.totalPoints;
+          acc.scored += scored;
+        }
+      }
+      if (knownRate(stat.eveningsAttended, stat.totalPossibleEvenings) !== null) {
+        acc.attended += stat.eveningsAttended;
+        acc.possible += stat.totalPossibleEvenings;
+      }
+      if (knownRate(stat.totalWins, scored) !== null) {
+        acc.wins += stat.totalWins;
+        acc.ranked += scored;
+      }
+      return acc;
+    }, { points: 0, pointsWithCount: 0, scored: 0, attended: 0, possible: 0, wins: 0, ranked: 0 });
 
     const avgPlacement = averagePlacement(stats);
 
@@ -254,14 +250,14 @@ exports.getUserStatsAllYears = async (req, res) => {
       };
     });
 
-    res.json({
+    res.set("Cache-Control", "private, no-store").json({
       years,
       byYear,
       global: {
-        totalPoints,
-        avgPoints,
-        attendanceRate,
-        winRate,
+        totalPoints: totals.points,
+        avgPoints: totals.scored ? totals.pointsWithCount / totals.scored : null,
+        attendanceRate: totals.possible ? Math.round(100 * totals.attended / totals.possible) : null,
+        winRate: totals.ranked ? Math.round(100 * totals.wins / totals.ranked) : null,
         avgPlacement,
       },
     });

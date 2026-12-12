@@ -113,7 +113,7 @@ test("legacy evening totals without original games retain their points and recov
 
 test("summary-only imported years remain available without being erased", async (t) => {
   const f = await readOnlyStatisticsFixture(t);
-  f.db.evenings = [];
+  f.db.evenings = [makeEvening(1, [100, 100, 100, 100], { status: "fixiert" })];
   f.db.stats[0].totalPoints = 123;
   const before = JSON.stringify(f.db);
   const result = await f.request(`/stats/user/${ids[0]}?year=2026`);
@@ -121,6 +121,15 @@ test("summary-only imported years remain available without being erased", async 
   assert.equal(result.data.totalPoints, 123);
   assert.equal(JSON.stringify(f.db), before);
   assert.deepEqual(f.writes, []);
+});
+
+test("a stale generated cache is no substitute for the remaining recorded evenings", async (t) => {
+  const f = await readOnlyStatisticsFixture(t);
+  f.db.evenings = [];
+  f.db.stats = [{ ...f.db.stats[0], eveningsScored: 2 }];
+  const before = JSON.stringify(f.db);
+  assert.deepEqual(await f.request(`/stats/user/${ids[0]}?year=2026`), { status: 200, data: null });
+  assert.equal(JSON.stringify(f.db), before);
 });
 
 test("existing profiles without statistics return successful empty results without writes", async (t) => {

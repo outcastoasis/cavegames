@@ -178,11 +178,17 @@ test("an unchanged legacy date keeps seconds and milliseconds when saved", async
   expect(state.actions[0].body.date).toBe("2026-12-10T18:07:13.123Z");
 });
 
-test("clearing a score still saves zero", async ({ page }) => {
+test("an empty score stays unsaved until an explicit zero is entered", async ({ page }) => {
   const state = await mockApi(page);
   await page.goto(detail);
   await page.getByRole("button", { name: "Punkte bearbeiten", exact: true }).first().click();
-  await page.getByRole("spinbutton", { name: "Punkte für Admin" }).fill("");
+  const points = page.getByRole("spinbutton", { name: "Punkte für Admin" });
+  await points.fill("");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Bitte fehlende Punkte erfassen.");
+  await expect(points).toHaveValue("");
+  expect(state.scoreSaves).toHaveLength(0);
+  await points.fill("0");
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect.poll(() => state.scoreSaves.length).toBe(1);
   expect(state.scoreSaves[0].scores.find((score) => score.userId === userId).points).toBe(0);
@@ -196,7 +202,7 @@ for (const value of ["0.5", "1000001"]) {
     const input = page.getByRole("spinbutton", { name: "Punkte für Admin" });
     await input.fill(value);
     await page.getByRole("button", { name: "Speichern", exact: true }).click();
-    await expect(page.getByText("Bitte ganze Punkte von 0 bis 1000000 eingeben. Ein leeres Feld zählt als 0.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Bitte ganze Punkte von 0 bis 1000000 eingeben.", { exact: true })).toBeVisible();
     await expect(input).toHaveValue(value);
     expect(state.scoreSaves).toHaveLength(0);
   });

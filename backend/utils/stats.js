@@ -5,137 +5,74 @@ const UserStat = require("../models/UserStat");
 const { modeFilter } = require("./testMode");
 const { rankByPoints } = require("./ranking");
 
-/**
- * Berechnet alle finalen Abendstatistiken.
- * Erwartet ein Evening-Dokument mit:
- *  - .games   (Array mit gameId und scores)
- *  - .participantIds (Array der teilnehmenden User)
- */
-function calculateEveningStats(evening) {
-  if (!evening?.games?.length) {
-    return {
-      winnerIds: [],
-      maxPoints: 0,
-      totalPoints: 0,
-      placements: [],
-      playerPoints: [],
-      gameCount: [],
-      participantCount: evening?.participantIds?.length || 0,
-      gamesPlayedCount: 0,
-    };
-  }
+const { normalizeId } = require("./eveningParticipants");
 
-  const playerPointsMap = {};
-  const participantIds = new Set(
-    (evening.participantIds || []).map(
-      (id) => id?._id?.toString?.() || id?.toString?.(),
-    ),
-  );
+function recordedPoints(entries, participants) {
+  const points = new Map();
+  for (const entry of entries || []) {
+    const userId = normalizeId(entry?.userId);
+    if (entry?.awaitingPoints || !Number.isFinite(entry?.points) ||
+        !mongoose.isObjectIdOrHexString(userId) || (participants && !participants.has(userId))) continue;
+    // Identical historical duplicates count once. Conflicting copies cannot establish a score.
+    points.set(userId, points.has(userId) && points.get(userId) !== entry.points ? null : entry.points);
+  }
+  return [...points].filter(([, value]) => value !== null);
+}
+
+function calculateEveningStats(evening, roster = evening?.participantIds || []) {
+  const participants = new Set(roster.map(normalizeId));
+  const games = evening?.games || [];
+  const pointsByPlayer = new Map();
+  const countByGame = new Map();
   let totalPoints = 0;
-  let maxPoints = 0;
-  const gameCountMap = {};
+  let maxPoints = null;
 
-  for (const game of evening.games) {
-    let rawGameId = game.gameId?._id?.toString?.() || game.gameId?.toString?.();
-
-    if (rawGameId && mongoose.Types.ObjectId.isValid(rawGameId)) {
-      gameCountMap[rawGameId] = (gameCountMap[rawGameId] || 0) + 1;
+  for (const game of games) {
+    const gameId = normalizeId(game.gameId);
+    if (mongoose.isObjectIdOrHexString(gameId)) {
+      countByGame.set(gameId, (countByGame.get(gameId) || 0) + 1);
     }
-
-    for (const score of game.scores || []) {
-      const uid = score.userId?._id?.toString?.() || score.userId?.toString?.();
-      if (
-        !uid ||
-        !mongoose.Types.ObjectId.isValid(uid) ||
-        !participantIds.has(uid)
-      )
-        continue;
-
-      const pts = Number(score.points) || 0;
-
-      playerPointsMap[uid] = (playerPointsMap[uid] || 0) + pts;
-      totalPoints += pts;
-      if (pts > maxPoints) maxPoints = pts;
+    for (const [userId, points] of recordedPoints(game.scores, participants)) {
+      pointsByPlayer.set(userId, (pointsByPlayer.get(userId) || 0) + points);
+      totalPoints += points;
+      if (maxPoints === null || points > maxPoints) maxPoints = points;
     }
   }
 
-  const playerIds = Object.keys(playerPointsMap);
-  if (!playerIds.length) {
-    return {
-      winnerIds: [],
-      maxPoints: 0,
-      totalPoints: 0,
-      placements: [],
-      playerPoints: [],
-      gameCount: [],
-      participantCount: evening.participantIds.length,
-      gamesPlayedCount: evening.games.length,
-    };
-  }
-
-  const sortedPlayers = rankByPoints(playerIds
-    .map((userId) => ({
-      userId,
-      points: playerPointsMap[userId],
-    })));
-
-  const placements = sortedPlayers.map((player) => ({
-    userId: player.userId,
-    place: player.rank,
-  }));
-
-  const highest = sortedPlayers[0].points;
-
-  const winnerIds = sortedPlayers
-    .filter((p) => p.points === highest)
-    .map((p) =>
-      mongoose.Types.ObjectId.isValid(p.userId)
-        ? new mongoose.Types.ObjectId(p.userId)
-        : null
-    )
-    .filter(Boolean);
-
-  const gameCount = Object.entries(gameCountMap).map(([gameId, count]) => ({
-    gameId: mongoose.Types.ObjectId.isValid(gameId)
-      ? new mongoose.Types.ObjectId(gameId)
-      : null,
-    count,
-  }));
-
+  const ranked = rankByPoints([...pointsByPlayer].map(([userId, points]) => ({ userId, points })));
   return {
-    winnerIds,
-    maxPoints,
+    winnerIds: ranked.filter(({ rank }) => rank === 1).map(({ userId }) => new mongoose.Types.ObjectId(userId)),
+    placements: ranked.map(({ userId, rank }) => ({ userId, place: rank })),
+    playerPoints: ranked.map(({ userId, points }) => ({ userId: new mongoose.Types.ObjectId(userId), points })),
     totalPoints,
-    placements,
-    playerPoints: sortedPlayers.map((p) => ({
-      userId: mongoose.Types.ObjectId.isValid(p.userId)
-        ? new mongoose.Types.ObjectId(p.userId)
-        : null,
-      points: p.points,
-    })),
-    gameCount,
-    participantCount: evening.participantIds.length,
-    gamesPlayedCount: evening.games.length,
+    maxPoints: maxPoints ?? 0,
+    gameCount: [...countByGame].map(([gameId, count]) => ({ gameId: new mongoose.Types.ObjectId(gameId), count })),
+    participantCount: participants.size,
+    gamesPlayedCount: games.length,
   };
 }
 
-// Read compatibility for imported evenings that only contain player totals.
-// Never discard those totals just because the original games are unavailable.
+// Original game scores take precedence. Older records can have game scores
+// without a roster, or only the stored per-player evening totals.
 function calculateRecordedEveningStats(evening) {
-  if (evening.games?.length || !evening.playerPoints?.length) {
-    return calculateEveningStats(evening);
+  const roster = evening.participantIds || [];
+  if (evening.games?.length) {
+    const participants = roster.length ? roster : [...new Set(evening.games.flatMap((game) =>
+      recordedPoints(game.scores).map(([id]) => id)))];
+    return calculateEveningStats(evening, participants);
   }
-  const ranked = rankByPoints(evening.playerPoints.map((entry) => ({
-    userId: entry.userId,
-    points: Number(entry.points) || 0,
-  })));
+  if (!evening.playerPoints?.length) return calculateEveningStats(evening);
+
+  const participants = roster.length ? new Set(roster.map(normalizeId)) : null;
+  const ranked = rankByPoints(recordedPoints(evening.playerPoints, participants)
+    .map(([userId, points]) => ({ userId, points })));
   return {
     winnerIds: ranked.filter((entry) => entry.rank === 1).map((entry) => entry.userId),
     placements: ranked.map((entry) => ({ userId: entry.userId, place: entry.rank })),
     playerPoints: ranked.map(({ userId, points }) => ({ userId, points })),
     totalPoints: ranked.reduce((sum, entry) => sum + entry.points, 0),
     maxPoints: evening.maxPoints ?? 0,
-    participantCount: evening.participantIds?.length ?? ranked.length,
+    participantCount: roster.length || ranked.length,
     gamesPlayedCount: evening.gamesPlayedCount ?? 0,
     gameCount: evening.gameCount || [],
   };
@@ -146,40 +83,36 @@ function calculateRecordedEveningStats(evening) {
 function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
   if (!evenings.length) return [];
 
-  const totalPossibleEvenings = evenings.length;
+  const results = evenings.map((evening) => {
+    const date = evening.date || evening.createdAt;
+    const parsed = date ? new Date(date) : null;
+    return {
+      evening,
+      date: parsed && Number.isFinite(parsed.getTime()) ? parsed : null,
+      calculated: calculateRecordedEveningStats(evening),
+    };
+  }).filter(({ calculated }) => calculated.playerPoints.length)
+    .sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
+  const totalPossibleEvenings = results.length;
 
   // userId → [{date, points, place, isWinner, isSpielleiter}]
   const userMap = new Map();
 
-  for (const e of evenings) {
-    const date = e.date || e.createdAt || new Date();
-    const calculated = calculateRecordedEveningStats(e);
-
-    const pointsByUser = new Map();
-    calculated.playerPoints.forEach((p) => {
-      if (!p.userId) return;
-      pointsByUser.set(p.userId.toString(), Number(p.points) || 0);
-    });
-
-    const placeByUser = new Map();
-    calculated.placements.forEach((pl) => {
-      if (!pl.userId) return;
-      placeByUser.set(pl.userId.toString(), pl.place);
-    });
-
-    const winnerSet = new Set(calculated.winnerIds.map((id) => id.toString()));
+  for (const { evening: e, date, calculated } of results) {
+    const pointsByUser = new Map(calculated.playerPoints.map(({ userId, points }) => [normalizeId(userId), points]));
+    const placeByUser = new Map(calculated.placements.map(({ userId, place }) => [normalizeId(userId), place]));
 
     const roster = e.participantIds?.length
       ? e.participantIds
       : calculated.playerPoints.map((entry) => entry.userId);
     const participantIds = new Set(roster
-      .map((id) => String(id?._id ?? id ?? ""))
+      .map(normalizeId)
       .filter((id) => mongoose.Types.ObjectId.isValid(id)));
     participantIds.forEach((uid) => {
-      const points = pointsByUser.get(uid) ?? 0;
+      const points = pointsByUser.get(uid) ?? null;
       const place = placeByUser.get(uid) ?? null;
-      const isWinner = winnerSet.has(uid);
-      const isSpielleiter = e.spielleiterId?.toString() === uid ? true : false;
+      const isWinner = place === 1;
+      const isSpielleiter = normalizeId(e.spielleiterId) === uid;
 
       if (!userMap.has(uid)) userMap.set(uid, []);
       userMap.get(uid).push({
@@ -195,24 +128,24 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
 
   const statistics = [];
 
+  const eveningIds = results.map(({ evening }) => normalizeId(evening._id));
   for (const [userId, entries] of userMap.entries()) {
-    entries.sort((a, b) => a.date - b.date);
-
+    const scored = entries.filter(({ points }) => points !== null);
+    if (!scored.length) continue;
+    const dated = entries.filter(({ date }) => date);
     const eveningsAttended = entries.length;
-    const totalPoints = entries.reduce((sum, e) => sum + e.points, 0);
-    const bestEveningPoints = Math.max(...entries.map((e) => e.points));
-    const worstEveningPoints = Math.min(...entries.map((e) => e.points));
+    const totalPoints = scored.reduce((sum, e) => sum + e.points, 0);
+    const bestEveningPoints = Math.max(...scored.map((e) => e.points));
+    const worstEveningPoints = Math.min(...scored.map((e) => e.points));
 
     const totalWins = entries.filter((e) => e.isWinner).length;
-    const avgPoints = eveningsAttended ? totalPoints / eveningsAttended : 0;
+    const avgPoints = totalPoints / scored.length;
 
     const secondPlaces = entries.filter((e) => e.place === 2).length;
     const thirdPlaces = entries.filter((e) => e.place === 3).length;
 
     const firstPlaces = entries.filter((e) => e.place === 1).length;
-    const otherPlaces = entries.filter(
-      (e) => e.place !== 1 && e.place !== 2 && e.place !== 3
-    ).length;
+    const otherPlaces = entries.filter((e) => e.place > 3).length;
 
     // Durchschnittliche Platzierung (nur gültige Plätze)
     const validPlaces = entries.filter((e) => e.place != null);
@@ -221,13 +154,13 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
       : null;
 
     // Score-Trend / Platzierungs-Trend
-    const scoreTrend = entries.map((e) => ({
+    const scoreTrend = dated.map((e) => ({
       date: e.date,
       points: e.points,
       eveningId: e.eveningId,
     }));
 
-    const placementTrend = entries.map((e) => ({
+    const placementTrend = dated.map((e) => ({
       date: e.date,
       place: e.place ?? null,
       eveningId: e.eveningId,
@@ -242,11 +175,8 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
     const spielleiterCount = entries.filter((e) => e.isSpielleiter).length;
 
     // Peak Performance: Durchschnitt der besten 3 Abende
-    const top3 = [...entries].sort((a, b) => b.points - a.points).slice(0, 3);
-    const peakPerformance =
-      top3.length > 0
-        ? Math.round(top3.reduce((sum, e) => sum + e.points, 0) / top3.length)
-        : 0;
+    const top3 = scored.sort((a, b) => b.points - a.points).slice(0, 3);
+    const peakPerformance = top3.reduce((sum, e) => sum + e.points, 0) / top3.length;
 
     // **Teilnahme-Streak**
     let longestAttendanceStreak = 0;
@@ -257,10 +187,9 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
     let currentAbsenceStreak = 0;
 
     // Two evenings may share a timestamp; membership is identified by ID.
-    const datesAll = evenings.map((e) => e._id.toString());
-    const datesUser = new Set(entries.map((e) => e.eveningId.toString()));
+    const datesUser = new Set(entries.map((e) => normalizeId(e.eveningId)));
 
-    for (const d of datesAll) {
+    for (const d of eveningIds) {
       if (datesUser.has(d)) {
         currentAttendanceStreak++;
         longestAttendanceStreak = Math.max(
@@ -278,9 +207,7 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
       }
     }
 
-    const winRate = eveningsAttended
-      ? Math.round((totalWins / eveningsAttended) * 100)
-      : 0;
+    const winRate = Math.round((totalWins / scored.length) * 100);
 
     statistics.push({
       userId: new mongoose.Types.ObjectId(userId),
@@ -289,6 +216,7 @@ function buildUserStatsForEvenings(evenings, { year, isTestData = false }) {
       totalPoints,
       totalWins,
       eveningsAttended,
+      eveningsScored: scored.length,
       avgPoints,
       bestEveningPoints,
       worstEveningPoints,
@@ -353,10 +281,16 @@ function hasGeneratedEveningStats(evening) {
       .some((field) => evening[field]?.length > 0);
 }
 
+function knownRate(count, total) {
+  return Number.isFinite(count) && Number.isFinite(total) && total > 0 && count >= 0 && count <= total
+    ? count / total : null;
+}
+
 module.exports = {
   calculateEveningStats,
   calculateRecordedEveningStats,
   buildUserStatsForEvenings,
   rebuildUserStatsForYear,
   hasGeneratedEveningStats,
+  knownRate,
 };

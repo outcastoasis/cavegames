@@ -40,6 +40,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     (request.method() === "GET" ? state.reads : state.writes).push(key);
     // Capture data before delaying: the late response really contains old data.
     const capturedPoints = state.points;
+    const capturedStats = state.profileStats;
     if (state.hold && key === state.hold) await new Promise((resolve) => state.releases.push(resolve));
     if (state.fail && key === state.fail) return json({ error: "Verbindung unterbrochen." }, 503);
     const evening = { _id: eveningId, spieljahr: 2026, yearStatus: "active", status: "fixiert", date,
@@ -75,7 +76,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === "/backups/status") return json({ enabled: false, mode: "ready" });
     if (path === "/photo-cleanup") return json({ pending: 0, recent: [] });
     if (path === "/notifications/preferences") return json({ pollAssignment: true });
-    if (path === `/stats/user/${user._id}`) return json(capturedPoints === null ? null : stats(capturedPoints));
+    if (path === `/stats/user/${user._id}`) return json(capturedStats ?? (capturedPoints === null ? null : stats(capturedPoints)));
     if (path === `/stats/user/${user._id}/all`) return json({ global: {}, years: [], byYear: {} });
     throw new Error(`Unexpected API request: ${request.method()} ${key}`);
   });
@@ -591,6 +592,33 @@ test("refresh keeps profile metrics visible until the response is committed", as
   state.releases.splice(0).forEach((release) => release());
   await expect(points).toContainText("999");
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
+});
+
+test("profile refresh replaces the total and the evening evidence together and keeps missing placements distinct", async ({ page }) => {
+  const state = await mockApp(page);
+  const legacyDate = "2026-11-20T18:00:00.000Z";
+  state.profileStats = { ...stats(4.5), eveningsAttended: 2, secondPlaces: 1, avgPoints: 4.5,
+    eveningResults: [{ date: legacyDate, points: null, place: null }, { date, eveningId, points: 4.5, place: 2 }],
+    placementTrend: [{ date, eveningId, place: 2 }], scoreTrend: [{ date: legacyDate, points: null }, { date, eveningId, points: 4.5 }],
+  };
+  await page.goto("/profil");
+  await ready(page);
+  const annual = page.getByText("Jahrespunkte", { exact: true }).locator("..");
+  const rows = page.locator(".profile-evening-list li");
+  await expect(annual).toContainText("4.5");
+  await expect(rows.first().locator(".profile-evening-metrics strong")).toHaveText(["–", "–"]);
+  await expect(rows.first().getByRole("button")).toHaveCount(0);
+  await expect(rows.last().locator(".profile-evening-metrics strong")).toHaveText(["4.5", "2"]);
+
+  state.profileStats = { ...state.profileStats, totalPoints: 0, avgPoints: 0, annualRank: 1,
+    eveningResults: [{ date: legacyDate, points: null, place: null }, { date, eveningId, points: 0, place: 1 }],
+    scoreTrend: [{ date: legacyDate, points: null }, { date, eveningId, points: 0 }],
+  };
+  await refresh(page);
+  await expect(annual).toContainText("0");
+  await expect(page.getByText("Jahresrang", { exact: true }).locator("..")).toContainText("1");
+  await expect(rows.last().locator(".profile-evening-metrics strong")).toHaveText(["0", "1"]);
+  await expect(rows.first().locator(".profile-evening-metrics strong")).toHaveText(["–", "–"]);
 });
 
 test("refresh chooses an available profile year when the selected year was removed", async ({ page }) => {

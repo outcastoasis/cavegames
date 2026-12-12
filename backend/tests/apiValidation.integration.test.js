@@ -81,10 +81,13 @@ test("API input contracts preserve data through real routes and isolated MongoDB
       });
     });
   }
-  await t.test("empty and omitted score fields become zero; both numeric limits are accepted", async () => {
+  await t.test("empty and omitted fields stay pending; both explicit numeric limits are accepted", async () => {
     for (const scores of [[{ userId: uid, points: "" }, { userId: pid }], [{ userId: uid, points: 0 }, { userId: pid, points: 1_000_000 }]]) {
       assert.equal((await call("PATCH", `/evenings/${eid}/games/${entry}`, { scores })).status, 200);
-      assert.deepEqual((await Evening.findById(eid)).games[0].scores.map((score) => score.points), scores[1].points === undefined ? [0, 0] : [0, 1_000_000]);
+      const stored = (await Evening.findById(eid)).games[0].scores;
+      const pending = scores[1].points === undefined;
+      assert.deepEqual(stored.map((score) => score.points), pending ? [0, 0] : [0, 1_000_000]);
+      assert.ok(stored.every((score) => Boolean(score.awaitingPoints) === pending));
     }
   });
   const normalScores = () => [{ userId: uid, points: 1 }, { userId: pid, points: 2 }];

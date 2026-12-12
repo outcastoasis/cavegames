@@ -15,11 +15,23 @@ function rankByPoints(entries, pointsField = "points") {
 }
 
 function averagePlacement(stats) {
-  const placements = stats.flatMap((stat) => stat.placementTrend || [])
-    .map((entry) => entry.place)
-    .filter((place) => Number.isFinite(place) && place > 0);
-  if (!placements.length) return null;
-  return placements.reduce((sum, place) => sum + place, 0) / placements.length;
+  let total = 0;
+  let count = 0;
+  for (const stat of stats) {
+    const placements = (stat.placementTrend || []).map(({ place }) => place)
+      .filter((place) => Number.isFinite(place) && place > 0);
+    const distributed = [stat.firstPlaces, stat.secondPlaces, stat.thirdPlaces, stat.otherPlaces]
+      .reduce((sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0), 0);
+    const knownPlacements = distributed || (placements.length === 0 ? stat.eveningsAttended : 0);
+    if (Number.isFinite(stat.averagePlacement) && stat.averagePlacement > 0 && knownPlacements > placements.length) {
+      total += stat.averagePlacement * knownPlacements;
+      count += knownPlacements;
+    } else {
+      total += placements.reduce((sum, place) => sum + place, 0);
+      count += placements.length;
+    }
+  }
+  return count ? total / count : null;
 }
 
 module.exports = { rankByPoints, averagePlacement };

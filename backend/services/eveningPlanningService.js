@@ -6,7 +6,7 @@ const { scopedFilter } = require("../utils/testMode");
 const { allowsPlanning, allowsGameplay } = require("../utils/yearLifecycle");
 const { referenceUser, referenceGame, sendHistoryError } = require("./historyProtectionService");
 const { lockYear, lockYears, transactionOptions, YearWriteError, sendYearWriteError } = require("./yearWriteService");
-const { calculateEveningStats, hasGeneratedEveningStats, rebuildUserStatsForYear } = require("../utils/stats");
+const { calculateEveningStats, calculateRecordedEveningStats, hasGeneratedEveningStats, rebuildUserStatsForYear } = require("../utils/stats");
 const { validateEveningClosing } = require("../utils/eveningClosing");
 
 class PlanningError extends Error {
@@ -210,7 +210,13 @@ async function saveEveningResults(req, evening, { gameplay = false, manage = tru
     await lockYear(current.spieljahr, { session, isTestData: req.isTestMode,
       allowedStatuses: gameplay ? ["active"] : ["planned", "active"] });
     const refreshed = forceStats || hasGeneratedEveningStats(draft);
-    if (refreshed) Object.assign(draft, calculateEveningStats(draft));
+    if (refreshed) {
+      // Deleting the last original game invalidates its derived totals. A legacy
+      // evening that never had game entries keeps its recorded evening totals.
+      const removedResults = !draft.games.length && (current.games.length ||
+        (current.participantIds.length > 0 && !draft.participantIds.length));
+      Object.assign(draft, removedResults ? calculateEveningStats(draft) : calculateRecordedEveningStats(draft));
+    }
     draft.increment();
     await draft.save({ session });
     if (refreshed) await rebuildUserStatsForYear(draft.spieljahr, { session, isTestData: req.isTestMode });

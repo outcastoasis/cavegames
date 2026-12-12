@@ -38,6 +38,7 @@ const userStatSchema = new mongoose.Schema(
     totalPoints: { type: Number, default: 0 },
     totalWins: { type: Number, default: 0 },
     eveningsAttended: { type: Number, default: 0 },
+    eveningsScored: { type: Number, min: 0 },
     totalPossibleEvenings: { type: Number, default: 0 },
 
     avgPoints: { type: Number, default: 0 },

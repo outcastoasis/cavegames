@@ -300,6 +300,8 @@ Neue Spiele und neu hinzugefügte Teilnehmer erhalten vorläufige Nullwerte
 (`awaitingPoints: true`). In fixierten Abenden gilt das auch für leere oder
 fehlende Punktwerte beim Speichern. Erst ein ausdrücklich gespeicherter
 Zahlenwert, einschliesslich `0`, zählt für die Abschlussprüfung.
+Nachträglich hinzugefügte Spiele beginnen ebenfalls mit offenen Punkten.
+Bei Punktekorrekturen in abgeschlossenen Abenden müssen alle Werte eingetragen sein.
 
 ---
 
@@ -372,6 +374,10 @@ Liegt für ein vorhandenes Profil und Spieljahr noch keine Benutzerstatistik vor
 liefert die Jahresabfrage HTTP 200 mit dem JSON-Wert `null`. Die Abfrage über
 alle Jahre liefert bei leerer Statistik ebenfalls HTTP 200 mit `years: []`
 und `byYear: {}`.
+
+`eveningResults` in der Jahresstatistik liefert die zugehörigen Punkte und die
+Platzierung pro Abend. `null` steht für einen fehlenden Messwert. Jahresübergreifende
+Quoten verwenden nur Spieljahre mit bekanntem Zähler und passendem Nenner.
 
 Platzierungen werden für alle Spieler berechnet. Bei gleicher Punktzahl teilen
 sich Spieler den Platz; der nächste Platz berücksichtigt die Zahl der bereits

@@ -327,7 +327,9 @@
   transition: background var(--transition-fast), transform var(--transition-fast);
 }
 
-.profile-evening-entry:active {
+div.profile-evening-entry { cursor: default; }
+
+button.profile-evening-entry:active {
   transform: translateY(1px);
 }
 
@@ -493,7 +495,7 @@
     border-color: var(--color-primary);
   }
 
-  .profile-evening-entry:hover {
+  button.profile-evening-entry:hover {
     background: var(--color-primary-subtle);
   }
 }

@@ -6,6 +6,7 @@ const {
   buildUserStatsForEvenings,
 } = require("../utils/stats");
 const { rankByPoints, averagePlacement } = require("../utils/ranking");
+const { eveningLedger } = require("../services/yearResultService");
 
 const users = [1, 2, 3, 4, 5].map((n) => `64b00000000000000000000${n}`);
 function evening(points, overrides = {}) {
@@ -107,4 +108,65 @@ test("separate evenings sharing a timestamp do not merge attendance", () => {
 test("empty years and evenings produce no invented winners", () => {
   assert.deepEqual(calculateEveningStats(evening([])).winnerIds, []);
   assert.deepEqual(buildUserStatsForEvenings([], { year: 2026 }), []);
+});
+
+test("an open score remains unknown while an explicit zero counts for attendance and rank", () => {
+  const partial = evening([0, 4, 0]);
+  partial.games[0].scores[0].awaitingPoints = true;
+  const pending = evening([0], { _id: "64b000000000000000000011" });
+  pending.games[0].scores[0].awaitingPoints = true;
+  const previous = evening([8, 0, 0], { _id: "64b000000000000000000012", date: new Date("2026-08-01") });
+  const result = calculateEveningStats(partial);
+  assert.deepEqual(result.placements, [{ userId: users[1], place: 1 }, { userId: users[2], place: 2 }]);
+  const stats = buildUserStatsForEvenings([partial, pending, previous], { year: 2026 });
+  const first = stats.find(({ userId }) => String(userId) === users[0]);
+  assert.equal(first.eveningsAttended, 2);
+  assert.equal(first.eveningsScored, 1);
+  assert.equal(first.totalPossibleEvenings, 2);
+  assert.equal(first.avgPoints, 8);
+  assert.equal(first.worstEveningPoints, 8);
+  assert.equal(first.winRate, 100);
+  assert.equal(first.otherPlaces, 0);
+  assert.deepEqual(first.scoreTrend.map(({ points }) => points), [8, null]);
+  const zero = stats.find(({ userId }) => String(userId) === users[2]);
+  assert.equal(zero.totalPoints, 0);
+  assert.equal(zero.eveningsScored, 2);
+  assert.equal(zero.secondPlaces, 2);
+});
+
+test("historical scores retain decimals and cannot be doubled or attributed to a non-participant", () => {
+  const historical = evening([1.5, 0]);
+  historical.games[0].scores.push({ userId: users[0], points: 1.5 }, { userId: users[2], points: 40 });
+  assert.equal(calculateRecordedEveningStats(historical).totalPoints, 1.5);
+  const noRoster = evening([1.5, 0], { participantIds: [] });
+  assert.equal(calculateRecordedEveningStats(noRoster).participantCount, 2);
+  assert.equal(calculateRecordedEveningStats(noRoster).totalPoints, 1.5);
+  const summary = evening([], { games: [], participantIds: users.slice(0, 2), playerPoints: [
+    { userId: users[0], points: 1.5 }, { userId: users[0], points: 2.5 },
+    { userId: users[1], points: 0 }, { userId: users[2], points: 10 },
+  ] });
+  assert.deepEqual(calculateRecordedEveningStats(summary).placements, [{ userId: users[1], place: 1 }]);
+});
+
+test("overall placement uses available historical summaries with the correct weight", () => {
+  assert.equal(averagePlacement([
+    { averagePlacement: 3, firstPlaces: 1, otherPlaces: 2, placementTrend: [{ place: 1 }] },
+    { averagePlacement: 2, eveningsAttended: 2 },
+    { averagePlacement: null, eveningsAttended: 5 },
+  ]), 2.6);
+});
+
+test("a points ledger matches by evening, or by an unambiguous legacy date", () => {
+  const first = "64b000000000000000000010";
+  const second = "64b000000000000000000011";
+  const day = "2026-08-21T18:00:00.000Z";
+  const otherDay = "2026-09-01T18:00:00.000Z";
+  const legacy = "2026-10-01T18:00:00.000Z";
+  const results = eveningLedger({
+    scoreTrend: [{ date: day, eveningId: first, points: 0 }, { date: day, eveningId: second, points: 6 },
+      { date: otherDay, points: null }, { date: legacy, points: 1.5 }],
+    placementTrend: [{ date: otherDay, place: null }, { date: day, eveningId: second, place: 2 },
+      { date: legacy, place: 4 }, { date: day, place: 1 }],
+  });
+  assert.deepEqual(results.map(({ points, place }) => [points, place]), [[1.5, 4], [null, null], [6, 2], [0, null]]);
 });

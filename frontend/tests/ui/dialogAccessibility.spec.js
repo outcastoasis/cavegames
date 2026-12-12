@@ -197,7 +197,7 @@ test("score fields reuse names and game context and restore the edit trigger", a
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("alert")).toHaveText("Bitte ganze Punkte von 0 bis 1000000 eingeben. Ein leeres Feld zählt als 0.");
+  await expect(page.getByRole("alert")).toHaveText("Bitte ganze Punkte von 0 bis 1000000 eingeben.");
   await input.fill("3");
   await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await expect(trigger).toBeFocused();
