@@ -135,6 +135,6 @@ export default function Historie() {
       <span className="historie-empty-state__icon"><CalendarDays size={23} aria-hidden="true" /></span>
       <h2>Noch keine Historie</h2><p>Archivierte Spielabende erscheinen später hier.</p>
     </Card>)}
-    {player?.year === selectedYear && <YearLedgerDialog year={selectedYear} player={player.row} onClose={() => setPlayer(null)} />}
+    {player && player.year === selectedYear && <YearLedgerDialog year={selectedYear} player={player.row} onClose={() => setPlayer(null)} />}
   </div>;
 }

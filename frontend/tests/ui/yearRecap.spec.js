@@ -103,6 +103,27 @@ async function setup(page, start = "active") {
   return state;
 }
 
+test("history handles an empty archive and can retry a failed archive request", async ({ page }) => {
+  const state = await setup(page);
+  let fail = false;
+  await page.route("**/api/years/recaps", (route) => fail
+    ? route.fulfill({ status: 503, json: { error: "Die Historie konnte nicht geladen werden." } })
+    : route.fulfill({ json: [] }));
+
+  await page.goto("/historie");
+  await expect(page.getByRole("heading", { name: "Noch keine Historie" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  fail = true;
+  await page.reload();
+  await expect(page.getByRole("alert")).toHaveText(/Die Historie konnte nicht geladen werden/);
+  fail = false;
+  await page.getByRole("button", { name: "Erneut laden" }).click();
+  await expect(page.getByRole("heading", { name: "Noch keine Historie" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+});
+
 test("the Cavegames UI closes, presents, publishes and corrects a year in its normal routes", async ({ page, hasTouch }) => {
   const state = await setup(page);
   const act = (locator) => hasTouch ? locator.tap() : locator.click();
