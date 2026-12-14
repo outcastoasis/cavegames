@@ -17,6 +17,7 @@ import {
   Vote,
 } from "lucide-react";
 import PollCreateModal from "../components/forms/PollCreateModal";
+import PollFinalizeDialog from "../components/polls/PollFinalizeDialog";
 import PollResponses from "../components/polls/PollResponses";
 import AvatarStack from "../components/ui/AvatarStack";
 import Button from "../components/ui/Button";
@@ -28,6 +29,7 @@ import Toast from "../components/ui/Toast";
 import { useAuth } from "../context/authState";
 import API from "../services/api";
 import { loadPollCandidates } from "../services/eveningCards";
+import { pollVoteCount, pollVoteLabel, pollVoters } from "../utils/pollResponses";
 import {
   formatSwissDate,
   formatSwissTime,
@@ -59,9 +61,6 @@ const formatRangeDate = (dateValue) =>
     year: "numeric",
   });
 
-const getVoteLabel = (count) =>
-  `${count} ${count === 1 ? "Stimme" : "Stimmen"}`;
-
 const getEveningId = (poll) =>
   typeof poll.eveningId === "string" ? poll.eveningId : poll.eveningId?._id;
 
@@ -70,23 +69,6 @@ const getSortedOptions = (poll) =>
 
 const getPollStartDate = (poll) =>
   getSortedOptions(poll)[0]?.date || poll.createdAt;
-
-const getVoters = (option) => {
-  const uniqueVoters = new Map();
-
-  (option?.votes || []).forEach((voter) => {
-    const normalizedVoter =
-      typeof voter === "string"
-        ? { _id: voter, displayName: voter }
-        : voter;
-    if (!normalizedVoter?.displayName) return;
-
-    const key = normalizedVoter._id || normalizedVoter.displayName;
-    uniqueVoters.set(String(key), normalizedVoter);
-  });
-
-  return Array.from(uniqueVoters.values());
-};
 
 const getPollRange = (poll) => {
   const options = getSortedOptions(poll);
@@ -228,6 +210,7 @@ export default function AdminPolls() {
   };
 
   const confirmation = getConfirmationContent(confirmAction);
+  const dismissConfirmation = () => setConfirmAction(null);
 
   return (
     <div className="page-shell admin-polls-page">
@@ -326,18 +309,28 @@ export default function AdminPolls() {
         />
       )}
 
-      <ConfirmDialog
-        busy={actionBusy}
-        confirmLabel={confirmation.confirmLabel}
-        danger={confirmation.danger}
-        icon={confirmation.icon}
-        onCancel={() => setConfirmAction(null)}
-        onConfirm={handleConfirmedAction}
-        open={Boolean(confirmAction)}
-        title={confirmation.title}
-      >
-        <p>{confirmation.description}</p>
-      </ConfirmDialog>
+      {confirmAction?.type === "finalize" ? (
+        <PollFinalizeDialog
+          option={confirmAction.option}
+          year={confirmAction.poll.eveningId?.spieljahr}
+          busy={actionBusy}
+          onCancel={dismissConfirmation}
+          onConfirm={handleConfirmedAction}
+        />
+      ) : (
+        <ConfirmDialog
+          busy={actionBusy}
+          confirmLabel={confirmation.confirmLabel}
+          danger={confirmation.danger}
+          icon={confirmation.icon}
+          onCancel={dismissConfirmation}
+          onConfirm={handleConfirmedAction}
+          open={Boolean(confirmAction)}
+          title={confirmation.title}
+        >
+          <p>{confirmation.description}</p>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
@@ -470,8 +463,6 @@ function PollAdminCard({ onDelete, onEdit, onFinalize, onOpen, onReopen, poll })
             finalized &&
             new Date(option.date).toISOString() ===
               new Date(poll.finalizedOption).toISOString();
-          const voters = getVoters(option);
-
           return (
             <div
               className={`admin-poll-option${
@@ -517,16 +508,16 @@ function PollAdminCard({ onDelete, onEdit, onFinalize, onOpen, onReopen, poll })
               <div className="admin-poll-option__votes">
                 <span>
                   <Users size={16} aria-hidden="true" />
-                  {getVoteLabel(voters.length)}
+                  {pollVoteLabel(pollVoteCount(option))}
                 </span>
-                <AvatarStack max={5} showNames users={voters} />
+                <AvatarStack users={pollVoters(option)} />
               </div>
             </div>
           );
         })}
       </div>
 
-      <PollResponses poll={poll} />
+      <PollResponses poll={poll} canViewDetails />
       <div className="admin-poll-card__actions">
         {!finalized && onEdit && (
           <Button
@@ -579,18 +570,6 @@ function PollAdminCard({ onDelete, onEdit, onFinalize, onOpen, onReopen, poll })
 }
 
 function getConfirmationContent(action) {
-  if (action?.type === "finalize") {
-    return {
-      confirmLabel: "Termin fixieren",
-      danger: false,
-      description: `${formatFullDate(action.option.date)}, ${formatSwissTime(
-        action.option.date,
-      )} wird als Termin übernommen.`,
-      icon: <LockKeyhole size={24} />,
-      title: "Termin fixieren?",
-    };
-  }
-
   if (action?.type === "reopen") {
     return {
       confirmLabel: "Neu öffnen",

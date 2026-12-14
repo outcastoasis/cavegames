@@ -2,13 +2,17 @@ const { sendInputError } = require("../utils/inputValidation");
 // backend/controllers/pollController.js
 
 const Poll = require("../models/Poll");
+const Evening = require("../models/Evening");
+const User = require("../models/User");
 const { loadPlayerPolls } = require("../services/playerPollService");
 const { scopedFilter } = require("../utils/testMode");
 const { referenceUser } = require("../services/historyProtectionService");
 const { historicalUser, historicalPollObject } = require("../utils/historicalPopulation");
+const { getRespondedUserIds, pollForViewer } = require("../utils/pollResponses");
 const {
   PlanningError,
   parsePlanningDate,
+  isPollOpen,
   assertOpenPoll,
   withPlanning,
   sendPlanningError,
@@ -165,13 +169,35 @@ exports.getPoll = async (req, res) => {
       });
     }
 
-    res.json(historicalPollObject(poll));
+    const evening = req.user.role === "admin" ? null : await Evening.findOne(
+      scopedFilter(req, { _id: poll.eveningId }),
+    ).select("spielleiterId").lean();
+    res.set("Cache-Control", "private, no-store")
+      .json(pollForViewer(historicalPollObject(poll), req.user, evening?.spielleiterId));
   } catch (err) {
     if (sendInputError(res, err)) return;
     res.status(500).json({
       error: "Fehler beim Laden der Umfrage",
       details: err.message,
     });
+  }
+};
+
+exports.getPollResponses = async (req, res) => {
+  const { poll, evening } = req;
+  try {
+    const [populated, eligibleUsers] = await Promise.all([
+      poll.populate([historicalUser("options.votes", "displayName"), historicalUser("responses.userId", "displayName")]),
+      isPollOpen(evening, poll) ? User.find({ active: true, isTestData: { $ne: true } }).select("displayName").lean() : null,
+    ]);
+    const { options, responses = [] } = historicalPollObject(populated);
+    const responded = getRespondedUserIds({ options, responses });
+    const pendingUsers = eligibleUsers?.filter((user) => !responded.has(String(user._id))) ?? null;
+
+    res.set("Cache-Control", "private, no-store").json({ options, responses, pendingUsers });
+  } catch (err) {
+    console.error("Fehler beim Laden der Umfragerückmeldungen:", err.message);
+    res.status(500).json({ error: "Rückmeldungen konnten nicht geladen werden." });
   }
 };
 
@@ -324,7 +350,7 @@ exports.getPlayerPolls = async (req, res) => {
     return res.status(400).json({ error: "Ungültige Umfrageansicht oder ungültiges Spieljahr." });
   }
   try {
-    res.json(await loadPlayerPolls(req));
+    res.set("Cache-Control", "private, no-store").json(await loadPlayerPolls(req));
   } catch (err) {
     if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Spielerumfragen:", err.message);
@@ -336,12 +362,13 @@ exports.getPlayerPolls = async (req, res) => {
 exports.getAllPolls = async (req, res) => {
   try {
     const polls = await Poll.find(scopedFilter(req))
-      .populate("eveningId", "date status spielleiterId spieljahr games")
+      .populate({ path: "eveningId", select: "date status spielleiterId spieljahr games", match: scopedFilter(req) })
       .populate("createdBy", "displayName role") // Ersteller der Umfrage
       .populate(historicalUser("options.votes"))
       .populate(historicalUser("responses.userId"));
 
-    res.json(polls.map(historicalPollObject));
+    res.set("Cache-Control", "private, no-store")
+      .json(polls.map((poll) => pollForViewer(historicalPollObject(poll), req.user)));
   } catch (err) {
     if (sendInputError(res, err)) return;
     console.error("Fehler beim Laden der Umfragen:", err.message);

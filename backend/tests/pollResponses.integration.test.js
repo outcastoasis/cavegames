@@ -199,6 +199,89 @@ test("poll response tracking through real routes and isolated MongoDB transactio
     assert.deepEqual(await snapshot(poll), before);
   });
 
+  await t.test("only the assigned leader and admins get voter identities from poll readers", async () => {
+    const voter = await User.create({ username: "privatevoter", displayName: "Private voter", passwordHash: "test-hash",
+      profileImageUrl: "https://example.invalid/private-voter.png" });
+    const decliner = await User.create({ username: "privatedecline", displayName: "Private decline", passwordHash: "test-hash" });
+    const poll = await create();
+    const otherPoll = await create();
+    await Evening.updateOne({ _id: otherPoll.eveningId }, { spielleiterId: player._id });
+    assert.equal((await vote(poll, { optionDates: [dates[0]] }, voter)).status, 200);
+    assert.equal((await vote(poll, { optionDates: [dates[1]] })).status, 200);
+    assert.equal((await vote(poll, { optionDates: [], responseStatus: "unavailable" }, decliner)).status, 200);
+
+    const read = async (path, user) => {
+      const result = await request(path, { user });
+      assert.equal(result.status, 200);
+      return (result.data.polls || (Array.isArray(result.data) ? result.data : [result.data]))
+        .find((row) => row._id === idOf(poll));
+    };
+    const assertPrivate = (row) => {
+      assert.deepEqual(row.options.map((option) => option.votes), [[], [idOf(player)]]);
+      assert.deepEqual(row.options.map((option) => option.voteCount), [2, 2]);
+      assert.deepEqual(row.responses.map((response) => [response.userId, response.status]), [[idOf(player), "available"]]);
+      assert.deepEqual(row.responseCounts, { total: 4, unavailable: 1 });
+      for (const identity of [idOf(voter), voter.displayName, voter.profileImageUrl, idOf(decliner), decliner.displayName]) {
+        assert.ok(!JSON.stringify(row).includes(identity));
+      }
+    };
+    const assertNamed = (row) => {
+      assert.ok(row.options[0].votes.some((entry) => entry.displayName === voter.displayName &&
+        entry.profileImageUrl === voter.profileImageUrl));
+      assert.ok(row.responses.some((entry) => entry.userId.displayName === decliner.displayName));
+    };
+
+    const paths = [`/polls/${poll._id}`, "/polls/player", "/polls"];
+    for (const path of paths) {
+      assertPrivate(await read(path, player));
+      assertNamed(await read(path, admin));
+    }
+    const fixed = await request(`/polls/${poll._id}/finalize`, { user: admin, method: "PATCH", body: { finalizedDate: dates[0] } });
+    assert.equal(fixed.status, 200);
+    const history = "/polls/player?view=history&year=2026";
+    assertPrivate(await read(history, player));
+    await Evening.updateOne({ _id: poll.eveningId }, { spielleiterId: player._id });
+    for (const path of [paths[0], history, paths[2]]) assertNamed(await read(path, player));
+  });
+
+  await t.test("response details use active eligible accounts and count declines as replies", async () => {
+    const [decliner, pending, inactive, testAccount] = await User.create([
+      { username: "response-decliner", displayName: "Response decliner", passwordHash: "test-hash" },
+      { username: "response-pending", displayName: "Response pending", passwordHash: "test-hash" },
+      { username: "response-inactive", displayName: "Response inactive", passwordHash: "test-hash", active: false },
+      { username: "response-test", displayName: "Response test", passwordHash: "test-hash", isTestData: true },
+    ]);
+    const poll = await create();
+    await Evening.updateOne({ _id: poll.eveningId }, { spielleiterId: player._id });
+    assert.equal((await vote(poll, { optionDates: dates }, player)).status, 200);
+    assert.equal((await vote(poll, { optionDates: [], responseStatus: "unavailable" }, decliner)).status, 200);
+
+    const path = `/polls/${poll._id}/responses`;
+    assert.equal((await request(path)).status, 401);
+    assert.equal((await request(path, { user: pending })).status, 403);
+    assert.equal((await request(path, { user: admin, testMode: true })).status, 404);
+    for (const user of [admin, player]) {
+      const result = await request(path, { user });
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.data.options.map((option) => option.votes.map(idOf)),
+        [[idOf(admin), idOf(player)], [idOf(admin), idOf(player)]]);
+      assert.ok(result.data.responses.some((response) => response.status === "unavailable" &&
+        response.userId.displayName === decliner.displayName));
+      const pendingIds = result.data.pendingUsers.map(idOf);
+      assert.ok(pendingIds.includes(idOf(pending)));
+      for (const excluded of [admin, player, decliner, inactive, testAccount]) {
+        assert.ok(!pendingIds.includes(idOf(excluded)));
+      }
+    }
+
+    assert.equal((await request(`/polls/${poll._id}/finalize`, { user: player, method: "PATCH",
+      body: { finalizedDate: dates[0] } })).status, 200);
+    const completed = await request(path, { user: player });
+    assert.equal(completed.status, 200);
+    assert.equal(completed.data.pendingUsers, null);
+    assert.equal(completed.data.options[0].votes[1].displayName, player.displayName);
+  });
+
   for (const [name, responses] of [
     ["duplicate users", (id) => [{ userId: id, status: "unavailable" }, { userId: id, status: "unavailable" }]],
     ["available without a vote", (id) => [{ userId: id, status: "available" }]],

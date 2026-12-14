@@ -27,13 +27,12 @@ function assertCanManage(req, evening) {
   }
 }
 
+function isPollOpen(evening, poll) {
+  return evening.status === "offen" && !evening.date && evening.games.length === 0 && !poll?.finalizedOption;
+}
+
 function assertOpenPoll(evening, poll) {
-  if (
-    evening.status !== "offen" ||
-    evening.date ||
-    evening.games.length > 0 ||
-    poll?.finalizedOption
-  ) {
+  if (!isPollOpen(evening, poll)) {
     throw new PlanningError(409, "Die Umfrage ist nicht mehr offen. Bitte neu laden.");
   }
 }
@@ -243,6 +242,7 @@ function sendPlanningError(res, error) {
 module.exports = {
   PlanningError,
   parsePlanningDate,
+  isPollOpen,
   assertOpenPoll,
   assertEveningTransition,
   withPlanning,

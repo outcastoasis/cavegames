@@ -3,17 +3,16 @@ import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
-import { ChevronDown, History, LockKeyhole, RefreshCw, Vote, X } from "lucide-react";
+import { ChevronDown, History, RefreshCw, Vote, X } from "lucide-react";
 import API from "../services/api";
 import { getPendingChanges } from "../services/pendingChanges";
 import { useAuth } from "../context/authState";
 import PollCard from "../components/polls/PollCard";
+import PollFinalizeDialog from "../components/polls/PollFinalizeDialog";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
-import ConfirmDialog from "../components/ui/ConfirmDialog";
 import PageLoader from "../components/ui/PageLoader";
 import Toast from "../components/ui/Toast";
-import { formatSwissDate, formatSwissTime } from "../utils/swissDateTime";
 import "../styles/pages/Polls.css";
 
 const focusPoll = (id) => {
@@ -110,9 +109,9 @@ export default function Polls() {
     if (!pendingFinalize || finalizingRef.current) return;
     finalizingRef.current = true;
     setFinalizing(true);
-    const { poll, date } = pendingFinalize;
+    const { poll, option } = pendingFinalize;
     try {
-      await API.patch(`/polls/${poll._id}/finalize`, { finalizedDate: date });
+      await API.patch(`/polls/${poll._id}/finalize`, { finalizedDate: option.date });
       setData((previous) => ({
         ...previous,
         polls: previous.polls.filter((entry) => entry._id !== poll._id),
@@ -163,13 +162,8 @@ export default function Polls() {
       {data.historyYears.map(({ year, status }) => <PollHistory key={year} year={year} status={status} user={user}
         version={historyVersions[year] || 0} targetId={data.targetHistoryYear === year ? targetId : ""} />)}
     </>}
-    <ConfirmDialog open={Boolean(pendingFinalize)} busy={finalizing}
-      title={`Termin fixieren${pendingFinalize ? ` · ${pendingFinalize.poll.eveningId.spieljahr}` : ""}?`}
-      confirmLabel="Termin fixieren" icon={<LockKeyhole size={24} />}
-      onCancel={() => setPendingFinalize(null)} onConfirm={finalize}>
-      {pendingFinalize && <p>{formatSwissDate(pendingFinalize.date, { day: "2-digit", month: "long", year: "numeric" })}, {formatSwissTime(pendingFinalize.date)} Uhr</p>}
-      <p>Danach ist keine weitere Abstimmung möglich.</p>
-    </ConfirmDialog>
+    <PollFinalizeDialog option={pendingFinalize?.option} year={pendingFinalize?.poll.eveningId.spieljahr}
+      busy={finalizing} onCancel={() => setPendingFinalize(null)} onConfirm={finalize} />
   </div>;
 }
 

@@ -30,14 +30,14 @@ export default function ConfirmDialog({
       aria-labelledby={`${id}-title`}
       aria-describedby={children && describeContent ? `${id}-description` : undefined}
     >
-      <div
+      {icon !== false && <div
         className={`confirm-dialog-icon confirm-dialog-icon--${
           danger ? "danger" : "primary"
         }`}
         aria-hidden="true"
       >
         {icon || <AlertTriangle size={24} />}
-      </div>
+      </div>}
       <div className="confirm-dialog-content">
         <h2 id={`${id}-title`}>{title}</h2>
         {children && <div id={`${id}-description`}>{children}</div>}

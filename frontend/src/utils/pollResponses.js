@@ -1,5 +1,18 @@
 const idOf = (value) => String(value?._id ?? value ?? "");
 
+export function pollVoters(option) {
+  return [...new Map((option?.votes || []).filter((voter) => voter?.displayName)
+    .map((voter) => [idOf(voter._id ?? voter.displayName), voter])).values()];
+}
+
+export function pollVoteCount(option) {
+  return option?.voteCount ?? option?.votes?.length ?? 0;
+}
+
+export function pollVoteLabel(count) {
+  return `${count} ${count === 1 ? "Stimme" : "Stimmen"}`;
+}
+
 export function pollResponse(poll, userId) {
   const optionDates = (poll.options || []).filter((option) =>
     option.votes?.some((voter) => idOf(voter) === idOf(userId)))

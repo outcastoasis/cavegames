@@ -1,0 +1,84 @@
+.poll-response-dialog {
+  width: min(100%, 32rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.poll-response-dialog__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.poll-response-dialog__header h2,
+.poll-response-dialog__header p,
+.poll-response-dialog h3 {
+  margin: 0;
+}
+
+.poll-response-dialog__header h2 { font-size: var(--font-size-xl); }
+.poll-response-dialog__header p { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+
+.poll-response-dialog__content {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.poll-response-dialog__groups,
+.poll-response-dialog__options {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.poll-response-dialog h3 {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.poll-response-dialog__group {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.poll-response-dialog__group h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.poll-response-dialog__group h3 span,
+.poll-response-dialog__count {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.poll-response-dialog__group li { border-bottom: 0; }
+
+.poll-response-dialog__date {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 1rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-sm);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  font-size: var(--font-size-sm);
+}
+
+summary.poll-response-dialog__date { cursor: pointer; list-style: none; }
+summary.poll-response-dialog__date::-webkit-details-marker { display: none; }
+.poll-response-dialog__date:focus-visible { outline: 2px solid var(--color-primary); }
+.poll-response-dialog__date time span { white-space: nowrap; }
+.poll-response-dialog__option[open] svg { transform: rotate(180deg); }
+.poll-response-dialog__option .poll-voter-list { margin-inline: var(--space-3); }

@@ -32,6 +32,7 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
   }));
   const state = {
     user, polls, edits: [], failEdits: false, votes: [], lostVotes: new Set(), holdRead: false, readReleases: [], finalizations: [], openReads: 0, historyReads: [], failLoad,
+    responseReads: [], pendingUsers: [],
     failHistory: false, failVoteMessage: "Speichern ist offline.", failVotes: new Set(), conflictVotes: new Set(), conflictFinalize: false, holdVotes: new Set(), releases: new Map(),
   };
   await page.addInitScript((enabled) => localStorage.setItem("testModeEnabled", String(enabled)), testMode);
@@ -71,6 +72,13 @@ async function mockPollApi(page, { voted = false, failLoad = false, testMode = f
         await new Promise((resolve) => state.readReleases.push(resolve));
       }
       return json(snapshot);
+    }
+    const responseDetails = /^\/polls\/([^/]+)\/responses$/.exec(path);
+    if (responseDetails) {
+      const poll = polls.find((entry) => entry._id === responseDetails[1]);
+      state.responseReads.push(poll._id);
+      if (user.role !== "admin" && poll.eveningId.spielleiterId._id !== user._id) return json({ error: "Zugriff verweigert" }, 403);
+      return json({ options: poll.options, responses: poll.responses || [], pendingUsers: poll.finalizedOption ? null : state.pendingUsers });
     }
     const action = /^\/polls\/([^/]+)\/(vote|finalize)$/.exec(path);
     if (action && request.method() === "PATCH") {
@@ -773,6 +781,76 @@ test("test mode uses the same auto-save and decline behavior", async ({ page }) 
   await expect(card(page, 3)).toBeVisible();
 });
 
+test("the leader sees all voters for the selected date in the confirmation dialog", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page);
+  const longName = "TestpersonMitEinemBesondersLangenAnzeigenamen";
+  state.polls[0].options[0].votes = Array.from({ length: 6 }, (_, index) => ({
+    _id: `voter-${index}`, displayName: index === 5 ? longName : `Testperson ${index + 1}`,
+  }));
+  state.polls[1].options[0].votes = [];
+  state.polls[1].options[0].voteCount = 6;
+  state.polls[1].responseCounts = { total: 7, unavailable: 1 };
+
+  await page.goto("/umfragen");
+  await expect(card(page, 0)).not.toContainText(longName);
+  await expect(card(page, 1)).toContainText("6 Stimmen");
+  await expect(card(page, 1)).toContainText("7 Rückmeldungen");
+  await expect(card(page, 1).locator(".ui-avatar-stack")).toHaveCount(0);
+
+  const finalize = card(page, 0).getByRole("button", { name: "Fixieren", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Termin fixieren?" });
+  await finalize.first().click();
+  await expect(dialog.locator("time")).toHaveAttribute("datetime", dates[0]);
+  await expect(dialog.getByText("Donnerstag, 10. Dezember 2026")).toBeVisible();
+  await expect(dialog.getByText("19:00 Uhr")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "6 Stimmen" })).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText([
+    "Testperson 1", "Testperson 2", "Testperson 3", "Testperson 4", "Testperson 5", longName,
+  ]);
+  await expect(dialog.getByRole("button", { name: "Termin fixieren" })).toBeInViewport();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await dialog.screenshot({ path: testInfo.outputPath("poll-finalize.png") });
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await finalize.last().click();
+  await expect(dialog.locator("time")).toHaveAttribute("datetime", dates[1]);
+  await expect(dialog.getByRole("heading", { name: "1 Stimme" })).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Anna"]);
+  expect(state.finalizations).toEqual([]);
+});
+
+test("the response overview shows every status and date without starting finalization", async ({ page }, testInfo) => {
+  const state = await mockPollApi(page, { voted: true });
+  const declined = { _id: "declined", displayName: "Julia" };
+  state.polls[0].responses = [{ userId: declined, status: "unavailable" }];
+  state.pendingUsers = [{ _id: "pending", displayName: "Noah" }];
+
+  await page.goto("/umfragen");
+  const trigger = card(page, 0).getByRole("button", { name: "3 Rückmeldungen ansehen" });
+  await expect(trigger).toBeVisible();
+  await expect(card(page, 1).getByRole("button", { name: /Rückmeldung(en)? ansehen/ })).toHaveCount(0);
+  expect(state.responseReads).toEqual([]);
+  await trigger.click();
+
+  const dialog = page.getByRole("dialog", { name: "Rückmeldungen" });
+  const group = (name) => dialog.locator(".poll-response-dialog__group").filter({ has: page.getByRole("heading", { name }) });
+  await expect(group("Termin gewählt 2").getByRole("listitem")).toHaveText(["Anna", "Lena"]);
+  await expect(group("Kein Termin möglich 1").getByRole("listitem")).toHaveText(["Julia"]);
+  await expect(group("Noch offen 1").getByRole("listitem")).toHaveText(["Noah"]);
+  const dates = dialog.locator("details");
+  await dates.first().locator("summary").press("Enter");
+  await expect(dates.first().getByRole("listitem")).toHaveText(["Anna", "Lena"]);
+  await dates.last().locator("summary").click();
+  await expect(dates.last().getByRole("listitem")).toHaveText(["Anna"]);
+  await expect(dialog.getByRole("button", { name: "Termin fixieren" })).toHaveCount(0);
+  await dialog.screenshot({ path: testInfo.outputPath("poll-response-overview.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(state.responseReads).toEqual([ids[0]]);
+  expect(state.votes).toEqual([]);
+  expect(state.finalizations).toEqual([]);
+});
+
 test("saved declines stay visible in read-only history", async ({ page }) => {
   const state = await mockPollApi(page);
   state.polls[3].responses = [{ userId: state.user, status: "unavailable" }];
@@ -783,7 +861,7 @@ test("saved declines stay visible in read-only history", async ({ page }) => {
   await expect(card(page, 3).getByRole("checkbox")).toHaveCount(0);
 });
 
-test("admin cards show unique responses and decline names using the existing layout", async ({ page }, testInfo) => {
+test("admin cards open the response overview and show voter names before finalizing", async ({ page }, testInfo) => {
   const state = await mockPollApi(page);
   state.user.role = "admin";
   state.polls[0].responses = [{ userId: { ...state.user, displayName: "Sehr langer Spielername für die schmale Ansicht" }, status: "unavailable" }];
@@ -793,6 +871,19 @@ test("admin cards show unique responses and decline names using the existing lay
   await expect(adminCard.locator(".polls-responses")).toContainText("Kein Termin möglich: 1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("polls-admin.png"), fullPage: true });
+  await adminCard.getByRole("button", { name: "2 Rückmeldungen ansehen" }).click();
+  const responseDialog = page.getByRole("dialog", { name: "Rückmeldungen" });
+  await expect(responseDialog.getByText("Sehr langer Spielername für die schmale Ansicht")).toBeVisible();
+  await responseDialog.getByRole("button", { name: "Schliessen" }).click();
+  await adminCard.getByRole("button", { name: /fixieren/i }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Termin fixieren?" });
+  await expect(dialog.getByRole("heading", { name: "1 Stimme" })).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Anna"]);
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+
+  await page.locator(".admin-poll-card--finalized").first().getByRole("button", { name: "1 Rückmeldung ansehen" }).click();
+  await expect(responseDialog.getByRole("listitem")).toHaveText(["Anna"]);
+  await expect(responseDialog.getByRole("heading", { name: /Noch offen/ })).toHaveCount(0);
 });
 
 test("admin editing keeps option IDs and shows vote warnings before saving", async ({ page }, testInfo) => {

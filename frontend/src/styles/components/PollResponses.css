@@ -7,8 +7,7 @@
   font-size: var(--font-size-sm);
 }
 
-.polls-responses > span,
-.polls-responses__declines {
+.polls-responses > span {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -16,5 +15,4 @@
 }
 
 .polls-responses svg { flex: 0 0 auto; }
-.polls-responses__declines .ui-avatar-summary { margin-left: auto; }
-.polls-responses__declines .ui-avatar-summary__names { overflow-wrap: anywhere; }
+.polls-responses__trigger { align-self: flex-start; }

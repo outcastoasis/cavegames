@@ -12,7 +12,7 @@ import Button from "../ui/Button";
 import Card from "../ui/Card";
 import StatusBadge from "../ui/StatusBadge";
 import { formatSwissDate, formatSwissTime } from "../../utils/swissDateTime";
-import { equalResponse, pollResponse } from "../../utils/pollResponses";
+import { equalResponse, pollResponse, pollVoteCount, pollVoteLabel, pollVoters } from "../../utils/pollResponses";
 import PollResponses from "./PollResponses";
 
 const toId = (value) => String(value?._id ?? value ?? "");
@@ -35,8 +35,11 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   const disabled = busy || Boolean(confirmation);
   const evening = poll.eveningId;
   const leader = evening.spielleiterId;
-  const canFinalize = !readOnly && toId(leader) === toId(user?._id);
-  const correctedDate = readOnly && !poll.options.some((option) =>
+  const canViewVoters = user?.role === "admin" || (Boolean(user?._id) && toId(leader) === toId(user._id));
+  const canFinalize = !readOnly && canViewVoters;
+  const options = poll.options || [];
+  const maxVotes = Math.max(0, ...options.map(pollVoteCount));
+  const correctedDate = readOnly && !options.some((option) =>
     +new Date(option.date) === +new Date(poll.finalizedOption));
 
   useEffect(() => {
@@ -136,15 +139,12 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
         <span className="poll-option__time"><Clock3 size={17} aria-hidden="true" />{timeLabel(poll.finalizedOption)}</span>
       </div>}
       <div className={`polls-options${readOnly ? " polls-options--readonly" : ""}`}>
-        {[...(poll.options || [])].sort((a, b) => new Date(a.date) - new Date(b.date)).map((option) => {
+        {[...options].sort((a, b) => new Date(a.date) - new Date(b.date)).map((option) => {
           const date = new Date(option.date).toISOString();
           const selected = form.draft.optionDates.includes(date);
           const chosen = readOnly && date === new Date(poll.finalizedOption).toISOString();
-          const voters = [...new Map((option.votes || []).filter((voter) => voter?.displayName)
-            .map((voter) => [toId(voter), voter])).values()];
-          const count = option.votes?.length || 0;
-          const max = Math.max(0, ...poll.options.map((entry) => entry.votes?.length || 0));
-          const percentage = max ? Math.round(count / max * 100) : 0;
+          const count = pollVoteCount(option);
+          const percentage = maxVotes ? Math.round(count / maxVotes * 100) : 0;
           const body = <>
             <span className="poll-option__schedule">
               <span className="poll-option__date"><CalendarDays size={17} aria-hidden="true" />
@@ -154,8 +154,8 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
             {!readOnly && <span className="poll-option__progress" aria-hidden="true"><span style={{ width: `${percentage}%` }} /></span>}
             <span className="poll-option__meta">
               <span className="poll-option__vote-count"><Users size={16} aria-hidden="true" />
-                {count} {count === 1 ? "Stimme" : "Stimmen"}</span>
-              <AvatarStack users={voters} showNames />
+                {pollVoteLabel(count)}</span>
+              {canViewVoters && <AvatarStack users={pollVoters(option)} />}
             </span>
           </>;
           return <div key={date} className={`poll-option${readOnly ? " poll-option--readonly" : selected ? " poll-option--selected" : ""}${chosen ? " poll-option--chosen" : ""}`}>
@@ -169,7 +169,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
               </label>}
             {canFinalize && <Button className="poll-option__finalize" disabled={disabled || form.saving}
               leadingIcon={<LockKeyhole size={17} />} variant="secondary" size="sm"
-              onClick={() => onFinalize({ poll, date: option.date, dirty: changed })}>Fixieren</Button>}
+              onClick={() => onFinalize({ poll, option, dirty: changed })}>Fixieren</Button>}
             {chosen && <span className="poll-option__chosen-label"><CheckCircle2 size={17} aria-hidden="true" />Gewählt</span>}
           </div>;
         })}
@@ -199,7 +199,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
         </div>
         {form.draft.status === "pending" && <p className="polls-answer-hint">Wenn kein Termin passt, wähle «Kein Termin möglich».</p>}
       </>}
-      <PollResponses poll={poll} />
+      <PollResponses poll={poll} canViewDetails={canViewVoters} disabled={disabled || form.saving || (changed && !form.error)} />
     </Card>
   );
 }
