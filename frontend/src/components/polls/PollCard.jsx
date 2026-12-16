@@ -35,8 +35,8 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
   const disabled = busy || Boolean(confirmation);
   const evening = poll.eveningId;
   const leader = evening.spielleiterId;
-  const canViewVoters = user?.role === "admin" || (Boolean(user?._id) && toId(leader) === toId(user._id));
-  const canFinalize = !readOnly && canViewVoters;
+  const canManagePoll = user?.role === "admin" || (Boolean(user?._id) && toId(leader) === toId(user._id));
+  const canFinalize = !readOnly && canManagePoll;
   const options = poll.options || [];
   const maxVotes = Math.max(0, ...options.map(pollVoteCount));
   const correctedDate = readOnly && !options.some((option) =>
@@ -155,7 +155,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
             <span className="poll-option__meta">
               <span className="poll-option__vote-count"><Users size={16} aria-hidden="true" />
                 {pollVoteLabel(count)}</span>
-              {canViewVoters && <AvatarStack users={pollVoters(option)} />}
+              <AvatarStack users={pollVoters(option)} />
             </span>
           </>;
           return <div key={date} className={`poll-option${readOnly ? " poll-option--readonly" : selected ? " poll-option--selected" : ""}${chosen ? " poll-option--chosen" : ""}`}>
@@ -199,7 +199,7 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
         </div>
         {form.draft.status === "pending" && <p className="polls-answer-hint">Wenn kein Termin passt, wähle «Kein Termin möglich».</p>}
       </>}
-      <PollResponses poll={poll} canViewDetails={canViewVoters} disabled={disabled || form.saving || (changed && !form.error)} />
+      <PollResponses poll={poll} canViewDetails={canManagePoll} disabled={disabled || form.saving || (changed && !form.error)} />
     </Card>
   );
 }

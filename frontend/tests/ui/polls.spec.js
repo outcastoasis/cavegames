@@ -781,6 +781,31 @@ test("test mode uses the same auto-save and decline behavior", async ({ page }) 
   await expect(card(page, 3)).toBeVisible();
 });
 
+test("players see voter avatars by date in open and fixed polls", async ({ page }) => {
+  const state = await mockPollApi(page);
+  const voter = {
+    _id: "64b000000000000000000099", displayName: "Mia",
+    profileImageUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+  };
+  state.polls[1].options[0].votes.push(voter);
+  state.polls[3].options[0].votes.push(voter);
+
+  await page.goto("/umfragen");
+  const open = card(page, 1);
+  await expect(open.getByTitle("Mia").locator("img")).toBeVisible();
+  await expect(open.getByTitle("Anna").first()).toHaveText("A");
+  await expect(open.locator(".poll-option").nth(1).getByTitle("Mia")).toHaveCount(0);
+  await expect(choice(page, 1)).not.toBeChecked();
+  await expect(open.getByRole("button", { name: "Fixieren", exact: true })).toHaveCount(0);
+
+  await history(page).click();
+  const fixed = card(page, 3);
+  const fixedImage = fixed.getByTitle("Mia").locator("img");
+  await fixedImage.scrollIntoViewIfNeeded();
+  await expect.poll(() => fixedImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(fixed.getByRole("checkbox")).toHaveCount(0);
+});
+
 test("the leader sees all voters for the selected date in the confirmation dialog", async ({ page }, testInfo) => {
   const state = await mockPollApi(page);
   const longName = "TestpersonMitEinemBesondersLangenAnzeigenamen";
@@ -795,7 +820,8 @@ test("the leader sees all voters for the selected date in the confirmation dialo
   await expect(card(page, 0)).not.toContainText(longName);
   await expect(card(page, 1)).toContainText("6 Stimmen");
   await expect(card(page, 1)).toContainText("7 Rückmeldungen");
-  await expect(card(page, 1).locator(".ui-avatar-stack")).toHaveCount(0);
+  await expect(card(page, 1).locator(".poll-option").first().locator(".ui-avatar-stack")).toHaveCount(0);
+  await expect(card(page, 1).locator(".poll-option").nth(1).getByTitle("Anna")).toBeVisible();
 
   const finalize = card(page, 0).getByRole("button", { name: "Fixieren", exact: true });
   const dialog = page.getByRole("dialog", { name: "Termin fixieren?" });

@@ -18,7 +18,7 @@ function getRespondedUserIds(poll) {
     ["available", "unavailable"].includes(status)).map(([id]) => id));
 }
 
-function pollForViewer(poll, user, leader = poll.eveningId?.spielleiterId) {
+function pollForViewer(poll, user, { leader = poll.eveningId?.spielleiterId, includeVoters = false } = {}) {
   const userId = idOf(user._id);
   if (user.role === "admin" || (userId && idOf(leader) === userId)) return poll;
 
@@ -33,7 +33,7 @@ function pollForViewer(poll, user, leader = poll.eveningId?.spielleiterId) {
     options: poll.options.map(({ votes, ...option }) => ({
       ...option,
       voteCount: votes.length,
-      votes: votes.some((voter) => idOf(voter) === userId) ? [userId] : [],
+      votes: includeVoters ? votes : (votes.some((voter) => idOf(voter) === userId) ? [userId] : []),
     })),
     responses: poll.responses?.filter((response) => idOf(response.userId) === userId)
       .map((response) => ({ ...response, userId })),

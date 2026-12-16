@@ -173,7 +173,7 @@ exports.getPoll = async (req, res) => {
       scopedFilter(req, { _id: poll.eveningId }),
     ).select("spielleiterId").lean();
     res.set("Cache-Control", "private, no-store")
-      .json(pollForViewer(historicalPollObject(poll), req.user, evening?.spielleiterId));
+      .json(pollForViewer(historicalPollObject(poll), req.user, { leader: evening?.spielleiterId }));
   } catch (err) {
     if (sendInputError(res, err)) return;
     res.status(500).json({

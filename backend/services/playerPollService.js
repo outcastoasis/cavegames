@@ -58,7 +58,10 @@ async function loadPlayerPolls(req) {
     const evening = eveningsById.get(String(poll.eveningId?._id));
     return evening && String(evening.pollId) === String(poll._id) &&
       String(poll.eveningId.pollId) === String(poll._id);
-  }).map((poll) => ({ ...pollForViewer(poll, req.user), yearStatus: yearStatuses.get(poll.eveningId.spieljahr) }));
+  }).map((poll) => ({
+    ...pollForViewer(poll, req.user, { includeVoters: true }),
+    yearStatus: yearStatuses.get(poll.eveningId.spieljahr),
+  }));
   polls.sort((a, b) => history
     ? new Date(b.finalizedOption) - new Date(a.finalizedOption) || String(a._id).localeCompare(String(b._id))
     : a.eveningId.spieljahr - b.eveningId.spieljahr ||

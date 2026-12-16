@@ -199,7 +199,7 @@ test("poll response tracking through real routes and isolated MongoDB transactio
     assert.deepEqual(await snapshot(poll), before);
   });
 
-  await t.test("only the assigned leader and admins get voter identities from poll readers", async () => {
+  await t.test("players see profile images by date in open and fixed polls while full responses stay restricted", async () => {
     const voter = await User.create({ username: "privatevoter", displayName: "Private voter", passwordHash: "test-hash",
       profileImageUrl: "https://example.invalid/private-voter.png" });
     const decliner = await User.create({ username: "privatedecline", displayName: "Private decline", passwordHash: "test-hash" });
@@ -216,14 +216,23 @@ test("poll response tracking through real routes and isolated MongoDB transactio
       return (result.data.polls || (Array.isArray(result.data) ? result.data : [result.data]))
         .find((row) => row._id === idOf(poll));
     };
-    const assertPrivate = (row) => {
-      assert.deepEqual(row.options.map((option) => option.votes), [[], [idOf(player)]]);
+    const assertResponseSummary = (row) => {
       assert.deepEqual(row.options.map((option) => option.voteCount), [2, 2]);
       assert.deepEqual(row.responses.map((response) => [response.userId, response.status]), [[idOf(player), "available"]]);
       assert.deepEqual(row.responseCounts, { total: 4, unavailable: 1 });
-      for (const identity of [idOf(voter), voter.displayName, voter.profileImageUrl, idOf(decliner), decliner.displayName]) {
+      for (const identity of [idOf(decliner), decliner.displayName]) {
         assert.ok(!JSON.stringify(row).includes(identity));
       }
+    };
+    const assertVotingVisible = (row) => {
+      assertResponseSummary(row);
+      assert.deepEqual(row.options.map((option) => option.votes.map(idOf)), [
+        [idOf(admin), idOf(voter)], [idOf(admin), idOf(player)],
+      ]);
+      const voterProfile = row.options[0].votes.find((entry) => entry._id === idOf(voter));
+      assert.deepEqual(voterProfile, {
+        _id: idOf(voter), displayName: voter.displayName, profileImageUrl: voter.profileImageUrl,
+      });
     };
     const assertNamed = (row) => {
       assert.ok(row.options[0].votes.some((entry) => entry.displayName === voter.displayName &&
@@ -231,17 +240,21 @@ test("poll response tracking through real routes and isolated MongoDB transactio
       assert.ok(row.responses.some((entry) => entry.userId.displayName === decliner.displayName));
     };
 
-    const paths = [`/polls/${poll._id}`, "/polls/player", "/polls"];
+    const paths = [`/polls/${poll._id}`, "/polls"];
     for (const path of paths) {
-      assertPrivate(await read(path, player));
+      const row = await read(path, player);
+      assertResponseSummary(row);
+      assert.deepEqual(row.options.map((option) => option.votes), [[], [idOf(player)]]);
       assertNamed(await read(path, admin));
     }
+    assertVotingVisible(await read("/polls/player", player));
+    assertNamed(await read("/polls/player", admin));
     const fixed = await request(`/polls/${poll._id}/finalize`, { user: admin, method: "PATCH", body: { finalizedDate: dates[0] } });
     assert.equal(fixed.status, 200);
     const history = "/polls/player?view=history&year=2026";
-    assertPrivate(await read(history, player));
+    assertVotingVisible(await read(history, player));
     await Evening.updateOne({ _id: poll.eveningId }, { spielleiterId: player._id });
-    for (const path of [paths[0], history, paths[2]]) assertNamed(await read(path, player));
+    for (const path of [...paths, history]) assertNamed(await read(path, player));
   });
 
   await t.test("response details use active eligible accounts and count declines as replies", async () => {
