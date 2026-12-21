@@ -10,7 +10,7 @@ const entryId = "64b000000000000000000040";
 async function mockApi(page, initialImage) {
   const user = { _id: userId, displayName: "Admin", username: "admin", role: "admin", active: true };
   const game = { _id: gameId, name: "Codenames", imageUrl: initialImage, archived: false };
-  const state = { imageRequests: [], refreshImage: null };
+  const state = { imageRequests: [], refreshImage: null, games: [game], additions: [] };
   const evening = { _id: eveningId, __v: 0, spieljahr: 2026, yearStatus: "active", status: "fixiert",
     date: "2026-12-10T18:00:00.000Z", spielleiterRef: user, participantRefs: [user], participantIds: [userId],
     games: [{ _id: entryId, gameId: game, scores: [{ userId, userName: "Admin", points: 3 }] }],
@@ -34,7 +34,7 @@ async function mockApi(page, initialImage) {
     const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/health") return json({ status: "ok" });
     if (path === "/auth/refresh") return json({ token: "isolated-image-test-token", user });
-    if (path === "/games" && request.method() === "GET") return json([game]);
+    if (path === "/games" && request.method() === "GET") return json(state.games);
     if (path === "/games/categories") return json([]);
     if (path === `/games/${gameId}` && request.method() === "PATCH") {
       Object.assign(game, request.postDataJSON());
@@ -42,6 +42,10 @@ async function mockApi(page, initialImage) {
     }
     if (path === `/evenings/${eveningId}`) return json(evening);
     if (path === `/evenings/${eveningId}/eligible-users`) return json([]);
+    if (path === `/evenings/${eveningId}/games` && request.method() === "POST") {
+      state.additions.push(request.postDataJSON());
+      return json({ message: "Spiel hinzugefügt" });
+    }
     if (path === `/evenings/${eveningId}/games/${entryId}` && request.method() === "PATCH") {
       evening.games[0].scores = request.postDataJSON().scores.map((score) => ({ ...score, userName: "Admin" }));
       evening.__v += 1;
@@ -110,4 +114,38 @@ test("an evening refresh also restores a thumbnail after its image URL was corre
   await page.getByRole("spinbutton", { name: "Punkte für Admin", exact: true }).fill("5");
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await loadedImage(thumbnail, imageUrl("new"));
+});
+
+test("the game catalog loads saved thumbnails, keeps fallback icons and selects a game by its row", async ({ page }, testInfo) => {
+  if (testInfo.project.name === "mobile") await page.setViewportSize({ width: 360, height: 800 });
+  const state = await mockApi(page, imageUrl("old"));
+  state.games[0].category = "Wortspiel";
+  state.games.push(
+    { _id: "64b000000000000000000021", name: "Skyjo", category: "Kartenspiel", imageUrl: imageUrl("new") },
+    { _id: "64b000000000000000000022", name: "Hitster", category: "Musikspiel", imageUrl: imageUrl("broken") },
+    { _id: "64b000000000000000000023", name: "Top Ten", category: "Partyspiel" },
+  );
+  await page.goto(`/abende/${eveningId}`);
+  await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Spiel hinzufügen" });
+  const row = dialog.getByRole("button", { name: "Codenames hinzufügen" });
+  const thumbnail = row.locator(".game-add-choice-image");
+  await loadedImage(thumbnail.locator("img"), imageUrl("old"));
+  await loadedImage(dialog.getByRole("button", { name: "Skyjo hinzufügen" }).locator("img"), imageUrl("new"));
+  const broken = dialog.getByRole("button", { name: "Hitster hinzufügen" }).locator(".game-add-choice-image");
+  await expect.poll(() => broken.locator("img").evaluate((element) => element.complete && element.naturalWidth === 0)).toBe(true);
+  await expect(broken.locator("img")).toBeHidden();
+  await expect(broken.locator("svg")).toBeVisible();
+  const missing = dialog.getByRole("button", { name: "Top Ten hinzufügen" }).locator(".game-add-choice-image");
+  await expect(missing.locator("img")).toHaveCount(0);
+  await expect(missing.locator("svg")).toBeVisible();
+  const bounds = await thumbnail.boundingBox();
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.width).toEqual(bounds.height);
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("catalog-thumbnails.png") });
+  await thumbnail.click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.additions).toHaveLength(1);
+  expect(state.additions[0].gameId).toBe(gameId);
 });

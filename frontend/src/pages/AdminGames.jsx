@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import GameFormModal from "../components/forms/GameFormModal";
 import GameCategoryAdmin from "../components/games/GameCategoryAdmin";
+import GameThumbnail from "../components/games/GameThumbnail";
 import { CategoryFilter, GameCategoryLabels, GameDescription } from "../components/games/GameCategories";
 import { matchesGame } from "../utils/gameCategories";
 import Button from "../components/ui/Button";
@@ -41,7 +42,7 @@ function GameImage({ imageUrl, name, onPreview }) {
   if (!imageUrl) {
     return (
       <span className="admin-game-image" aria-hidden="true">
-        <Gamepad2 size={23} />
+        <GameThumbnail iconSize={23} />
       </span>
     );
   }
@@ -53,17 +54,7 @@ function GameImage({ imageUrl, name, onPreview }) {
       onClick={onPreview}
       type="button"
     >
-      <Gamepad2 size={23} aria-hidden="true" />
-      <img
-        key={imageUrl}
-        alt=""
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        src={imageUrl}
-        onError={(event) => {
-          event.currentTarget.style.display = "none";
-        }}
-      />
+      <GameThumbnail imageUrl={imageUrl} iconSize={23} />
     </button>
   );
 }
@@ -201,13 +192,14 @@ export default function AdminGames() {
           <Search size={18} aria-hidden="true" />
           <input
             type="search"
-            placeholder="Name, Kategorie oder Beschreibung"
+            placeholder="Spiele suchen"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
         <SegmentedControl
           ariaLabel="Spiele nach Archivstatus filtern"
+          className="admin-games-status-filter"
           options={[
             { value: "available", label: "Verfügbar" },
             { value: "archived", label: "Archiviert" },

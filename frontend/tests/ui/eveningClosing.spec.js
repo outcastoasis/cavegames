@@ -10,8 +10,8 @@ test("a new game displays open scores neutrally until the evening is reviewed", 
   await mockApi(page);
   await page.goto(detail);
   await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).click();
-  const addGame = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
-  await addGame.getByRole("button", { name: "Neu", exact: true }).click();
+  const addGame = page.getByRole("dialog", { name: "Spiel hinzufügen" });
+  await addGame.getByRole("button", { name: "Neues Spiel", exact: true }).click();
   await addGame.getByLabel("Spielname", { exact: true }).fill("Azul");
   await addGame.getByRole("button", { name: "Speichern", exact: true }).click();
   const game = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Azul", exact: true }) });

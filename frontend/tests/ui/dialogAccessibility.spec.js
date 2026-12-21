@@ -110,14 +110,14 @@ test("date editor retains input and announces validation beside its field", asyn
   await expect(trigger).toBeFocused();
 });
 
-test("nested discard dialog traps focus and Escape only cancels the top dialog", async ({ page }, testInfo) => {
+test("nested discard dialog traps focus and Escape only cancels the top dialog", async ({ page, hasTouch }, testInfo) => {
   await mockApi(page);
   await page.goto(detail);
   const trigger = page.getByRole("button", { name: "Spiel hinzufügen", exact: true });
   await trigger.click();
-  const form = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
-  await expect(form.getByLabel("Bestehendes Spiel auswählen")).toBeFocused();
-  await form.getByRole("button", { name: "Neu", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Spiel hinzufügen" });
+  await expect(hasTouch ? form.getByRole("heading", { name: "Spiel hinzufügen" }) : form.getByRole("searchbox", { name: "Spiel suchen" })).toBeFocused();
+  await form.getByRole("button", { name: "Neues Spiel", exact: true }).click();
   await form.getByLabel("Spielname", { exact: true }).fill("Entwurf");
   const cancel = form.getByRole("button", { name: "Abbrechen" });
   await cancel.click();
@@ -236,7 +236,7 @@ test("short viewport keeps game form and actions reachable without background sc
   await page.setViewportSize({ width: page.viewportSize().width, height: 280 });
   await page.goto(detail);
   await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
+  const dialog = page.getByRole("dialog", { name: "Spiel hinzufügen" });
   await checkDialog(page, dialog);
   expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await dialog.getByRole("button", { name: "Abbrechen" }).scrollIntoViewIfNeeded();

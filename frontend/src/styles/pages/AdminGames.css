@@ -31,6 +31,17 @@
   gap: var(--space-3);
 }
 
+.admin-games-status-filter.ui-segmented-control {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 420px) {
+  .admin-games-status-filter .ui-segmented-control__option {
+    padding-inline: var(--space-1);
+    font-size: var(--font-size-sm);
+  }
+}
+
 .admin-games-search {
   min-width: 0;
   min-height: var(--control-height-sm);

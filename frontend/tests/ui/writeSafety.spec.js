@@ -18,7 +18,7 @@ test("double submit sends one atomic game request and locks all controls while s
   state.holdAdd = true;
   await page.goto(detail);
   const modal = await openAdd(page);
-  await modal.getByRole("button", { name: "Neu", exact: true }).click();
+  await modal.getByRole("button", { name: "Neues Spiel", exact: true }).click();
   await modal.getByLabel("Spielname", { exact: true }).fill("Neues Kartenspiel");
   const save = modal.getByRole("button", { name: "Speichern", exact: true });
   const size = await save.evaluate((button) => [button.offsetWidth, button.offsetHeight]);
@@ -31,7 +31,7 @@ test("double submit sends one atomic game request and locks all controls while s
   expect(state.additions[0].newGame.name).toBe("Neues Kartenspiel");
   expect(state.additions[0].requestId).toMatch(/^[a-z0-9-]{36}$/);
   await expect(modal.getByLabel("Spielname", { exact: true })).toBeDisabled();
-  await expect(modal.getByRole("button", { name: "Bestehend" })).toBeDisabled();
+  await expect(modal.getByRole("button", { name: "Spielkatalog" })).toBeDisabled();
   await expect(modal.getByRole("button", { name: "Abbrechen" })).toBeDisabled();
   await expect(modal.getByRole("status")).toHaveText("Spiel wird hinzugefügt…");
   const bounds = await modal.boundingBox();
@@ -50,12 +50,12 @@ test("lost success response retries with the same key and does not add another r
   state.lostAddResponse = true;
   await page.goto(detail);
   const modal = await openAdd(page);
-  await modal.getByLabel("Bestehendes Spiel auswählen").selectOption(gameId);
-  await modal.getByRole("button", { name: "Auswählen" }).click();
+  await modal.getByRole("button", { name: "Codenames hinzufügen" }).click();
   await expect(modal.getByRole("alert")).toContainText("dieselbe Aktion wird nur einmal gespeichert");
-  await expect(modal.getByLabel("Bestehendes Spiel auswählen")).toHaveValue(gameId);
-  await expect(modal.getByLabel("Bestehendes Spiel auswählen")).toBeDisabled();
-  await modal.getByRole("button", { name: "Auswählen" }).click();
+  await expect(modal.getByRole("button", { name: "Codenames hinzufügen" })).toBeDisabled();
+  await expect(modal.getByLabel("Spiel suchen")).toBeDisabled();
+  expect(state.additions[0].gameId).toBe(gameId);
+  await modal.getByRole("button", { name: "Erneut versuchen" }).click();
   await expect(modal).toHaveCount(0);
   expect(state.additions).toHaveLength(2);
   expect(state.additions[0]).toEqual(state.additions[1]);
@@ -66,7 +66,7 @@ test("game dialog cancellation and Escape preserve inputs unless discard is conf
   await mockApi(page);
   await page.goto(detail);
   const modal = await openAdd(page);
-  await modal.getByRole("button", { name: "Neu", exact: true }).click();
+  await modal.getByRole("button", { name: "Neues Spiel", exact: true }).click();
   await modal.getByLabel("Spielname", { exact: true }).fill("Entwurf");
   await modal.getByRole("button", { name: "Abbrechen" }).click();
   await page.getByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" }).getByRole("button", { name: "Behalten", exact: true }).click();

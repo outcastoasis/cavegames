@@ -32,6 +32,7 @@ import {
 import "../styles/pages/AbendDetail.css";
 import GameAddModal from "../components/forms/GameAddModal";
 import { GameCategoryLabels, GameDescription } from "../components/games/GameCategories";
+import GameThumbnail from "../components/games/GameThumbnail";
 import EveningCloseDialog from "../components/forms/EveningCloseDialog";
 import defaultAvatar from "../assets/images/avatar.jpg";
 import { AbendDetailSkeleton } from "../components/ui/Skeleton";
@@ -77,19 +78,7 @@ function GameImage({ imageUrl, name, onPreview }) {
       aria-hidden={!hasImage}
       onClick={hasImage ? onPreview : undefined}
     >
-      <Gamepad2 size={22} />
-      {hasImage && (
-        <img
-          key={imageUrl}
-          src={imageUrl}
-          alt={name ? `${name} Bild` : ""}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
-      )}
+      <GameThumbnail imageUrl={imageUrl} alt={name ? `${name} Bild` : ""} />
     </Component>
   );
 }

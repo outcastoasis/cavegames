@@ -1,0 +1,245 @@
+.ui-dialog.game-add-modal {
+  width: min(100%, 28rem);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.game-add-modal h2 {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+}
+
+.game-add-form,
+.game-add-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.game-add-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.game-add-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.game-add-input,
+.game-add-search {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height-md);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+}
+
+.game-add-input::placeholder,
+.game-add-search input::placeholder { color: var(--color-text-muted); }
+
+.game-add-input:focus,
+.game-add-search:focus-within,
+.game-add-modal .game-category-filter:focus-within {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.game-add-field textarea {
+  min-height: 5rem;
+  line-height: var(--line-height-body);
+  resize: vertical;
+}
+
+.game-add-search {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.game-add-search input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.game-add-modal .game-category-filter select {
+  min-height: calc(var(--control-height-md) - 2px);
+  font-size: var(--font-size-md);
+}
+
+.game-add-modal .game-category-picker .game-disclosure {
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.game-add-modal .game-category-picker summary {
+  min-height: calc(var(--control-height-md) - 2px);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.game-add-modal .game-category-options {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.game-add-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.game-add-list > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.game-add-list .game-add-choice {
+  min-height: 3.5rem;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.game-add-choice .ui-button__label {
+  display: grid;
+  grid-template-columns: var(--control-height-sm) minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  gap: var(--space-3);
+}
+
+.game-add-choice-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.game-add-choice-image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.game-add-choice-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--color-surface-muted);
+}
+
+.game-add-choice .ui-button__label strong {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.game-add-choice-category {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-body);
+}
+
+.game-add-choice .ui-button__icon {
+  color: var(--color-primary);
+}
+
+.game-add-list .game-add-choice--pending:disabled {
+  background: var(--color-primary-soft);
+  opacity: 1;
+}
+
+.game-add-choice:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.game-add-empty,
+.game-add-saving {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
+}
+
+.game-add-empty,
+.game-add-saving {
+  color: var(--color-text-muted);
+}
+
+.game-add-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.game-add-actions--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.game-add-actions .ui-button {
+  min-width: 0;
+  padding-inline: var(--space-2);
+}
+
+@media (min-width: 600px) {
+  .ui-dialog.game-add-modal { padding: var(--space-5); }
+}
+
+/* Keep search and filters in view even as the catalog grows. On very short
+   viewports the surrounding dialog remains the only scrollable area. */
+@media (min-height: 520px) {
+  .game-add-list {
+    max-height: min(42dvh, 25rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+}
