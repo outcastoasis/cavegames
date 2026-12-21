@@ -1,9 +1,11 @@
+import useLoadingPresentation from "../hooks/useLoadingPresentation";
+import { useRouteLoading, useRouteReady } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
-import { ChevronDown, History, RefreshCw, Vote, X } from "lucide-react";
+import { ChevronDown, History, RefreshCw, Vote } from "lucide-react";
 import API from "../services/api";
 import { getPendingChanges } from "../services/pendingChanges";
 import { useAuth } from "../context/authState";
@@ -29,7 +31,9 @@ export default function Polls() {
   const targetId = searchParams.get("poll") || "";
   const [data, setData] = useState({ polls: [], historyYears: [], targetHistoryYear: null });
   const [loading, setLoading] = useState(true);
+  const routeReady = useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [pendingFinalize, setPendingFinalize] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
   const [saveErrors, setSaveErrors] = useState({});
@@ -102,13 +106,14 @@ export default function Polls() {
   const failedPoll = failedPolls[0];
   const saveError = failedPoll && saveErrors[failedPoll._id];
   useEffect(() => {
-    if (!loading && targetedOpenPoll) focusPoll(targetId);
-  }, [loading, targetId, targetedOpenPoll]);
+    if (routeReady && !loading && targetedOpenPoll) focusPoll(targetId);
+  }, [routeReady, loading, targetId, targetedOpenPoll]);
 
   const finalize = async () => {
     if (!pendingFinalize || finalizingRef.current) return;
     finalizingRef.current = true;
     setFinalizing(true);
+    setActionError("");
     const { poll, option } = pendingFinalize;
     try {
       await API.patch(`/polls/${poll._id}/finalize`, { finalizedDate: option.date });
@@ -124,7 +129,7 @@ export default function Polls() {
       setNotice(`Spieljahr ${poll.eveningId.spieljahr}: Termin fixiert.${pendingFinalize.dirty ? " Deine ungespeicherte Auswahl wurde automatisch entfernt." : ""}`);
       await fetchPolls();
     } catch (error) {
-      setNotice(error.response?.data?.error || "Termin konnte nicht fixiert werden.");
+      setActionError(error.response?.data?.error || "Termin konnte nicht fixiert werden.");
       if ([404, 409].includes(error.response?.status)) await fetchPolls();
     } finally {
       setFinalizing(false);
@@ -134,17 +139,15 @@ export default function Polls() {
   };
 
   return <div className="page-shell page-shell--compact polls-page">
-    {saveError && !pendingFinalize && <Toast tone="error"
-      message={`Spieljahr ${failedPoll.eveningId.spieljahr}: ${saveError.message}${failedPolls.length > 1 ? ` Weitere betroffene Umfragen: ${failedPolls.length - 1}.` : ""}`}
-      onAction={saveError.retry} actionLabel="Erneut versuchen" actionBusy={saveError.retrying} actionDisabled={saveError.disabled}
-      onClose={() => setSaveErrors((previous) => previous[failedPoll._id]
+    {!pendingFinalize && <Toast tone="error" duration={0} notificationId={failedPoll?._id}
+      message={saveError ? `Spieljahr ${failedPoll.eveningId.spieljahr}: ${saveError.message}${failedPolls.length > 1 ? ` Weitere betroffene Umfragen: ${failedPolls.length - 1}.` : ""}` : ""}
+      onAction={saveError?.retry} actionLabel="Erneut versuchen" actionBusy={saveError?.retrying} actionDisabled={saveError?.disabled}
+      onClose={() => failedPoll && setSaveErrors((previous) => previous[failedPoll._id]
         ? { ...previous, [failedPoll._id]: { ...previous[failedPoll._id], dismissed: true } } : previous)} />}
     {loading ? <PageLoader compact title="Umfragen werden geladen" /> : <>
       <Feedback message={loadError} onRetry={() => fetchPolls()} />
-      {notice && <Card className="polls-notice" variant="muted" role="status">
-        <span>{notice}</span>
-        <Button iconOnly variant="ghost" aria-label="Hinweis schliessen" onClick={() => setNotice("")}><X size={18} /></Button>
-      </Card>}
+      <Feedback message={actionError} onClose={() => setActionError("")} />
+      {notice && <Feedback className="polls-notice" message={notice} tone="info" closeLabel="Hinweis schliessen" onClose={() => setNotice("")} />}
       {!loadError && targetId && !targetedOpenPoll && !data.targetHistoryYear &&
         <p className="polls-target-notice" role="status">Diese Umfrage ist nicht mehr verfügbar.</p>}
       <section className="polls-section" aria-labelledby="open-polls-title">
@@ -168,11 +171,13 @@ export default function Polls() {
 }
 
 function PollHistory({ year, status, user, version, targetId }) {
+  const routeReady = useRouteReady();
   const [expanded, setExpanded] = useState(Boolean(targetId));
   const [result, setResult] = useState({ polls: [], version: -1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastTarget, setLastTarget] = useState(targetId);
+  const historyPresentation = useLoadingPresentation(routeReady && expanded && result.version < 0 && !error);
   // Same-page links can target history after the overview has already mounted.
   if (targetId !== lastTarget) {
     setLastTarget(targetId);
@@ -207,8 +212,8 @@ function PollHistory({ year, status, user, version, targetId }) {
   }, [expanded, result.version, version, loadHistory]);
 
   useEffect(() => {
-    if (expanded && !loading && result.polls.some((poll) => String(poll._id) === targetId)) focusPoll(targetId);
-  }, [expanded, loading, result.polls, targetId]);
+    if (routeReady && expanded && !loading && !historyPresentation.waiting && result.polls.some((poll) => String(poll._id) === targetId)) focusPoll(targetId);
+  }, [routeReady, expanded, loading, historyPresentation.waiting, result.polls, targetId]);
 
   return <section className="polls-section polls-section--history">
     <h2 className="polls-history-heading"><Button id={`poll-history-toggle-${year}`} variant="secondary" fullWidth
@@ -219,8 +224,10 @@ function PollHistory({ year, status, user, version, targetId }) {
     </Button></h2>
     <div id={`poll-history-${year}`} role="region" aria-labelledby={`poll-history-toggle-${year}`} hidden={!expanded}>
       <Feedback message={error} onRetry={() => loadHistory({ keepData: true })} />
-      {loading && result.version < 0 ? <PageLoader compact title="Verlauf wird geladen" /> :
-        <div className="polls-history">
+      {historyPresentation.waiting ? <div className="loading-region__placeholder polls-history-loading" role="status">
+          {historyPresentation.showLoader && <PageLoader compact title="Verlauf wird geladen" />}
+        </div> :
+        <div className="polls-history motion-reveal">
           {result.polls.map((poll) => <PollCard key={poll._id} poll={poll} user={user} readOnly />)}
           {!error && result.version === version && !result.polls.length && <p className="polls-target-notice">Keine fixierten Umfragen.</p>}
         </div>}

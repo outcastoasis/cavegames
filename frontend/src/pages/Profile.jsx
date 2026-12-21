@@ -1,8 +1,11 @@
+import LoadingRegion from "../components/ui/LoadingRegion";
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
+import { saveMessage } from "../services/requestState";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import {
   Award,
   BarChart3,
@@ -34,6 +37,7 @@ import SegmentedControl from "../components/ui/SegmentedControl";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import Switch from "../components/ui/Switch";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { YearAwards } from "../components/yearResults/YearResultViews";
 import { formatSwissDate } from "../utils/swissDateTime";
 import { YEAR_STATUSES, getYearStatus } from "../utils/yearLifecycle";
@@ -105,7 +109,6 @@ export default function Profile() {
   const { setTitle } = useOutletContext();
   const { user, setUser } = useAuth();
   const { testMode, setTestMode } = useTestMode();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const statsView = params.get("view") === "auszeichnungen" ? "awards" : params.get("view") === "alle" ? "all" : "year";
   const viewAllYears = statsView === "all";
@@ -128,7 +131,8 @@ export default function Profile() {
   const [activeYearChart, setActiveYearChart] = useState("placements");
   const [activeMultiChart, setActiveMultiChart] = useState("points");
   const [avatarUploading, setAvatarUploading] = useState(false);
-  const [toast, setToast] = useState(null);
+  const [toast, showToast, dismissToast] = useToast();
+  useRouteLoading(statsView === "awards" ? !awards && !awardError : viewAllYears ? loadingYears || loadingMulti || (!multiStats && !multiError) : loadingYears || loadingYear);
   const avatarInputRef = useRef(null);
   const selectedYearRef = useRef(null);
   useEffect(() => { selectedYearRef.current = selectedYear; }, [selectedYear]);
@@ -279,14 +283,12 @@ export default function Profile() {
   const topThreeRate = rankedEvenings ? Math.round(100 * podiums / rankedEvenings) : null;
   const eveningResults = yearStats?.eveningResults ?? yearStats?.scoreTrend ?? [];
 
-  const showToast = useCallback((message) => setToast(message), []);
-
   const handleAvatarChange = async (event) => {
     const file = event.target.files[0];
     if (!file || avatarUploading) return;
 
     setAvatarUploading(true);
-    showToast("Profilbild wird hochgeladen …");
+    showToast("Profilbild wird hochgeladen …", "info", 0);
 
     try {
       const formData = new FormData();
@@ -300,16 +302,18 @@ export default function Profile() {
           ...currentUser,
           profileImageUrl: response.data.url,
         }));
-        showToast(response.data.warning || "Profilbild aktualisiert");
+        showToast(response.data.warning || "Profilbild aktualisiert", response.data.warning ? "warning" : "success");
+      } else {
+        showToast("Das aktualisierte Profilbild konnte nicht bestätigt werden. Bitte prüfe dein Profil.", "error", 0);
       }
     } catch (error) {
       const status = error?.response?.status;
       const apiMessage = error?.response?.data?.error;
 
-      if (status === 413) showToast(apiMessage || "Bild ist zu gross");
+      if (status === 413) showToast(apiMessage || "Bild ist zu gross", "error");
       else if (status === 415)
-        showToast(apiMessage || "Bildformat wird nicht unterstützt");
-      else showToast(apiMessage || "Profilbild konnte nicht hochgeladen werden");
+        showToast(apiMessage || "Bildformat wird nicht unterstützt", "error");
+      else showToast(saveMessage(error, "Profilbild konnte nicht hochgeladen werden"), "error", error?.response ? undefined : 0);
     } finally {
       setAvatarUploading(false);
       event.target.value = "";
@@ -332,7 +336,7 @@ export default function Profile() {
       {yearListError && yearList.length > 0 && <Feedback message={yearListError} onRetry={() => loadAvailableYears({ preserveSelection: true })} />}
       {statsView === "year" && yearError && yearStats && <Feedback message={yearError} onRetry={() => loadYearStats(selectedYear, { keepData: true })} />}
       {viewAllYears && multiError && multiStats && <Feedback message={multiError} onRetry={() => loadMultiYearStats({ keepData: true })} />}
-      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+      <Toast {...toast} onClose={dismissToast} />
 
       <div className="profile-header-grid">
         <Card as="section" className="profile-identity" padding="md">
@@ -456,9 +460,8 @@ export default function Profile() {
             )}
           </div>
 
-          {loadingYears || loadingYear ? (
-            <ProfileStatsSkeleton />
-          ) : yearListError && !yearList.length ? (
+          <LoadingRegion className="profile-loading-region" pending={loadingYears || loadingYear} fallback={<ProfileStatsSkeleton />}>
+          {yearListError && !yearList.length ? (
             <Feedback message={yearListError} onRetry={loadAvailableYears} />
           ) : yearError && !yearStats ? (
             <Feedback
@@ -499,7 +502,7 @@ export default function Profile() {
                 </Button>
 
                 {showMoreYearStats && (
-                  <div className="profile-metric-grid profile-metric-grid--secondary">
+                  <div className="profile-metric-grid profile-metric-grid--secondary motion-reveal">
                     {yearStats.annualRank != null && <MetricCard icon={<Percent size={19} />} label="Gewinnrate" value={formatProfilePercent(yearStats.winRate)} />}
                     <MetricCard icon={<Gauge size={19} />} label="Ø Punkte" value={formatProfileNumber(yearStats.avgPoints, 1)} />
                     <MetricCard icon={<UserRoundCheck size={19} />} label="Teilnahmequote" value={formatProfilePercent(yearStats.attendanceRate)} />
@@ -563,7 +566,7 @@ export default function Profile() {
                     <ul className="profile-evening-list">
                       {eveningResults.map((entry, index) => {
                         const { eveningId, place } = entry;
-                        const Item = eveningId ? "button" : "div";
+                        const Item = eveningId ? Link : "div";
                         const formattedDate = formatSwissDate(entry.date, {
                           weekday: "short",
                           day: "2-digit",
@@ -571,8 +574,7 @@ export default function Profile() {
                           year: "numeric",
                         });
                         const action = eveningId ? {
-                          type: "button",
-                          onClick: () => navigate(`/abende/${eveningId}`),
+                          to: `/abende/${eveningId}`,
                           "aria-label": `Spieleabend vom ${formattedDate} öffnen`,
                         } : {};
 
@@ -604,15 +606,15 @@ export default function Profile() {
                 </section>
               </>
           )}
+          </LoadingRegion>
         </section>
       )}
 
       {viewAllYears && (
         <section className="profile-view">
           <SectionHeading eyebrow="Gesamtstatistik" title="Alle Jahre" />
-          {loadingMulti || (!multiStats && !multiError) ? (
-            <ProfileStatsSkeleton />
-          ) : multiError && !multiStats ? (
+          <LoadingRegion className="profile-loading-region" pending={loadingMulti || (!multiStats && !multiError)} fallback={<ProfileStatsSkeleton />}>
+          {multiError && !multiStats ? (
             <Feedback message={multiError} onRetry={loadMultiYearStats} />
           ) : !multiStats?.years.length ? (
             <Card className="profile-state" variant="muted">
@@ -675,11 +677,12 @@ export default function Profile() {
                 </section>
               </>
           )}
+          </LoadingRegion>
         </section>
       )}
       {statsView === "awards" && <section className="profile-view profile-awards" aria-label="Auszeichnungen">
+        <LoadingRegion className="profile-loading-region" pending={!awards && !awardError} fallback={<ProfileStatsSkeleton />}>
         <Feedback message={awardError} onRetry={loadAwards} />
-        {!awards && !awardError && <ProfileStatsSkeleton />}
         {awards?.length === 0 && <Card className="profile-state" variant="muted">
           <Award size={22} aria-hidden="true" /><p>Hier erscheinen deine Auszeichnungen aus freigegebenen Spieljahren.</p>
         </Card>}
@@ -687,6 +690,7 @@ export default function Profile() {
           <SectionHeading title={`Spieljahr ${year}`} />
           <YearAwards awards={entries} year={year} fromProfile />
         </Card>)}
+        </LoadingRegion>
       </section>}
     </div>
   );

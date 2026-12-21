@@ -39,7 +39,7 @@ export default function UserPasswordResetDialog({ user, onClose, onSuccess }) {
   };
 
   return (
-    <Dialog overlayClassName="admin-user-modal-overlay"
+    <Dialog panel overlayClassName="admin-user-modal-overlay"
       onClose={onClose} busy={submitting} initialFocusRef={inputRef}
       aria-labelledby="user-password-title"
       className="admin-user-modal admin-user-modal--compact"
@@ -53,7 +53,7 @@ export default function UserPasswordResetDialog({ user, onClose, onSuccess }) {
 
       <form className="admin-user-modal-form" onSubmit={handleSubmit}>
         <Field label="Neues Passwort">
-          <input
+          <input className="ui-input ui-input--compact"
             ref={inputRef}
             autoComplete="new-password"
             disabled={submitting}

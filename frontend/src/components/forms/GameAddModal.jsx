@@ -1,3 +1,4 @@
+import useLoadingPresentation from "../../hooks/useLoadingPresentation";
 // src/components/forms/GameAddModal.jsx
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
@@ -28,6 +29,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const presentation = useLoadingPresentation(loading);
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const savingRef = useRef(false);
@@ -72,7 +74,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
   };
 
   const saveGame = async (payload) => {
-    if (savingRef.current || loading) return;
+    if (savingRef.current || presentation.waiting) return;
     const fingerprint = JSON.stringify(payload);
     // Keep the same key after a lost response. Changed input is a new operation.
     if (uncertain && attempt.current?.fingerprint !== fingerprint) return;
@@ -109,17 +111,17 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
   const filteredGames = games.filter((game) => uncertain ? game._id === selectedGame : matchesGame(game, search, categoryFilter));
 
   return (
-    <Dialog overlayClassName="game-add-modal-overlay"
-      onClose={close} busy={saving} loading={loading} initialFocusRef={searchRef}
+    <Dialog panel overlayClassName="game-add-modal-overlay"
+      onClose={close} busy={saving} loading={presentation.waiting} initialFocusRef={searchRef}
       className="game-add-modal"
       aria-labelledby="game-add-modal-title"
     >
       <h2 id="game-add-modal-title" tabIndex={-1}>Spiel hinzufügen</h2>
 
-      <form onSubmit={handleSubmit} className="game-add-form" aria-busy={saving || loading}>
-        <fieldset className="game-add-fields" disabled={saving || uncertain}>
-        {loading ? (
-          <p className="game-add-saving" role="status">Spiele werden geladen…</p>
+      <form onSubmit={handleSubmit} className="game-add-form" aria-busy={saving || presentation.waiting}>
+        <fieldset className="game-add-fields" disabled={saving || uncertain || presentation.waiting}>
+        {presentation.waiting ? (
+          <div className="loading-region__placeholder">{presentation.showLoader && <p className="game-add-saving motion-reveal" role="status">Spiele werden geladen…</p>}</div>
         ) : (
           <>
             <SegmentedControl ariaLabel="Spiel erfassen" value={mode} disabled={saving || uncertain}
@@ -160,7 +162,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
                   <input
                     maxLength={120}
                     id="game-add-name"
-                    className="game-add-input"
+                    className="ui-input game-add-input"
                     placeholder="z. B. Codenames"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -175,7 +177,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
                   <input
                     maxLength={2048}
                     id="game-add-image"
-                    className="game-add-input"
+                    className="ui-input game-add-input"
                     inputMode="url"
                     autoCapitalize="none"
                     spellCheck={false}
@@ -190,7 +192,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
                   <textarea
                     maxLength={5000}
                     id="game-add-description"
-                    className="game-add-input"
+                    className="ui-input game-add-input"
                     placeholder="Kurzbeschreibung oder Hinweise"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
@@ -214,7 +216,7 @@ export default function GameAddModal({ eveningId, onClose, onSuccess }) {
           >
             Abbrechen
           </Button>
-          {(mode === "new" || uncertain) && <Button type="submit" disabled={loading} busy={saving}>{uncertain ? "Erneut versuchen" : "Speichern"}</Button>}
+          {(mode === "new" || uncertain) && <Button type="submit" disabled={presentation.waiting} busy={saving}>{uncertain ? "Erneut versuchen" : "Speichern"}</Button>}
         </div>
       </form>
     </Dialog>

@@ -1,7 +1,9 @@
+import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { requestMessage, saveMessage } from "../services/requestState";
 // src/pages/AbendDetail.jsx
 import { useCallback, useEffect, useState, useRef } from "react";
@@ -42,6 +44,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import StatusBadge from "../components/ui/StatusBadge";
 import ProfileImagePreview from "../components/ui/ProfileImagePreview";
 import ParticipationControl from "../components/evenings/ParticipationControl";
+import useParticipationAction from "../hooks/useParticipationAction";
 import EveningPhotoSection from "../components/EveningPhotoSection";
 import {
   formatSwissDate,
@@ -91,9 +94,10 @@ export default function AbendDetail() {
 
   const [abend, setAbend] = useState(null);
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [participantToast, setParticipantToast] = useState("");
+  const [participantToast, setParticipantToast, dismissToast] = useToast();
   const participantWriteRef = useRef(false);
   const startRequest = useDataRequest();
   const [showGameModal, setShowGameModal] = useState(false);
@@ -206,37 +210,7 @@ export default function AbendDetail() {
     fetchAbend();
   }, [fetchAbend]);
 
-  const handleJoin = async () => {
-    if (busy || participantWriteRef.current) return;
-    participantWriteRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${id}/participation`, { status: "confirmed" });
-      await fetchAbend();
-    } catch (err) {
-      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      participantWriteRef.current = false;
-      setBusy(false);
-    }
-  };
-
-  const handleLeave = async () => {
-    if (busy || participantWriteRef.current) return;
-    participantWriteRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${id}/participation`, { status: "declined" });
-      await fetchAbend();
-    } catch (err) {
-      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      participantWriteRef.current = false;
-      setBusy(false);
-    }
-  };
+  const changeParticipation = useParticipationAction({ busy, lock: participantWriteRef, setBusy, setError: setActionError, reload: fetchAbend });
 
   const openDateEditModal = () => {
     setDateEditValue(toSwissDateTimeInputValue(abend.date));
@@ -497,7 +471,7 @@ export default function AbendDetail() {
       (score) => toId(score.userId) === toId(participant._id) && Number(score.points) !== 0,
     ));
     if (hasPoints) {
-      setParticipantToast("Die Person hat bereits Punkte und kann nicht entfernt werden.");
+      setParticipantToast("Die Person hat bereits Punkte und kann nicht entfernt werden.", "error");
       return;
     }
     setParticipantToast("");
@@ -517,7 +491,7 @@ export default function AbendDetail() {
       await fetchAbend();
     } catch (err) {
       setParticipantToRemove(null);
-      setParticipantToast(saveMessage(err, "Person konnte nicht entfernt werden."));
+      setParticipantToast(saveMessage(err, "Person konnte nicht entfernt werden."), "error", 0);
     } finally {
       participantWriteRef.current = false;
       setBusy(false);
@@ -622,7 +596,7 @@ export default function AbendDetail() {
     <div className="page-shell page-shell--compact abenddetail-page">
       <Feedback message={loadError} onRetry={() => fetchAbend()} />
       <Feedback message={actionError} onClose={() => setActionError("")} />
-      {participantToast && <Toast tone="error" message={participantToast} onClose={() => setParticipantToast("")} />}
+      <Toast {...participantToast} onClose={dismissToast} />
       <Button
         className="abenddetail-backbutton"
         leadingIcon={<ArrowLeft size={18} />}
@@ -697,8 +671,7 @@ export default function AbendDetail() {
             <ParticipationControl
               busy={busy}
               participation={abend.participation}
-              onJoin={handleJoin}
-              onLeave={handleLeave}
+              onChange={(status) => changeParticipation(id, status)}
             />
           </section>
         )}
@@ -1095,7 +1068,7 @@ export default function AbendDetail() {
 
                   {editScores === game._id && canEditScores && (
                     <>
-                    {scoreError && <p id={`score-error-${game._id}`} role="alert" className="error-text">{scoreError}</p>}
+                    {scoreError && <Feedback compact id={`score-error-${game._id}`} message={scoreError} />}
                     {scoreConflict && <div className="abenddetail-score-conflict">
                       <Button variant="secondary" size="sm" disabled={Boolean(savingGameId)} busy={comparingScores}
                         onClick={() => compareScores(game._id)}>Aktuellen Stand vergleichen</Button>
@@ -1193,9 +1166,7 @@ export default function AbendDetail() {
                 disabled={savingDateEdit}
               />
             {dateEditError && (
-              <p id="evening-date-error" role="alert" className="abenddetail-date-modal-error">
-                {dateEditError}
-              </p>
+              <Feedback compact id="evening-date-error" message={dateEditError} />
             )}
             <div className="abenddetail-date-modal-actions">
               <Button
@@ -1235,7 +1206,7 @@ export default function AbendDetail() {
         busy={confirmBusy} danger={confirmation?.type === "delete"}
         onCancel={() => setConfirmation(null)} onConfirm={confirmEveningAction}>
         {confirmation?.type === "delete" && <p>Der Spieleintrag und seine Punkte werden aus diesem Abend entfernt.</p>}
-        {confirmError && <p role="alert" className="confirm-dialog-warning">{confirmError}</p>}
+        {confirmError && <Feedback compact message={confirmError} />}
       </ConfirmDialog>
 
       {currentReview && canFinishEvening && (

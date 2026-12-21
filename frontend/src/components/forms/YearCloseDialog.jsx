@@ -1,3 +1,4 @@
+import useLoadingPresentation from "../../hooks/useLoadingPresentation";
 import { useRef } from "react";
 import { Link } from "react-router-dom";
 import Dialog from "../ui/Dialog";
@@ -10,12 +11,14 @@ import {
   Users,
 } from "lucide-react";
 import Button from "../ui/Button";
+import Feedback from "../ui/Feedback";
 import { SkeletonBlock } from "../ui/Skeleton";
 import "../../styles/components/YearCloseDialog.css";
 import "../../styles/components/YearResultViews.css";
 
 export default function YearCloseDialog({
   busy,
+  error,
   loading,
   onClose,
   onConfirm,
@@ -25,11 +28,12 @@ export default function YearCloseDialog({
 }) {
 
   const titleRef = useRef(null);
+  const presentation = useLoadingPresentation(loading, open);
   if (!open) return null;
 
   return (
-    <Dialog overlayClassName="year-close-overlay"
-      onClose={onClose} busy={busy} loading={loading} initialFocusRef={titleRef}
+    <Dialog panel overlayClassName="year-close-overlay"
+      onClose={onClose} busy={busy} loading={presentation.waiting} initialFocusRef={titleRef}
       aria-labelledby="year-close-title"
       className="year-close-dialog"
     >
@@ -43,8 +47,9 @@ export default function YearCloseDialog({
         </div>
       </div>
 
-      {loading ? (
-        <ClosePreviewSkeleton />
+      <Feedback message={error} />
+      {presentation.waiting ? (
+        <div className="loading-region__placeholder">{presentation.showLoader && <ClosePreviewSkeleton />}</div>
       ) : preview ? (
         <div className="year-close-dialog__content">
           <div className="year-close-summary">
@@ -118,7 +123,7 @@ export default function YearCloseDialog({
           Abbrechen
         </Button>
         <Button
-          disabled={loading || !preview?.canClose}
+          disabled={presentation.waiting || !preview?.canClose}
           busy={busy}
           onClick={onConfirm}
         >

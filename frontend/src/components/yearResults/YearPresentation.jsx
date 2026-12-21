@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Dice5, Image, Layers, Send, Trophy, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useRouteReady } from "../../context/contentStage";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
 import StatusBadge from "../ui/StatusBadge";
@@ -38,15 +39,18 @@ export default function YearPresentation({ season, results, published, onFinish,
   const scene = scenes[step];
   const isFinal = scene.id === "final";
   const titleRef = useRef(null);
+  const routeReady = useRouteReady();
 
   useEffect(() => {
+    if (!routeReady) return;
     window.scrollTo(0, 0);
     titleRef.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, [step, routeReady]);
 
   useEffect(() => { if (isFinal && !published) onFinish(); }, [isFinal, onFinish, published]);
 
   useEffect(() => {
+    if (!routeReady) return undefined;
     function handleKey(event) {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
           document.querySelector("[aria-modal='true']")) return;
@@ -58,7 +62,7 @@ export default function YearPresentation({ season, results, published, onFinish,
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [scenes.length]);
+  }, [scenes.length, routeReady]);
 
   const moments = results.awards.filter(({ kind }) => momentKinds.includes(kind));
   const finalAwards = results.awards.filter(({ kind }) => !momentKinds.includes(kind));

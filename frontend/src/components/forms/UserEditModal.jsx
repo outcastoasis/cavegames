@@ -74,7 +74,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
   };
 
   return (
-    <Dialog overlayClassName="admin-user-modal-overlay"
+    <Dialog panel overlayClassName="admin-user-modal-overlay"
       onClose={onClose} busy={submitting} initialFocusRef={firstInputRef}
       aria-labelledby="user-edit-title"
       className="admin-user-modal"
@@ -88,7 +88,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
 
       <form className="admin-user-modal-form" onSubmit={handleSubmit}>
         <Field label="Anzeigename">
-          <input
+          <input className="ui-input ui-input--compact"
             ref={firstInputRef}
             autoComplete="name"
             disabled={submitting}
@@ -99,7 +99,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
           />
         </Field>
         <Field label="Rolle">
-          <select
+          <select className="ui-input ui-input--compact"
             disabled={submitting}
             name="role"
             onChange={handleChange}
@@ -110,7 +110,7 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
           </select>
         </Field>
         <Field label="Neues Passwort (optional)">
-          <input
+          <input className="ui-input ui-input--compact"
             autoComplete="new-password"
             disabled={submitting}
             minLength={6}

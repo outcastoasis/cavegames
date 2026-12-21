@@ -1,23 +1,48 @@
 // frontend/src/layouts/DashboardLayout.jsx
 
-import { Outlet, useLocation } from "react-router-dom";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Outlet, useLocation, useMatches } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Header from "../components/common/Header";
 import Navbar from "../components/common/Navbar";
+import { useAuth } from "../context/authState";
+import { mountRouteSnapshot, clearRouteSnapshot } from "../services/routeSnapshot";
 import { useTestMode } from "../context/testMode";
 import { PageRefreshContext } from "../context/pageRefresh";
 import { attachCavePullToRefresh } from "../services/pullToRefresh";
 import { hasPendingSaves } from "../services/pendingChanges";
 import { hasActiveWrites } from "../services/api";
 import Feedback from "../components/ui/Feedback";
-import PageLoader from "../components/ui/PageLoader";
+import ContentStage from "../components/ui/ContentStage";
+import RouteSnapshotBoundary from "../components/ui/RouteSnapshotBoundary";
 import "../components/ui/cavegamesLoaderElement";
 import "../styles/layouts/DashboardLayout.css";
 
+const isDetail = (path) => /^\/abende\/[^/]+$/.test(path) || /^\/admin\/years\/[^/]+$/.test(path);
+
+function directionFor(from, to) {
+  if (from === to) return "fade";
+  if (isDetail(from) && !isDetail(to)) return "back";
+  if (isDetail(to) && !isDetail(from)) return "forward";
+  return "fade";
+}
+
 export default function DashboardLayout() {
-  const [title, setTitle] = useState("Cavegames");
   const location = useLocation();
   const { testMode } = useTestMode();
+  const { user } = useAuth();
+  const scope = `${user?._id}/${user?.role}/${testMode}`;
+  const matches = useMatches();
+  const routeKey = `${location.pathname}-${scope}`;
+  const [navigation, setNavigation] = useState({ path: location.pathname, key: routeKey, direction: "fade" });
+  if (navigation.key !== routeKey) {
+    setNavigation({ path: location.pathname, key: routeKey, direction: directionFor(navigation.path, location.pathname) });
+  }
+  const [pageTitle, setPageTitle] = useState({ key: "", value: "Cavegames" });
+  const routeMatch = matches.at(-1);
+  const title = pageTitle.key === routeKey ? pageTitle.value :
+    typeof routeMatch?.handle?.title === "function" ? routeMatch.handle.title(routeMatch.params) : routeMatch?.handle?.title || "Cavegames";
+  const setTitle = useCallback((value) => setPageTitle({ key: routeKey, value }), [routeKey]);
+  const outletContext = useMemo(() => ({ setTitle }), [setTitle]);
   const tasks = useRef(new Set());
   const scroller = useRef(null);
   const content = useRef(null);
@@ -25,6 +50,67 @@ export default function DashboardLayout() {
   const logo = useRef(null);
   const status = useRef(null);
   const control = useRef(null);
+  const previousCover = useRef(null);
+  const previousScope = useRef(null);
+  const previousTitleRef = useRef(null);
+  const [previousTitle, setPreviousTitle] = useState(null);
+  const snapshotTimer = useRef(null);
+  const clearPrevious = useCallback(() => {
+    clearTimeout(snapshotTimer.current);
+    snapshotTimer.current = null;
+    previousScope.current = null;
+    previousTitleRef.current = null;
+    setPreviousTitle(null);
+    const cover = previousCover.current;
+    if (cover) {
+      clearRouteSnapshot(cover);
+      cover.hidden = true;
+      cover.removeAttribute("data-previous-path");
+      cover.removeAttribute("data-leaving");
+    }
+  }, []);
+  const preservePrevious = useCallback(({ snapshot, path: leavingPath, scope: leavingScope, title: leavingTitle }) => {
+    const cover = previousCover.current;
+    if (!cover?.isConnected) return;
+    // Rapid navigation retains the last screen the user actually saw.
+    if (!cover.hidden && previousScope.current === leavingScope) {
+      clearTimeout(snapshotTimer.current);
+      cover.removeAttribute("data-leaving");
+      setPreviousTitle(previousTitleRef.current);
+      return;
+    }
+    clearPrevious();
+    previousScope.current = leavingScope;
+    previousTitleRef.current = leavingTitle;
+    setPreviousTitle(leavingTitle);
+    mountRouteSnapshot(cover, snapshot);
+    cover.dataset.previousPath = leavingPath;
+    cover.hidden = false;
+    // Establish the old visual before a very fast response can start its fade.
+    void cover.offsetWidth;
+  }, [clearPrevious]);
+  const presentDestination = useCallback(({ ready, showLoader }) => {
+    const cover = previousCover.current;
+    if (!cover || cover.hidden) return;
+    if (previousScope.current !== scope) {
+      clearPrevious();
+      return;
+    }
+    if (!ready && !showLoader) return;
+    setPreviousTitle(null);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      clearPrevious();
+      return;
+    }
+    cover.dataset.leaving = "true";
+    clearTimeout(snapshotTimer.current);
+    const duration = Number.parseFloat(getComputedStyle(cover).getPropertyValue("--motion-exit-ms")) || 160;
+    snapshotTimer.current = setTimeout(clearPrevious, duration);
+  }, [scope, clearPrevious]);
+  useLayoutEffect(() => {
+    if (previousScope.current !== null && previousScope.current !== scope) clearPrevious();
+  }, [scope, clearPrevious]);
+  useLayoutEffect(() => clearPrevious, [clearPrevious]);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -33,7 +119,7 @@ export default function DashboardLayout() {
     return () => tasks.current.delete(task);
   }, []);
   const canRefresh = useCallback(() => !hasPendingSaves() && !hasActiveWrites() &&
-    !document.querySelector('[role="dialog"], [aria-modal="true"]') &&
+    !document.querySelector('[role="dialog"], [aria-modal="true"], .content-stage--route[data-ready="false"]') &&
     ![...tasks.current].some((task) => task.blocked()), []);
 
   useEffect(() => {
@@ -59,9 +145,10 @@ export default function DashboardLayout() {
       onError(error) { if (!error.presented) setRefreshError(error.message); },
     });
     control.current = cleanup;
-    scroller.current.scrollTop = 0;
     return () => { cleanup(); control.current = null; };
   }, [canRefresh, location.pathname, location.search, testMode]);
+
+  useLayoutEffect(() => { scroller.current.scrollTop = 0; }, [location.pathname, testMode]);
 
   const refresh = () => {
     if (!canRefresh()) {
@@ -73,7 +160,7 @@ export default function DashboardLayout() {
 
   return (
     <PageRefreshContext.Provider value={register}>
-      <Header title={title} />
+      <Header title={previousTitle ?? title} />
       {testMode && <div className="testmode-banner">Du bist im Testmodus</div>}
       <main className={`dashboard-main${testMode ? " dashboard-main--test" : ""}`}>
         <div className="refresh-header" ref={header}>
@@ -87,14 +174,17 @@ export default function DashboardLayout() {
               <Feedback message={refreshError} onRetry={refresh} busy={refreshing} onClose={() => setRefreshError("")} />
             </div>
             <fieldset className="refresh-fields" disabled={refreshing} aria-label="Seitenaktionen">
-              <div className="route-transition" key={`${location.pathname}-${testMode}`}>
-                <Suspense fallback={<PageLoader compact />}>
-                  <Outlet context={{ setTitle }} />
-                </Suspense>
-              </div>
+              <RouteSnapshotBoundary path={location.pathname} scope={scope} title={title}
+                contentRef={content} viewportRef={scroller} onCapture={preservePrevious}>
+                <ContentStage key={routeKey} direction={navigation.direction} title={`${title} wird geladen`}
+                  onPresentationState={presentDestination}>
+                  <Outlet context={outletContext} />
+                </ContentStage>
+              </RouteSnapshotBoundary>
             </fieldset>
           </div>
         </div>
+        <div ref={previousCover} className="route-previous" hidden inert aria-hidden="true" />
       </main>
       <Navbar />
     </PageRefreshContext.Provider>

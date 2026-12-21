@@ -7,6 +7,8 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { Link } from "react-router-dom";
+import Card from "../ui/Card";
 import StatusBadge from "../ui/StatusBadge";
 import ProfileImagePreview from "../ui/ProfileImagePreview";
 import {
@@ -33,7 +35,7 @@ const formatEveningTime = (date) =>
     : null;
 
 export default function EveningCard({
-  actionLabel,
+  actionLabel = "Details",
   className = "",
   currentUserId,
   dateFormat = "short",
@@ -41,6 +43,8 @@ export default function EveningCard({
   evening,
   footer = null,
   onOpen,
+  to,
+  linkState,
   showPersonalWinBadge = false,
   showPhoto = false,
   showResult = false,
@@ -65,7 +69,9 @@ export default function EveningCard({
     (winner) => String(winner._id) === String(currentUserId),
   );
   const time = formatEveningTime(evening.date);
-  const interactive = Boolean(onOpen);
+  const interactive = Boolean(to || onOpen);
+  const OpenControl = to ? Link : "button";
+  const openProps = to ? { to, state: linkState } : { type: "button", onClick: onOpen };
   const classes = [
     "evening-card",
     `evening-card--status-${evening.status || "unknown"}`,
@@ -77,33 +83,8 @@ export default function EveningCard({
     .filter(Boolean)
     .join(" ");
 
-  const handleKeyDown = (event) => {
-    if (!interactive || event.target.closest(".evening-card__footer")) return;
-
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen();
-    }
-  };
-
   return (
-    <article
-      className={classes}
-      onClick={(event) => {
-        if (!interactive || event.target.closest(".evening-card__footer")) {
-          return;
-        }
-        onOpen();
-      }}
-      onKeyDown={handleKeyDown}
-      role={interactive ? "link" : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      aria-label={
-        interactive
-          ? `${formatEveningDate(evening.date, dateFormat)} öffnen`
-          : undefined
-      }
-    >
+    <Card as="article" className={classes} interactive={interactive}>
       {showPhoto && evening.groupPhotoUrl && (
         <img
           className="evening-card__photo"
@@ -186,22 +167,20 @@ export default function EveningCard({
         </div>
       )}
 
-      {actionLabel && interactive && (
-        <div className="evening-card__link-hint" aria-hidden="true">
+      {interactive && (
+        <OpenControl {...openProps} className="evening-card__link-hint"
+          aria-label={`${actionLabel}: ${formatEveningDate(evening.date, dateFormat)}`}>
           <span>{actionLabel}</span>
-          <ChevronRight size={19} />
-        </div>
+          <ChevronRight size={19} aria-hidden="true" />
+        </OpenControl>
       )}
 
       {footer && (
-        <div
-          className="evening-card__footer"
-          onClick={(event) => event.stopPropagation()}
-        >
+        <div className="evening-card__footer">
           {footer}
         </div>
       )}
-    </article>
+    </Card>
   );
 }
 

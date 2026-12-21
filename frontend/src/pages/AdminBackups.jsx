@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
@@ -26,6 +27,7 @@ import ActionNotice from "../components/ui/ActionNotice";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import PhotoCleanupCard from "../components/PhotoCleanupCard";
 import "../styles/pages/AdminBackups.css";
 
@@ -57,9 +59,10 @@ export default function AdminBackups() {
   const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage, dismissToast] = useToast();
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
+  useRouteLoading(!status && !statusError);
   const fileInput = useRef(null);
   const startRequest = useDataRequest();
 
@@ -188,16 +191,9 @@ export default function AdminBackups() {
       className="page-shell page-shell--compact admin-backups-page"
       aria-busy={Boolean(busy)}
     >
-      {message && <Toast message={message} onClose={() => setMessage("")} />}
+      <Toast {...message} onClose={dismissToast} />
       <Feedback message={statusError} onRetry={() => loadStatus()} />
-      {error && (
-        <ActionNotice
-          icon={<AlertTriangle size={21} />}
-          title={error}
-          tone="error"
-          role="alert"
-        />
-      )}
+      <Feedback message={error} />
       {status && !available && (
         <ActionNotice
           icon={<ShieldCheck size={22} />}

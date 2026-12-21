@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
@@ -26,6 +27,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { useAuth } from "../context/authState";
 import API from "../services/api";
 import { loadPollCandidates } from "../services/eveningCards";
@@ -89,10 +91,13 @@ export default function AdminPolls() {
   const [selectedPollEveningId, setSelectedPollEveningId] = useState(null);
   const [editingPoll, setEditingPoll] = useState(null);
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmAction, setConfirmActionState] = useState(null);
+  const [dialogError, setDialogError] = useState("");
+  const setConfirmAction = (value) => { setDialogError(""); setConfirmActionState(value); };
   const [actionBusy, setActionBusy] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
+  const [toastMessage, setToastMessage, dismissToast] = useToast();
 
   const startRequest = useDataRequest();
   const fetchPolls = useCallback(async ({ showLoader = false, signal, reuseCandidates = false } = {}) => {
@@ -178,6 +183,7 @@ export default function AdminPolls() {
     if (!confirmAction || actionBusy) return;
     const { type, poll, option } = confirmAction;
 
+    setDialogError("");
     setActionBusy(true);
     try {
       if (type === "finalize") {
@@ -201,9 +207,7 @@ export default function AdminPolls() {
         reopen: "Umfrage konnte nicht geöffnet werden.",
         delete: "Umfrage konnte nicht gelöscht werden.",
       };
-      setToastMessage(
-        error.response?.data?.error || fallbackMessages[type],
-      );
+      setDialogError(error.response?.data?.error || fallbackMessages[type]);
     } finally {
       setActionBusy(false);
     }
@@ -214,9 +218,7 @@ export default function AdminPolls() {
 
   return (
     <div className="page-shell admin-polls-page">
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+      <Toast {...toastMessage} onClose={dismissToast} />
 
       {loadError && polls.length > 0 && <Feedback message={loadError} onRetry={() => fetchPolls()} />}
       {loading ? (
@@ -311,6 +313,7 @@ export default function AdminPolls() {
 
       {confirmAction?.type === "finalize" ? (
         <PollFinalizeDialog
+          error={dialogError}
           option={confirmAction.option}
           year={confirmAction.poll.eveningId?.spieljahr}
           busy={actionBusy}
@@ -319,6 +322,7 @@ export default function AdminPolls() {
         />
       ) : (
         <ConfirmDialog
+        error={dialogError}
           busy={actionBusy}
           confirmLabel={confirmation.confirmLabel}
           danger={confirmation.danger}

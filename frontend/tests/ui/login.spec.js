@@ -235,3 +235,23 @@ test("short viewports and enlarged text keep fields and buttons reachable", asyn
   expect(await submit.locator(".ui-button__label").evaluate(el => el.scrollHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("login-enlarged-text.png") });
 });
+
+test("a pending login disables submission immediately and delays the visual spinner", async ({ page }) => {
+  const state = await mockLogin(page);
+  state.mode = "hold";
+  await page.goto("/login");
+  await fillLogin(page);
+  const submit = page.getByRole("button", { name: "Anmelden", exact: true });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 100));
+  await submit.evaluate((button) => button.click());
+  await expect.poll(() => state.attempts.length).toBe(1);
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute("aria-busy", "true");
+  await page.clock.runFor(120);
+  await expect(submit.locator(".ui-button__spinner")).toHaveCount(0);
+  await page.clock.runFor(70);
+  await expect(submit.locator(".ui-button__spinner")).toBeVisible();
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page).toHaveURL("/");
+});

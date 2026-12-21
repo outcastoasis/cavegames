@@ -50,13 +50,7 @@
 
 .polls-save-status { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-3); color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .polls-answer-hint { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.polls-feedback .ui-button { margin: 0 var(--space-2) var(--space-2) 0; }
 
-.polls-feedback { margin-top: var(--space-3); }
-.polls-feedback p { margin: 0 0 var(--space-3); }
-.polls-feedback--error { color: var(--color-error); }
-.polls-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.polls-notice .ui-button { min-width: 44px; min-height: 44px; }
 .polls-target-notice { margin: 0; padding: var(--space-3); color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .polls-history-heading { margin: 0; font-size: var(--font-size-md); }
 .polls-section--history {
@@ -422,3 +416,6 @@
     transition: none;
   }
 }
+
+.polls-history-loading { --loading-placeholder-height: 8rem; }
+.polls-history-loading .page-loader { min-height: 8rem; padding: var(--space-4); }

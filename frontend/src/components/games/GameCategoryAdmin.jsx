@@ -93,17 +93,17 @@ function CategoryForm({ category, available, onClose, onSaved }) {
     finally { locked.current = false; setSaving(false); }
   };
 
-  return <Dialog className="admin-game-modal" overlayClassName="admin-game-modal-overlay" aria-labelledby="category-form-title" onClose={close} busy={saving} initialFocusRef={focusRef}>
+  return <Dialog panel className="admin-game-modal" overlayClassName="admin-game-modal-overlay" aria-labelledby="category-form-title" onClose={close} busy={saving} initialFocusRef={focusRef}>
     <div className="admin-game-modal__header"><h2 id="category-form-title">{category.merge ? "Kategorien zusammenführen" : category._id ? "Kategorie bearbeiten" : "Neue Kategorie"}</h2></div>
     <form className="admin-game-modal__form" onSubmit={submit}>
       {category.merge ? <>
         <p>Alle Live- und Testspiele von «{category.name}» werden der Zielkategorie zugeordnet. Die bisherige Kategorie wird archiviert.</p>
-        <label className="admin-game-modal__field"><span>Zielkategorie</span><select ref={focusRef} required disabled={saving} value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">Auswählen</option>{available.filter((item) => item._id !== category._id).map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
+        <label className="admin-game-modal__field"><span>Zielkategorie</span><select className="ui-input ui-input--compact" ref={focusRef} required disabled={saving} value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">Auswählen</option>{available.filter((item) => item._id !== category._id).map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
       </> : <>
-        <label className="admin-game-modal__field"><span>Name</span><input ref={focusRef} required maxLength={80} disabled={saving} value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label className="admin-game-modal__field"><span>Gruppe</span><select value={group} disabled={saving} onChange={(event) => setGroup(event.target.value)}>{categoryGroups.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+        <label className="admin-game-modal__field"><span>Name</span><input className="ui-input ui-input--compact" ref={focusRef} required maxLength={80} disabled={saving} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="admin-game-modal__field"><span>Gruppe</span><select className="ui-input ui-input--compact" value={group} disabled={saving} onChange={(event) => setGroup(event.target.value)}>{categoryGroups.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
       </>}
-      {error && <p className="admin-game-modal__error" role="alert">{error}</p>}
+      {error && <Feedback compact message={error} />}
       <div className="admin-game-modal__actions"><Button variant="secondary" disabled={saving} onClick={close}>Abbrechen</Button><Button type="submit" busy={saving}>{category.merge ? "Zusammenführen" : "Speichern"}</Button></div>
     </form>
   </Dialog>;

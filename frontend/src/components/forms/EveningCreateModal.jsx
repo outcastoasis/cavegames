@@ -1,3 +1,4 @@
+import Feedback from "../ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
 import { CalendarPlus, MapPinHouse } from "lucide-react";
@@ -90,7 +91,7 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
   );
 
   return (
-    <Dialog overlayClassName="evening-create-overlay"
+    <Dialog panel overlayClassName="evening-create-overlay"
       onClose={onClose} busy={submitting} initialFocusRef={yearSelectRef} loading={dataLoading}
       aria-labelledby="evening-create-title"
       aria-describedby="evening-create-description"
@@ -111,7 +112,7 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
       <form className="evening-create-form" onSubmit={handleSubmit}>
         <label className="evening-create-field">
           <span>Spieljahr</span>
-          <select
+          <select className="ui-input ui-input--compact"
             ref={yearSelectRef}
             disabled={dataLoading}
             busy={submitting}
@@ -137,7 +138,7 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
 
         <label className="evening-create-field">
           <span>Spielleiter</span>
-          <select
+          <select className="ui-input ui-input--compact"
             disabled={dataLoading || submitting}
             onChange={(event) => setSelectedUserId(event.target.value)}
             required
@@ -162,9 +163,7 @@ export default function EveningCreateModal({ onClose, onSuccess }) {
         )}
 
         {error && (
-          <p className="evening-create-error" role="alert">
-            {error}
-          </p>
+          <Feedback compact message={error} />
         )}
 
         <div className="evening-create-actions">

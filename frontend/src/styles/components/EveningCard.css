@@ -1,14 +1,13 @@
 .evening-card {
   --evening-card-padding: var(--space-4);
   --evening-card-status-color: var(--color-border-strong);
+}
+
+.ui-card.evening-card {
   position: relative;
   overflow: hidden;
   padding: var(--evening-card-padding);
-  border: 1px solid var(--color-border);
   border-inline-start: 4px solid var(--evening-card-status-color);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-text);
   box-shadow: var(--shadow-sm);
 }
 
@@ -39,7 +38,7 @@
     transform var(--transition-fast);
 }
 
-.evening-card--with-photo {
+.ui-card.evening-card--with-photo {
   padding-block-start: 0;
 }
 
@@ -264,16 +263,37 @@
   justify-content: flex-end;
   gap: var(--space-1);
   margin: var(--space-3) -0.25rem -0.5rem;
-  padding-top: var(--space-2);
+  padding: var(--space-2) var(--space-1) 0;
+  width: calc(100% + var(--space-2));
+  border: 0;
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
   border-top: 1px solid var(--color-border);
   color: var(--color-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
 
+.evening-card__link-hint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.evening-card__footer,
+.evening-card .profile-image-preview-trigger {
+  position: relative;
+  z-index: 1;
+}
 .evening-card__footer {
   margin-top: var(--space-4);
 }
+.evening-card:has(.evening-card__link-hint:focus-visible) {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.evening-card__link-hint:focus-visible { outline: none; }
+
 
 @media (hover: hover) and (pointer: fine) {
   .evening-card--interactive:hover {

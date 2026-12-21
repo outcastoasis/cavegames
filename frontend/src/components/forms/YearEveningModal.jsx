@@ -1,3 +1,4 @@
+import Feedback from "../ui/Feedback";
 import { useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
 import SwissDateTimeInput from "./SwissDateTimeInput";
@@ -88,7 +89,7 @@ export default function YearEveningModal({
   };
 
   return (
-    <Dialog overlayClassName="year-evening-modal-overlay"
+    <Dialog panel overlayClassName="year-evening-modal-overlay"
       onClose={onClose} busy={submitting} initialFocusRef={firstFieldRef}
       aria-labelledby="year-evening-modal-title"
       className="year-evening-modal"
@@ -123,7 +124,7 @@ export default function YearEveningModal({
         ) : (
           <>
             <Field label="Spieljahr">
-              <select
+              <select className="ui-input ui-input--compact"
                 ref={firstFieldRef}
                 disabled={submitting}
                 onChange={(event) =>
@@ -155,7 +156,7 @@ export default function YearEveningModal({
             </Field>
 
             <Field label="Spielleiter">
-              <select
+              <select className="ui-input ui-input--compact"
                 disabled={submitting}
                 onChange={(event) =>
                   updateField("spielleiterId", event.target.value)
@@ -178,7 +179,7 @@ export default function YearEveningModal({
             </Field>
 
             <Field label="Ort">
-              <input
+              <input className="ui-input ui-input--compact"
                 disabled={submitting}
                 maxLength={120}
                 onChange={(event) =>
@@ -200,9 +201,7 @@ export default function YearEveningModal({
         )}
 
         {error && (
-          <p className="year-evening-modal__error" role="alert">
-            {error}
-          </p>
+          <Feedback compact message={error} />
         )}
 
         <div className="year-evening-modal__actions">

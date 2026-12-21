@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import YearPresentation from "../components/yearResults/YearPresentation";
@@ -19,6 +20,7 @@ export default function YearPresentationPage() {
   const [loadedResult, setLoadedResult] = useState(null);
   const result = loadedResult?.scope === scope ? loadedResult.data : null;
   const [loadError, setLoadError] = useState("");
+  useRouteLoading(!result && !loadError);
   const [revealError, setRevealError] = useState("");
   const [publishReady, setPublishReady] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);

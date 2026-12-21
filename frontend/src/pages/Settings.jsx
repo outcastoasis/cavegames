@@ -1,8 +1,9 @@
+import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
 import { requestMessage, waitWithSignal } from "../services/requestState";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Bell,
   BellOff,
@@ -21,6 +22,7 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Switch from "../components/ui/Switch";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { useAuth } from "../context/authState";
 import API from "../services/api";
 import {
@@ -100,27 +102,20 @@ export default function Settings() {
   const [pushState, setPushState] = useState(initialPushState);
   const [updatingPush, setUpdatingPush] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
-  const [pushTestMessage, setPushTestMessage] = useState("");
+  const [pushTestMessage, setPushTestMessage] = useState(null);
   const [preferences, setPreferences] = useState(initialPreferences);
   const [loadingPreferences, setLoadingPreferences] = useState(true);
+  useRouteLoading(loadingPreferences);
   const [savingPreference, setSavingPreference] = useState("");
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [toast, setToast] = useState("");
+  const [toast, setToast, dismissToast] = useToast();
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
-  const logoutTimerRef = useRef(null);
   const startRequest = useDataRequest();
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     setTitle("Einstellungen");
   }, [setTitle]);
-
-  useEffect(
-    () => () => {
-      window.clearTimeout(logoutTimerRef.current);
-    },
-    [],
-  );
 
   const loadSettings = useCallback(async ({ signal } = {}) => {
     const request = startRequest(signal);
@@ -155,7 +150,7 @@ export default function Settings() {
     if (updatingPush) return;
 
     setUpdatingPush(true);
-    setPushTestMessage("");
+    setPushTestMessage(null);
     try {
       const nextState = pushState.subscribed
         ? await disablePushNotifications()
@@ -170,7 +165,7 @@ export default function Settings() {
       setToast(
         error.response?.data?.error ||
           error.message ||
-          "Benachrichtigungseinstellung konnte nicht geändert werden.",
+          "Benachrichtigungseinstellung konnte nicht geändert werden.", "error", 0,
       );
 
       try {
@@ -187,12 +182,12 @@ export default function Settings() {
   const handlePushTest = async () => {
     if (testingPush) return;
     setTestingPush(true);
-    setPushTestMessage("");
+    setPushTestMessage(null);
     try {
       const result = await testPushNotification();
-      setPushTestMessage(result.message);
+      setPushTestMessage({ message: result.message, tone: "success" });
     } catch (error) {
-      setPushTestMessage(error.response?.data?.error || error.message || "Testversand fehlgeschlagen.");
+      setPushTestMessage({ message: error.response?.data?.error || error.message || "Testversand fehlgeschlagen.", tone: "error" });
       await loadSettings();
     } finally {
       setTestingPush(false);
@@ -215,7 +210,7 @@ export default function Settings() {
       setPreferences((current) => ({ ...current, [key]: previousValue }));
       setToast(
         error.response?.data?.error ||
-          "Benachrichtigungseinstellung konnte nicht gespeichert werden.",
+          "Benachrichtigungseinstellung konnte nicht gespeichert werden.", "error", 0,
       );
     } finally {
       setSavingPreference("");
@@ -224,8 +219,8 @@ export default function Settings() {
 
   const handlePasswordChanged = (message) => {
     setPasswordDialogOpen(false);
-    setToast(message || "Passwort geändert. Bitte melde dich erneut an.");
-    logoutTimerRef.current = window.setTimeout(() => logout(), 1600);
+    sessionStorage.setItem("cavegames:passwordChanged", message || "Passwort geändert. Bitte melde dich erneut an.");
+    logout();
   };
 
   const pushButtonText = !pushState.supported
@@ -245,7 +240,7 @@ export default function Settings() {
   return (
     <div className="page-shell page-shell--compact settings-page">
       <Feedback message={loadError} onRetry={() => loadSettings()} />
-      {toast && <Toast message={toast} onClose={() => setToast("")} />}
+      <Toast {...toast} onClose={dismissToast} />
 
       <section className="settings-section" aria-labelledby="settings-notifications-title">
         <div className="settings-section-heading">
@@ -281,9 +276,7 @@ export default function Settings() {
           </div>
 
           {pushState.serverConfigured === false && (
-            <p className="settings-notice settings-notice--warning">
-              Push ist auf dem Server nicht korrekt konfiguriert. VAPID-Einstellungen prüfen.
-            </p>
+            <Feedback compact tone="warning" message="Push ist auf dem Server nicht korrekt konfiguriert. VAPID-Einstellungen prüfen." />
           )}
           {pushState.subscribed && (
             <div className="settings-push-test">
@@ -293,17 +286,13 @@ export default function Settings() {
               <p>Sendet eine Testmitteilung nur an dieses Gerät.</p>
             </div>
           )}
-          {pushTestMessage && <p className="settings-notice" role="status">{pushTestMessage}</p>}
+          {pushTestMessage && <Feedback compact {...pushTestMessage} />}
 
           {pushState.needsIosInstallation && (
-            <p className="settings-notice">
-              Auf dem iPhone zuerst über „Zum Home-Bildschirm“ installieren.
-            </p>
+            <Feedback compact tone="info" message="Auf dem iPhone zuerst über «Zum Home-Bildschirm» installieren." />
           )}
           {pushState.permission === "denied" && (
-            <p className="settings-notice settings-notice--warning">
-              Push ist in den Browser-Einstellungen blockiert.
-            </p>
+            <Feedback compact tone="warning" message="Push ist in den Browser-Einstellungen blockiert." />
           )}
 
           <button

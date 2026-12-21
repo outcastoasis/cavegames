@@ -271,3 +271,100 @@ test("approved logout and external data-scope changes complete only after explic
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel("Benutzername", { exact: true })).toBeVisible();
 });
+
+test("admin confirmation displays a failed write inside the dialog and can retry", async ({ page }) => {
+  const state = await mockApi(page);
+  let attempts = 0;
+  await page.route(`**/api/games/${state.game._id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    attempts += 1;
+    if (attempts > 1) return route.fallback();
+    return route.fulfill({ status: 503, json: { error: "Archivierung vorübergehend nicht möglich." } });
+  });
+  await page.goto("/admin/games");
+  await page.getByRole("button", { name: `${state.game.name} archivieren` }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Archivieren", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Archivierung vorübergehend nicht möglich.");
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Archivieren", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".toast--success")).toContainText("Spiel archiviert");
+  expect(attempts).toBe(2);
+});
+
+test("year deletion carries its success toast to the year list", async ({ page }) => {
+  await mockApi(page);
+  let deleted = false;
+  await page.route("**/api/years/2026", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deleted = true;
+    return route.fulfill({ json: { message: "Jahr gelöscht" } });
+  });
+  await page.route("**/api/years", async (route) => {
+    if (!deleted || route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: [] });
+  });
+  await page.clock.install();
+  await page.goto("/admin/years/2026");
+  await page.getByRole("button", { name: "Jahr löschen", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Jahr löschen", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/years$/);
+  await expect(page.locator(".toast--success")).toContainText("Jahr gelöscht");
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(5500);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+test("password change hands its success notice to login after logout", async ({ page }) => {
+  const state = await mockApi(page);
+  await page.route("**/api/users/me/password", async (route) => {
+    state.signedOut = true;
+    return route.fulfill({ json: { message: "Passwort geändert. Bitte melde dich erneut an." } });
+  });
+  await page.clock.install();
+  await page.goto("/einstellungen");
+  await page.getByRole("button", { name: "Ändern", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Passwort ändern" });
+  await dialog.getByLabel("Aktuelles Passwort", { exact: true }).fill("bisherigesPasswort");
+  await dialog.getByLabel("Neues Passwort", { exact: true }).fill("neuesPasswort");
+  await dialog.getByLabel("Neues Passwort bestätigen", { exact: true }).fill("neuesPasswort");
+  await dialog.getByRole("button", { name: "Passwort ändern", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator(".toast--success")).toContainText("Passwort geändert.");
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(5500);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+test("game-catalog dialog keeps its heading and delays the loading indicator", async ({ page }) => {
+  await mockApi(page);
+  let release;
+  await page.goto(detail);
+  await expect(page.locator(".content-stage--route")).toHaveAttribute("data-ready", "true");
+  await page.route("**/api/games", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await new Promise((resolve) => { release = resolve; });
+    return route.fallback();
+  });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 100));
+  await page.getByRole("button", { name: "Spiel hinzufügen", exact: true }).evaluate((button) => button.click());
+  const dialog = page.getByRole("dialog", { name: "Spiel hinzufügen" });
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.clock.runFor(120);
+  await expect(dialog.getByText("Spiele werden geladen…")).toHaveCount(0);
+  await page.clock.runFor(70);
+  await expect(dialog.getByText("Spiele werden geladen…")).toBeVisible();
+  release();
+  await page.clock.runFor(100);
+  await expect(dialog.getByText("Spiele werden geladen…")).toBeVisible();
+  await page.clock.runFor(260);
+  await expect(dialog.getByRole("searchbox", { name: "Spiel suchen" })).toBeVisible();
+  await expect(dialog.getByText("Spiele werden geladen…")).toHaveCount(0);
+});

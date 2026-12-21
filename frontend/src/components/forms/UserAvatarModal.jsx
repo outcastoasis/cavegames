@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
+import useLoadingPresentation from "../../hooks/useLoadingPresentation";
 import {
   Check,
   ImagePlus,
@@ -24,7 +25,12 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
   );
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [galleryPresented, setGalleryPresented] = useState(false);
+  const presentation = useLoadingPresentation(loading && !galleryPresented);
+  useLayoutEffect(() => {
+    if (!presentation.waiting && !galleryPresented) setGalleryPresented(true);
+  }, [presentation.waiting, galleryPresented]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [galleryError, setGalleryError] = useState("");
@@ -164,7 +170,7 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
   );
 
   return (
-    <Dialog overlayClassName="admin-user-modal-overlay"
+    <Dialog panel overlayClassName="admin-user-modal-overlay"
       onClose={onClose} busy={busy}
       className="admin-user-modal avatar-modal"
       aria-labelledby="avatar-modal-title"
@@ -212,7 +218,7 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
               tile("keep", current.profileImageUrl, "Aktuell")}
             {tile("standard", defaultAvatar, "Standardbild")}
             {file && preview && tile("upload", preview, "Neues Bild")}
-            {images.map((image, index) =>
+            {!presentation.waiting && images.map((image, index) =>
               tile(
                 image.publicId,
                 image.thumbnail || image.url,
@@ -221,13 +227,13 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
             )}
           </div>
         </fieldset>
-        {loading && (
-          <span className="avatar-loading" role="status">
+        {presentation.showLoader && (
+          <span className="avatar-loading motion-reveal" role="status">
             <LoaderCircle size={20} className="avatar-spinner" /> Bilder
             werden geladen
           </span>
         )}
-        {!loading && !images.length && !galleryError && !cursor && (
+        {!presentation.waiting && !loading && !images.length && !galleryError && !cursor && (
           <p className="avatar-empty">Keine freien Profilbilder vorhanden.</p>
         )}
         <ModalError message={galleryError} />
@@ -235,7 +241,8 @@ export default function UserAvatarModal({ user, onClose, onSuccess }) {
           <Button
             fullWidth
             variant="ghost"
-            disabled={loading || busy}
+            disabled={busy || presentation.waiting}
+            busy={loading}
             onClick={() => loadImages(cursor)}
           >
             Weitere Bilder

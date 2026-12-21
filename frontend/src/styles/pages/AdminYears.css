@@ -159,8 +159,13 @@
 }
 
 .admin-year-card__open-indicator {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
-  color: var(--color-text-muted);
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 .admin-year-card__title > span {

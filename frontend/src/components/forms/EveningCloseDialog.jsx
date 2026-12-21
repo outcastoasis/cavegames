@@ -1,3 +1,4 @@
+import useLoadingPresentation from "../../hooks/useLoadingPresentation";
 import { useRef } from "react";
 import { ArrowDown, CalendarDays, CircleAlert, ClipboardCheck, Gamepad2, Image, Pencil, TriangleAlert, Users } from "lucide-react";
 import Button from "../ui/Button";
@@ -19,10 +20,11 @@ const corrections = {
 export default function EveningCloseDialog({ review, busy, onClose, onRetry, onConfirm, onCorrect }) {
   const titleRef = useRef(null);
   const { preview, loading, error } = review;
+  const presentation = useLoadingPresentation(loading && !preview);
 
   return (
-    <Dialog className="year-close-dialog evening-close-dialog" overlayClassName="year-close-overlay"
-      aria-labelledby="evening-close-title" initialFocusRef={titleRef} busy={busy} loading={loading} onClose={onClose}>
+    <Dialog panel className="year-close-dialog evening-close-dialog" overlayClassName="year-close-overlay"
+      aria-labelledby="evening-close-title" initialFocusRef={titleRef} busy={busy} loading={presentation.waiting} onClose={onClose}>
       <div className="year-close-dialog__header">
         <span aria-hidden="true"><ClipboardCheck size={23} /></span>
         <h2 id="evening-close-title" tabIndex={-1} ref={titleRef}>Abend prüfen</h2>
@@ -30,10 +32,12 @@ export default function EveningCloseDialog({ review, busy, onClose, onRetry, onC
 
       <div className="year-close-dialog__content">
         <Feedback message={error} onRetry={!preview ? onRetry : undefined} busy={busy} />
-        {loading && <div className="year-close-skeleton" role="status" aria-label="Abend wird geprüft">
-          <SkeletonBlock className="year-close-skeleton__body" />
+        {presentation.waiting && <div className="loading-region__placeholder">
+          {presentation.showLoader && <div className="year-close-skeleton" role="status" aria-label="Abend wird geprüft">
+            <SkeletonBlock className="year-close-skeleton__body" />
+          </div>}
         </div>}
-        {preview && <>
+        {preview && !presentation.waiting && <>
           {preview.blockers.length > 0 && (
             <section className="year-close-preview-section">
               <h3><CircleAlert size={17} aria-hidden="true" />Vor dem Abschluss korrigieren</h3>
@@ -95,7 +99,7 @@ export default function EveningCloseDialog({ review, busy, onClose, onRetry, onC
 
       <div className="year-close-dialog__actions">
         <Button variant="secondary" disabled={busy} onClick={onClose}>Zurück</Button>
-        <Button busy={busy} disabled={!preview || preview.blockers.length > 0} onClick={onConfirm}>
+        <Button busy={busy} disabled={presentation.waiting || !preview || preview.blockers.length > 0} onClick={onConfirm}>
           Abend abschliessen
         </Button>
       </div>

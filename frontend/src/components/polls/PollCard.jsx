@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight, CalendarDays, Check, CheckCircle2, Clock3,
-  LockKeyhole, MapPin, RefreshCw, UserRound, Users, Vote,
+  LockKeyhole, MapPin, UserRound, Users, Vote,
 } from "lucide-react";
 import API from "../../services/api";
 import { getConfirmation, subscribeConfirmation } from "../../services/pendingChanges";
 import usePendingChanges from "../../hooks/usePendingChanges";
 import AvatarStack from "../ui/AvatarStack";
 import Button from "../ui/Button";
+import Feedback from "../ui/Feedback";
 import Card from "../ui/Card";
 import StatusBadge from "../ui/StatusBadge";
 import { formatSwissDate, formatSwissTime } from "../../utils/swissDateTime";
@@ -186,12 +187,9 @@ export default function PollCard({ poll, user, readOnly = false, busy = false, o
         </div>}
       </div>
       {!readOnly && <>
-        {form.error && <div className="polls-feedback polls-feedback--error"
-          role={onSaveError ? "group" : "alert"} aria-label={onSaveError ? "Speicherfehler" : undefined}>
-          <p>{form.error}</p>
-          <Button variant="secondary" disabled={form.saving || busy} leadingIcon={<RefreshCw size={18} />} onClick={save}>Erneut versuchen</Button>
-          {form.conflict && <Button variant="secondary" disabled={form.saving || busy} onClick={onRefresh}>Neu laden</Button>}
-        </div>}
+        {form.error && <Feedback className="polls-feedback" message={form.error} announce={!onSaveError}
+          onRetry={save} retryLabel="Erneut versuchen" busy={form.saving || busy}
+          actions={form.conflict && <Button variant="secondary" disabled={form.saving || busy} onClick={onRefresh}>Neu laden</Button>} />}
         <div className="polls-save-status" role="status" aria-live="polite">
           {!changed && !form.saving && form.saved.status !== "pending" && <CheckCircle2 size={16} aria-hidden="true" />}
           {form.error ? "Nicht gespeichert – erneut versuchen" : form.saving || changed ? "Wird gespeichert…" :

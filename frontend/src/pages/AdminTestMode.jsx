@@ -12,6 +12,7 @@ import Card from "../components/ui/Card";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
 import API from "../services/api";
@@ -63,9 +64,11 @@ export default function AdminTestMode() {
   const { user } = useAuth();
   const { testMode } = useTestMode();
   const { setTitle } = useOutletContext();
-  const [pendingAction, setPendingAction] = useState(null);
+  const [pendingAction, setPendingActionState] = useState(null);
+  const [dialogError, setDialogError] = useState("");
+  const setPendingAction = (value) => { setDialogError(""); setPendingActionState(value); };
   const [busyAction, setBusyAction] = useState("");
-  const [toastMessage, setToastMessage] = useState("");
+  const [toastMessage, setToastMessage, dismissToast] = useToast();
 
   useEffect(() => {
     setTitle("Testmodus");
@@ -79,15 +82,14 @@ export default function AdminTestMode() {
     const action = testActions[pendingAction];
     if (!action || busyAction) return;
 
+    setDialogError("");
     setBusyAction(pendingAction);
     try {
       const response = await action.request();
       setPendingAction(null);
       setToastMessage(response.data.message || action.successText);
     } catch (error) {
-      setToastMessage(
-        error.response?.data?.error || "Aktion konnte nicht ausgeführt werden.",
-      );
+      setDialogError(error.response?.data?.error || "Aktion konnte nicht ausgeführt werden.");
     } finally {
       setBusyAction("");
     }
@@ -98,9 +100,7 @@ export default function AdminTestMode() {
 
   return (
     <div className="page-shell page-shell--compact admin-testmode-page">
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+      <Toast {...toastMessage} onClose={dismissToast} />
 
       <Card as="section" className="admin-testmode-intro" padding="md">
         <span className="admin-testmode-intro__icon" aria-hidden="true">
@@ -145,6 +145,7 @@ export default function AdminTestMode() {
       </section>
 
       <ConfirmDialog
+        error={dialogError}
         busy={Boolean(busyAction)}
         confirmLabel={selectedAction.confirmLabel}
         danger={selectedAction.tone === "danger" || pendingAction === "evenings"}

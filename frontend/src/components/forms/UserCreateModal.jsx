@@ -1,3 +1,4 @@
+import Feedback from "../ui/Feedback";
 import { useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
 import { UserPlus } from "lucide-react";
@@ -49,7 +50,7 @@ export default function UserCreateModal({ onClose, onSuccess }) {
   };
 
   return (
-    <Dialog overlayClassName="admin-user-modal-overlay"
+    <Dialog panel overlayClassName="admin-user-modal-overlay"
       onClose={onClose} busy={submitting} initialFocusRef={firstInputRef}
       aria-labelledby="user-create-title"
       className="admin-user-modal"
@@ -63,7 +64,7 @@ export default function UserCreateModal({ onClose, onSuccess }) {
 
       <form className="admin-user-modal-form" onSubmit={handleSubmit}>
         <Field label="Anzeigename">
-          <input
+          <input className="ui-input ui-input--compact"
             ref={firstInputRef}
             autoComplete="name"
             disabled={submitting}
@@ -75,7 +76,7 @@ export default function UserCreateModal({ onClose, onSuccess }) {
           />
         </Field>
         <Field label="Benutzername">
-          <input
+          <input className="ui-input ui-input--compact"
             autoCapitalize="none"
             autoComplete="username"
             disabled={submitting}
@@ -87,7 +88,7 @@ export default function UserCreateModal({ onClose, onSuccess }) {
           />
         </Field>
         <Field label="Passwort">
-          <input
+          <input className="ui-input ui-input--compact"
             autoComplete="new-password"
             disabled={submitting}
             minLength={6}
@@ -100,7 +101,7 @@ export default function UserCreateModal({ onClose, onSuccess }) {
           />
         </Field>
         <Field label="Rolle">
-          <select
+          <select className="ui-input ui-input--compact"
             disabled={submitting}
             name="role"
             onChange={handleChange}
@@ -145,9 +146,7 @@ export function Field({ children, label }) {
 
 export function ModalError({ message }) {
   return message ? (
-    <p className="admin-user-modal-error" role="alert">
-      {message}
-    </p>
+    <Feedback compact message={message} />
   ) : null;
 }
 

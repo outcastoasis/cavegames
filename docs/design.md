@@ -50,7 +50,7 @@ spacing:
 
 layout:
   mobile-first: true
-  min-supported-width: 360px
+  min-supported-width: 320px
   content-max-width: 1200px
 
 interaction:
@@ -190,7 +190,11 @@ Avoid unnecessary nested cards.
 
 Cards that are fully interactive must also look interactive. On mobile, use a
 clear, concise affordance such as `Ansehen`, `Details` or `Öffnen` with a
-directional icon when the click behavior would otherwise be unclear.
+directional icon when the click behavior would otherwise be unclear. Evening
+cards use a visible `Details` or `Zur Umfrage` link and extend its hit area over
+the card. Profile image previews and footer actions remain independent controls.
+Year and profile result navigation also uses native links; cards without an
+available destination have no opening action.
 
 ## Buttons
 
@@ -265,6 +269,11 @@ could be misunderstood.
 
 ## Reusable UI Patterns
 
+The runtime design tokens live in `frontend/src/styles/foundations/tokens.css`.
+Load the foundation and shared form styles at the application entry point.
+Page styles may arrange components and define page-specific layouts. Scope
+page rules to their own classes, and use semantic tokens for recurring styles.
+
 Use the shared React UI components instead of recreating their appearance in a
 page stylesheet:
 
@@ -276,6 +285,12 @@ page stylesheet:
 - `ActionNotice`: contextual tasks, warnings and informational actions
 - `SegmentedControl`: a small set of mutually exclusive choices
 - `Switch`: binary settings that take effect independently
+- `Feedback`: persistent errors, warnings and information, with optional retry
+  and dismissal; compact form feedback can retain an input description ID
+- `Toast`: time-limited action feedback, with optional persistent action
+- `Dialog` and `ConfirmDialog`: shared overlay, focus and panel styling
+- Shared `ui-input` and `ui-input--compact` classes: text fields, selects and
+  textareas with consistent interaction states
 
 Use the shared domain components for recurring game-night behavior:
 
@@ -355,7 +370,9 @@ styling; an explicit decline uses error styling. Icons and `aria-pressed`
 communicate the selection in addition to color. The server supplies the current
 user's `participation.status` and `participation.canEdit` for all three pages.
 Allow answers on the event day until a game exists; hide the control without
-explanatory text when it is unavailable. The current leader cannot decline.
+explanatory text when it is unavailable. The current leader cannot decline. Home, the evening list and evening details
+use the same participation mutation with the existing write lock, error feedback
+and page-specific refresh. Only the state returned by the server is displayed.
 
 In evening details, show explicit declines to the leader and admins as compact
 text prefixed with `Nicht dabei:`. Do not add an unanswered-users list. Roster
@@ -573,6 +590,46 @@ native `beforeunload` remains responsible for browser reload and tab closing.
 
 ## Feedback & States
 
+### Motion and loading presentation
+
+Use the shared content stage for route modules and their primary data. Report
+primary data readiness with the route loading hook, including empty and failed
+results. Fetch immediately when the destination mounts. The header and bottom navigation remain available during a dashboard route
+change. Hidden destination content is inert until it can be presented. Retain
+a brief visual copy of the previously rendered screen, including its scroll
+position and title, while the destination loads. The copy is isolated in a
+closed shadow root and is inert and hidden from assistive technology. The
+previous route itself unmounts normally. Never retain that visual across a
+user, role or test-data scope change. The active navigation item immediately
+represents the selected destination; its title appears with the new content
+or loading screen.
+
+Show the dashboard route loader only after 250 ms of waiting. If the new page is ready
+sooner, fade directly from the previous screen into the destination. Slower
+dashboard navigation fades the previous visual out over 160 ms, then keeps
+the loading screen for at least 450 ms from its appearance. Standalone and
+local data-dependent sections use a 180 ms delay and a 350 ms minimum, with placeholders sized
+for the surrounding layout. Local loading presentation yields to the initial
+page stage; refreshes retain visible data and use the existing pull-to-refresh
+sequence. Busy buttons lock immediately and announce their busy state; their
+visual spinner appears only after 180 ms, with a brief fade.
+
+Main destinations fade in over 220 ms. Entering an evening or year detail
+uses a small 12px horizontal movement from the right; returning from a detail
+uses the corresponding movement from the left. Peer navigation uses a fade.
+Changes to search parameters keep the current scroller position; explicit
+poll links focus their destination once visible. Data-tab, image-gallery, ledger and chart changes use a subtle 180 ms reveal. Native disclosures retain their accessible
+controls and reveal their expanded content. Dialogs share a 180 ms overlay
+fade and gentle vertical entrance, retaining their existing focus and
+confirmation behaviour. Preserve the dedicated year-end presentation and
+its deliberately choreographed effects.
+
+Use opacity and transform animations, and avoid changing the size of
+interactive targets during transitions. Respect reduced-motion preferences.
+Skip decorative fades and translations in reduced-motion mode; the loading
+thresholds also prevent short flashes in that mode.
+
+
 The dashboard owns one vertically scrolling content region between the fixed
 header and navigation. Keep the refresh header beside the scroll region and
 animate its inner content wrapper only. Dialogs lock this region as well as the
@@ -617,8 +674,23 @@ uploads 120 seconds and backup operations retain their explicit 180 seconds.
 Do not automatically repeat writes after network errors. Missing confirmation
 does not prove that a write failed. Distinguish failed reads after successful
 writes from failures of the writes themselves. Error feedback persists until
-resolved or dismissed; shared toasts are dismissible and remain visible by
-default. Respect reduced motion and announce status without moving focus.
+resolved or dismissed. The shared Toast automatically closes after five seconds
+for success and information, or eight seconds for brief warning and error
+messages. All toasts can be dismissed explicitly. Use duration 0 for critical
+errors, an ongoing operation or a required retry action. Action toasts are
+persistent by default. The timer restarts for new notifications, including
+identical text, and pauses when hovered, focused, in a hidden tab or covered
+by an active dialog. Timed toasts show a thin remaining-time indicator at
+the bottom, synchronised with the timer and its pause state. New messages
+fade in with a small upward movement. Expired, dismissed and resolved
+notifications fade down over 160 ms; the logical dismissal takes effect
+immediately and the exiting surface cannot trigger an action. Persistent
+toasts have no countdown. Reduced motion uses a discrete time indicator
+and immediate dismissal. The poll save-error popup remains persistent while its
+inline feedback and draft are retained. Errors from actions in open confirmation
+dialogs appear inside those dialogs. Success messages for year deletion and
+password changes are handed to the destination page. Respect reduced motion
+and announce status without moving focus.
 
 Browser regression coverage uses isolated mocked APIs at 320, 390 and 1280
 pixels, including actual Chrome touch events. Before a mobile release, also

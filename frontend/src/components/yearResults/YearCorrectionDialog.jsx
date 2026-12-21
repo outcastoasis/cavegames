@@ -75,7 +75,7 @@ export default function YearCorrectionDialog({ evening, revision, onClose, onSav
     }
   }
 
-  return <><Dialog className="year-close-dialog year-correction-dialog" aria-labelledby={`${key}-title`}
+  return <><Dialog panel className="year-close-dialog year-correction-dialog" aria-labelledby={`${key}-title`}
     initialFocusRef={title} busy={busy} onClose={onClose}>
     <header><h2 ref={title} tabIndex={-1} id={`${key}-title`}>Abendresultat korrigieren</h2>
       <p>{formatSwissDate(evening.date, { dateStyle: "long" })}</p></header>

@@ -1,3 +1,4 @@
+import Feedback from "./ui/Feedback";
 import { useRef, useState } from "react";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Dialog from "./ui/Dialog";
@@ -232,9 +233,7 @@ export default function EveningPhotoSection({
       )}
 
       {error && (
-        <p className="evening-photo-error" role="alert">
-          {error}
-        </p>
+        <Feedback compact message={error} />
       )}
 
       <ConfirmDialog

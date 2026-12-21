@@ -1,9 +1,9 @@
+import Feedback from "../ui/Feedback";
 import { useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
 import { KeyRound } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
-import "../../styles/components/Modal.css";
 import "../../styles/components/PasswordChangeDialog.css";
 
 export default function PasswordChangeDialog({ onClose, onSuccess }) {
@@ -44,9 +44,9 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
   };
 
   return (
-    <Dialog overlayClassName="modal-overlay password-dialog-overlay"
+    <Dialog panel
       onClose={onClose} busy={busy} initialFocusRef={currentPasswordRef}
-      className="modal password-dialog"
+      className="password-dialog"
       aria-labelledby="password-dialog-title"
     >
       <div className="password-dialog-heading">
@@ -59,12 +59,12 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
         </div>
       </div>
 
-      <form className="modal-form" onSubmit={handleSubmit}>
+      <form className="password-dialog-form" onSubmit={handleSubmit}>
         <label htmlFor="current-password">Aktuelles Passwort</label>
         <input
           ref={currentPasswordRef}
           id="current-password"
-          className="input"
+          className="ui-input"
           type="password"
           autoComplete="current-password"
           value={currentPassword}
@@ -75,7 +75,7 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
         <label htmlFor="new-password">Neues Passwort</label>
         <input
           id="new-password"
-          className="input"
+          className="ui-input"
           type="password"
           autoComplete="new-password"
           value={newPassword}
@@ -86,7 +86,7 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
         <label htmlFor="confirm-password">Neues Passwort bestätigen</label>
         <input
           id="confirm-password"
-          className="input"
+          className="ui-input"
           type="password"
           autoComplete="new-password"
           value={confirmation}
@@ -95,12 +95,10 @@ export default function PasswordChangeDialog({ onClose, onSuccess }) {
         />
 
         {error && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
+          <Feedback compact message={error} />
         )}
 
-        <div className="modal-actions">
+        <div className="password-dialog-actions">
           <Button
             onClick={onClose}
             disabled={busy}

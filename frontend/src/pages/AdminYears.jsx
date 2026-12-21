@@ -1,8 +1,9 @@
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, useNavigate, useOutletContext } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import {
   CalendarCheck2,
   CalendarDays,
@@ -20,6 +21,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
 import API from "../services/api";
@@ -42,19 +44,29 @@ export default function AdminYears() {
   const { user } = useAuth();
   const { testMode } = useTestMode();
   const navigate = useNavigate();
+  const location = useLocation();
   const { setTitle } = useOutletContext();
   const [years, setYears] = useState([]);
   const [newYear, setNewYear] = useState("");
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
   const [closeState, setCloseState] = useState(null);
+  const [closeError, setCloseError] = useState("");
   const [closing, setClosing] = useState(false);
-  const [activateTarget, setActivateTarget] = useState(null);
+  const [activateTarget, setActivateTargetState] = useState(null);
+  const [activateTargetError, setActivateTargetError] = useState("");
+  const setActivateTarget = (value) => { setActivateTargetError(""); setActivateTargetState(value); };
   const [activating, setActivating] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteTarget, setDeleteTargetState] = useState(null);
+  const [deleteTargetError, setDeleteTargetError] = useState("");
+  const setDeleteTarget = (value) => { setDeleteTargetError(""); setDeleteTargetState(value); };
   const [deleting, setDeleting] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
+  const [toastMessage, setToastMessage, dismissToast] = useToast(location.state?.toast);
+  useEffect(() => {
+    if (location.state?.toast) navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
 
   const startRequest = useDataRequest();
   const fetchYears = useCallback(async ({ showLoader = false, signal } = {}) => {
@@ -108,7 +120,7 @@ export default function AdminYears() {
     event.preventDefault();
     const parsedYear = Number(newYear);
     if (!Number.isInteger(parsedYear) || parsedYear < 1900 || parsedYear > 2200) {
-      setToastMessage("Bitte ein gültiges Jahr eingeben.");
+      setToastMessage("Bitte ein gültiges Jahr eingeben.", "warning");
       return;
     }
 
@@ -120,7 +132,7 @@ export default function AdminYears() {
       setToastMessage(`Jahr ${parsedYear} als geplant angelegt`);
     } catch (error) {
       setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht erstellt werden.",
+        error.response?.data?.error || "Jahr konnte nicht erstellt werden.", "error", 0,
       );
     } finally {
       setCreating(false);
@@ -130,6 +142,7 @@ export default function AdminYears() {
   const handleActivateYear = async () => {
     if (!activateTarget || activating) return;
 
+    setActivateTargetError("");
     setActivating(true);
     try {
       const response = await API.post(`/years/${activateTarget.year}/activate`);
@@ -137,16 +150,14 @@ export default function AdminYears() {
       await fetchYears();
       setToastMessage(response.data.message || "Jahr aktiviert");
     } catch (error) {
-      setActivateTarget(null);
-      setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht aktiviert werden.",
-      );
+      setActivateTargetError(error.response?.data?.error || "Jahr konnte nicht aktiviert werden.");
     } finally {
       setActivating(false);
     }
   };
 
   const handleOpenClosePreview = async (year) => {
+    setCloseError("");
     setCloseState({ year, loading: true, preview: null });
     try {
       const response = await API.get(`/years/${year}/close-preview`);
@@ -155,7 +166,7 @@ export default function AdminYears() {
       setCloseState(null);
       setToastMessage(
         error.response?.data?.error ||
-          "Abschlussprüfung konnte nicht geladen werden.",
+          "Abschlussprüfung konnte nicht geladen werden.", "error", 0,
       );
     }
   };
@@ -163,6 +174,7 @@ export default function AdminYears() {
   const handleCloseYear = async () => {
     if (!closeState?.preview?.canClose || closing) return;
 
+    setCloseError("");
     setClosing(true);
     try {
       const response = await API.post(`/years/${closeState.year}/close`);
@@ -177,9 +189,7 @@ export default function AdminYears() {
           preview: error.response.data.preview,
         }));
       }
-      setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht abgeschlossen werden.",
-      );
+      setCloseError(error.response?.data?.error || "Jahr konnte nicht abgeschlossen werden.");
     } finally {
       setClosing(false);
     }
@@ -188,6 +198,7 @@ export default function AdminYears() {
   const handleDeleteYear = async () => {
     if (!deleteTarget || deleting) return;
 
+    setDeleteTargetError("");
     setDeleting(true);
     try {
       const response = await API.delete(`/years/${deleteTarget.year}`);
@@ -197,9 +208,7 @@ export default function AdminYears() {
       setDeleteTarget(null);
       setToastMessage(response.data.message || "Jahr gelöscht");
     } catch (error) {
-      setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht gelöscht werden.",
-      );
+      setDeleteTargetError(error.response?.data?.error || "Jahr konnte nicht gelöscht werden.");
     } finally {
       setDeleting(false);
     }
@@ -207,9 +216,7 @@ export default function AdminYears() {
 
   return (
     <div className="page-shell admin-years-page">
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+      <Toast {...toastMessage} onClose={dismissToast} />
 
       <div className="admin-years-toolbar">
         <div className="admin-years-count">
@@ -283,7 +290,7 @@ export default function AdminYears() {
               onActivate={() => setActivateTarget(year)}
               onClose={() => handleOpenClosePreview(year.year)}
               onDelete={() => setDeleteTarget(year)}
-              onOpen={() => navigate(`/admin/years/${year.year}`)}
+              to={`/admin/years/${year.year}`}
               year={year}
             />
           ))}
@@ -291,6 +298,7 @@ export default function AdminYears() {
       )}
 
       <YearCloseDialog
+        error={closeError}
         busy={closing}
         loading={Boolean(closeState?.loading)}
         onClose={() => setCloseState(null)}
@@ -302,6 +310,7 @@ export default function AdminYears() {
 
       <ConfirmDialog
         busy={activating}
+        error={activateTargetError}
         confirmLabel="Jahr aktivieren"
         icon={<CirclePlay size={24} />}
         onCancel={() => setActivateTarget(null)}
@@ -315,6 +324,7 @@ export default function AdminYears() {
 
       <ConfirmDialog
         busy={deleting}
+        error={deleteTargetError}
         confirmLabel="Jahr löschen"
         danger
         icon={<Trash2 size={24} />}
@@ -342,7 +352,7 @@ function YearCard({
   onActivate,
   onClose,
   onDelete,
-  onOpen,
+  to,
   year,
 }) {
   const counts = { ...emptyStatusCounts, ...year.statusCounts };
@@ -357,11 +367,9 @@ function YearCard({
       className={`admin-year-card admin-year-card--${yearStatus}`}
       padding="md"
     >
-      <button
+      <Link to={to}
         aria-label={`Details zum Spieljahr ${year.year} öffnen`}
         className="admin-year-card__open"
-        onClick={onOpen}
-        type="button"
       />
 
       <div className="admin-year-card__header">
@@ -374,11 +382,9 @@ function YearCard({
             label={yearStatusMeta.label}
             tone={yearStatusMeta.tone}
           />
-          <ChevronRight
-            aria-hidden="true"
-            className="admin-year-card__open-indicator"
-            size={19}
-          />
+          <span className="admin-year-card__open-indicator" aria-hidden="true">
+            Details <ChevronRight size={19} />
+          </span>
         </div>
       </div>
 

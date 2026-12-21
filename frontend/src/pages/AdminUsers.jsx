@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
@@ -28,6 +29,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
 import API from "../services/api";
@@ -53,14 +55,17 @@ export default function AdminUsers() {
   const { setTitle } = useOutletContext();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editUser, setEditUser] = useState(null);
   const [avatarUser, setAvatarUser] = useState(null);
   const [passwordUser, setPasswordUser] = useState(null);
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmAction, setConfirmActionState] = useState(null);
+  const [dialogError, setDialogError] = useState("");
+  const setConfirmAction = (value) => { setDialogError(""); setConfirmActionState(value); };
   const [actionBusy, setActionBusy] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
+  const [toastMessage, setToastMessage, dismissToast] = useToast();
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(initialFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -149,6 +154,7 @@ export default function AdminUsers() {
     if (!confirmAction || actionBusy) return;
     const { type, targetUser } = confirmAction;
 
+    setDialogError("");
     setActionBusy(true);
     try {
       if (type === "delete") {
@@ -156,7 +162,7 @@ export default function AdminUsers() {
         setUsers((current) =>
           current.filter((item) => item._id !== targetUser._id),
         );
-        setToastMessage(response.data.warning || "Benutzer endgültig gelöscht");
+        setToastMessage(response.data.warning || "Benutzer endgültig gelöscht", response.data.warning ? "warning" : "success");
       } else if (type === "deactivate" || type === "reactivate") {
         await API.patch(`/users/${targetUser._id}`, {
           active: type === "reactivate",
@@ -178,18 +184,17 @@ export default function AdminUsers() {
         if (targetUser._id === user._id) {
           setUser((current) => ({ ...current, profileImageUrl: null }));
         }
-        setToastMessage(response.data.warning || "Profilbild entfernt");
+        setToastMessage(response.data.warning || "Profilbild entfernt", response.data.warning ? "warning" : "success");
       }
       setConfirmAction(null);
     } catch (error) {
-      setToastMessage(
-        error.response?.data?.error ||
-          "Die Aktion konnte nicht gespeichert werden.",
-      );
+      const message = error.response?.data?.error ||
+          "Die Aktion konnte nicht gespeichert werden.";
       if (error.response?.status === 409) {
+        setToastMessage(message, "error", 0);
         setConfirmAction(null);
         await fetchUsers();
-      }
+      } else setDialogError(message);
     } finally {
       setActionBusy(false);
     }
@@ -197,9 +202,7 @@ export default function AdminUsers() {
 
   return (
     <div className="page-shell admin-users-page">
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+      <Toast {...toastMessage} onClose={dismissToast} />
 
       <div className="admin-users-toolbar">
         <div className="admin-users-count">
@@ -437,7 +440,7 @@ export default function AdminUsers() {
       {avatarUser && <UserAvatarModal user={avatarUser} onClose={() => setAvatarUser(null)} onSuccess={async (result, userId) => {
         if (userId === user._id) setUser((current) => ({ ...current, profileImageUrl: result.url }));
         await fetchUsers();
-        setToastMessage(result.warning || "Profilbild aktualisiert");
+        setToastMessage(result.warning || "Profilbild aktualisiert", result.warning ? "warning" : "success");
       }} />}
       {passwordUser && (
         <UserPasswordResetDialog
@@ -451,6 +454,7 @@ export default function AdminUsers() {
       )}
 
       <ConfirmDialog
+        error={dialogError}
         busy={actionBusy}
         confirmLabel={actionLabels[confirmAction?.type]?.confirm}
         danger={confirmAction?.type === "delete"}

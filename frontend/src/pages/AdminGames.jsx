@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
@@ -26,6 +27,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { SkeletonBlock } from "../components/ui/Skeleton";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { useAuth } from "../context/authState";
 import { useTestMode } from "../context/testMode";
@@ -70,13 +72,16 @@ export default function AdminGames() {
   const [view, setView] = useState("games");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
   const [formGame, setFormGame] = useState(undefined);
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmAction, setConfirmActionState] = useState(null);
+  const [dialogError, setDialogError] = useState("");
+  const setConfirmAction = (value) => { setDialogError(""); setConfirmActionState(value); };
   const [statusFilter, setStatusFilter] = useState("available");
   const [actionBusy, setActionBusy] = useState(false);
   const [previewGame, setPreviewGame] = useState(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast, dismissToast] = useToast();
 
   const startRequest = useDataRequest();
   const fetchGames = useCallback(async ({ showLoader = false, signal } = {}) => {
@@ -131,13 +136,14 @@ export default function AdminGames() {
   const handleConfirmedAction = async () => {
     if (!confirmAction || actionBusy) return;
     const { type, game } = confirmAction;
+    setDialogError("");
     setActionBusy(true);
 
     try {
       if (type === "delete") {
         const response = await API.delete(`/games/${game._id}`);
         setGames((current) => current.filter((item) => item._id !== game._id));
-        setToast(response.data.warning || "Spiel endgültig gelöscht");
+        setToast(response.data.warning || "Spiel endgültig gelöscht", response.data.warning ? "warning" : "success");
       } else {
         const response = await API.patch(`/games/${game._id}`, {
           archived: type === "archive",
@@ -149,13 +155,12 @@ export default function AdminGames() {
       }
       setConfirmAction(null);
     } catch (error) {
-      setToast(
-        error.response?.data?.error || "Die Aktion konnte nicht gespeichert werden.",
-      );
+      const message = error.response?.data?.error || "Die Aktion konnte nicht gespeichert werden.";
       if (error.response?.status === 409) {
+        setToast(message, "error", 0);
         setConfirmAction(null);
         await fetchGames();
-      }
+      } else setDialogError(message);
     } finally {
       setActionBusy(false);
     }
@@ -163,7 +168,7 @@ export default function AdminGames() {
 
   return (
     <div className="page-shell admin-games-page">
-      {toast && <Toast message={toast} onClose={() => setToast("")} />}
+      <Toast {...toast} onClose={dismissToast} />
       <SegmentedControl ariaLabel="Spieleverwaltung" value={view} onChange={setView} options={[
         { value: "games", label: "Spiele", icon: <Gamepad2 size={18} /> },
         { value: "categories", label: "Kategorien", icon: <Tag size={18} /> },
@@ -327,6 +332,7 @@ export default function AdminGames() {
       )}
 
       <ConfirmDialog
+        error={dialogError}
         busy={actionBusy}
         confirmLabel={actionLabels[confirmAction?.type]?.confirm}
         danger={confirmAction?.type === "delete"}

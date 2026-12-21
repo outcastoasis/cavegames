@@ -83,6 +83,10 @@
   position: relative;
 }
 
+.ui-button__label, .ui-button__icon > :not(.ui-button__spinner), .ui-button--icon-only > svg {
+  transition: opacity var(--motion-enter);
+}
+
 .ui-button--busy-centered > :not(.ui-button__spinner),
 .ui-button__icon--busy > :not(.ui-button__spinner) {
   opacity: 0;
@@ -94,7 +98,10 @@
   display: grid;
   place-items: center;
   pointer-events: none;
+  animation: button-spinner-in var(--motion-enter) both;
 }
+
+@keyframes button-spinner-in { from { opacity: 0; } to { opacity: 1; } }
 
 .ui-button__spinner .spinner {
   border-color: color-mix(in srgb, currentColor 25%, transparent);
@@ -136,7 +143,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-button {
+  .ui-button, .ui-button__label, .ui-button__icon > :not(.ui-button__spinner), .ui-button--icon-only > svg {
     transition: none;
   }
+  .ui-button__spinner { animation: none; }
 }

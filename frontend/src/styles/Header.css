@@ -1,5 +1,3 @@
-@import "./variables.css";
-
 .header {
   position: fixed;
   top: 0;
@@ -72,10 +70,10 @@
   top: calc(100% + 0.75rem);
   right: 0;
   background: white;
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-overlay);
-  padding: var(--spacing-s);
+  padding: var(--space-2);
   z-index: 3;
   width: min(300px, calc(100vw - 1rem));
   max-height: calc(
@@ -90,9 +88,9 @@
   min-height: var(--control-height-sm);
   display: flex;
   align-items: center;
-  padding: var(--spacing-s);
+  padding: var(--space-2);
   border: 0;
-  border-radius: var(--border-radius-sm);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -113,9 +111,9 @@
 .header-popup-icon {
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  border-radius: var(--border-radius-full);
+  border-radius: var(--radius-full);
   padding: 0.4rem;
-  margin-right: var(--spacing-s);
+  margin-right: var(--space-2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -124,7 +122,7 @@
 .header-popup-texts {
   display: flex;
   flex-direction: column;
-  font-size: var(--font-size-small);
+  font-size: var(--font-size-sm);
 }
 
 .header-popup-label {
@@ -138,8 +136,8 @@
 }
 
 .header-popup-section-label {
-  margin: var(--spacing-s) var(--spacing-s) 0.2rem;
-  padding-top: var(--spacing-s);
+  margin: var(--space-2) var(--space-2) 0.2rem;
+  padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-muted);
   font-size: 0.68rem;
@@ -150,7 +148,7 @@
 
 .header-popup-divider {
   height: 1px;
-  margin: var(--spacing-s) 0;
+  margin: var(--space-2) 0;
   background: var(--color-border);
 }
 

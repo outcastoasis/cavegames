@@ -219,9 +219,12 @@ spielabend-app/
 │   │   │   └── useModal.js
 │   │   │
 │   │   ├── styles/
-│   │   │   ├── variables.css
-│   │   │   ├── global.css
+│   │   │   ├── foundations/
+│   │   │   │   ├── tokens.css
+│   │   │   │   └── base.css
 │   │   │   ├── components/
+│   │   │   │   └── Form.css
+│   │   │   ├── layouts/
 │   │   │   └── pages/
 │   │   │
 │   │   ├── services/
@@ -263,11 +266,15 @@ spielabend-app/
 
 ## 🎨 Designkonzept
 
-- **Stil:** „Friendly Play“ (angelehnt an Kahoot & Duolingo)
-- **Farben:** Violett (Primary) • Türkis (Secondary) • Gelb (Accent) • Hellgrau (Background)
+- **Stil:** Freundliche, übersichtliche mobile Oberfläche mit dezenten Spielmotiven.
+- **Farben:** Violett als Hauptfarbe, helle neutrale Flächen und semantische Farben für Erfolg, Warnungen und Fehler.
 - **Schrift:** [Poppins](https://fonts.google.com/specimen/Poppins)
 - **Navigation:** Bottom-Navigation mit Lucide-Icons
-- **UI:** Runde Karten, grosse Buttons, Bild-Uploads mit Vorschau
+- **UI:** Gemeinsame Karten, Buttons, Formularfelder, Dialoge und Rückmeldungen.
+- **Übergänge:** Ruhiger Seitenwechsel mit kurz sichtbarer vorheriger Ansicht, dezente Richtungswechsel bei Detailansichten und verzögerte Ladeanzeigen mit Mindestdauer.
+- **Toasts:** Automatische Anzeigezeit von fünf Sekunden für normale Hinweise und Bestätigungen, acht Sekunden für kurzzeitige Warnungen und Fehler. Wichtige Fehler und Meldungen mit Wiederholungsaktion bleiben verfügbar. Zeitlich begrenzte Meldungen zeigen eine pausierende Ablaufleiste und werden kurz ausgeblendet.
+
+Die Gestaltungsregeln und Komponenten sind im [Cavegames-Designsystem](docs/design.md) dokumentiert. Die gemeinsamen CSS-Tokens liegen in `frontend/src/styles/foundations/tokens.css`.
 
 ---
 

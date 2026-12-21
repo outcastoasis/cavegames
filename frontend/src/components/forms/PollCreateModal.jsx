@@ -1,3 +1,4 @@
+import Feedback from "../ui/Feedback";
 import { useState } from "react";
 import Dialog from "../ui/Dialog";
 import SwissDateTimeInput from "./SwissDateTimeInput";
@@ -87,7 +88,7 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess, poll })
   };
 
   return (
-    <Dialog overlayClassName="poll-modal-overlay"
+    <Dialog panel overlayClassName="poll-modal-overlay"
       onClose={onClose} busy={submitting}
       aria-labelledby="poll-modal-title"
       className="poll-modal"
@@ -157,9 +158,7 @@ export default function PollCreateModal({ onClose, eveningId, onSuccess, poll })
         )}
 
         {error && (
-          <p className="poll-error-text" role="alert">
-            {error}
-          </p>
+          <Feedback compact message={error} />
         )}
 
         <div className="poll-modal-actions">

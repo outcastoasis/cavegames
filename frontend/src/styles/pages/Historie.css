@@ -156,3 +156,5 @@
     padding-block: var(--space-8) 4rem;
   }
 }
+
+.historie-loading-region { --loading-placeholder-height: 5.5rem; }

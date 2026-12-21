@@ -100,7 +100,7 @@ test("expired push test shows the failure and offers registration repair", async
   state.error = "Das Push-Abonnement ist abgelaufen. Bitte Push erneut aktivieren.";
   await page.goto("/einstellungen");
   await page.getByRole("button", { name: "Testbenachrichtigung senden" }).click();
-  await expect(page.getByRole("region", { name: "Benachrichtigungen", exact: true }).getByRole("status")).toContainText("abgelaufen");
+  await expect(page.getByRole("region", { name: "Benachrichtigungen", exact: true }).getByRole("alert")).toContainText("abgelaufen");
   await expect(page.getByRole("button", { name: "Erneut aktivieren" })).toBeEnabled();
 });
 

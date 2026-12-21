@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Compass, House, LogIn, RefreshCw, TriangleAlert } from "lucide-react";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../../context/authState";
+import { useRouteReady } from "../../context/contentStage";
 import Button from "./Button";
 import Card from "./Card";
 import "../../styles/components/PageProblem.css";
@@ -12,14 +13,15 @@ export default function PageProblem({ status = 404, standalone = false, onRetry 
   const location = useLocation();
   const setTitle = useOutletContext()?.setTitle;
   const heading = useRef(null);
+  const routeReady = useRouteReady();
   const notFound = status === 404;
   const title = notFound ? "Seite nicht gefunden" : "Seite konnte nicht angezeigt werden";
   const Container = standalone ? "main" : "div";
 
   useEffect(() => {
     setTitle?.("Cavegames");
-    heading.current?.focus({ preventScroll: true });
-  }, [setTitle, title]);
+    if (routeReady) heading.current?.focus({ preventScroll: true });
+  }, [setTitle, title, routeReady]);
 
   return <Container className={`page-shell page-shell--compact page-problem${standalone ? " page-problem--standalone" : ""}`}>
     <Card as="section" className="page-problem__card" aria-labelledby="page-problem-title">

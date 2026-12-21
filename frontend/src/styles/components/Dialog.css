@@ -1,6 +1,7 @@
 .ui-dialog-overlay {
   position: fixed;
   inset: 0;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11,6 +12,7 @@
   background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(2px);
   overscroll-behavior: contain;
+  animation: dialog-overlay-in var(--motion-enter) backwards;
 }
 
 .ui-dialog-overlay > .ui-dialog {
@@ -19,6 +21,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
+  animation: dialog-panel-in var(--motion-enter) backwards;
+}
+
+.ui-dialog--panel {
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
 
 .ui-dialog:focus-visible {
@@ -35,3 +46,15 @@
 
 /* Keep persistent background feedback from covering the active dialog. */
 body > .toast[inert] { visibility: hidden; }
+
+@keyframes dialog-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes dialog-panel-in {
+  from { opacity: 0; transform: translateY(var(--space-2)); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog-overlay, .ui-dialog-overlay > .ui-dialog { animation: none; }
+}

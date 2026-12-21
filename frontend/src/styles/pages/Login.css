@@ -70,26 +70,8 @@
 }
 
 .login-input {
-  display: block;
-  width: 100%;
-  min-width: 0;
   min-height: var(--control-height-md);
-  padding: 0.7rem var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.login-input:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: var(--focus-ring);
-}
-
-.login-input[aria-invalid="true"] {
-  border-color: var(--color-error);
+  padding-block: 0.7rem;
 }
 
 .login-password-wrap { position: relative; min-width: 0; }
@@ -99,17 +81,6 @@
   top: 50%;
   right: 2px;
   translate: 0 -50%;
-}
-
-.login-error {
-  margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--color-error-soft);
-  color: var(--color-error);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-body);
-  overflow-wrap: anywhere;
 }
 
 .login-announcement {

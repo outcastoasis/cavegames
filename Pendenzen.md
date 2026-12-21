@@ -120,8 +120,32 @@ Nachkorrektur zur Terminauswahl: Alle drei Terminformulare verwenden ein kombini
 - [x] **Spielbeschreibungen in Abenddetails zugänglich machen.**
       Die Beschreibung wird zusammen mit den Spielkategorien in den Abenddetails geladen. Spielkarten enthalten einen eigenen, standardmässig eingeklappten Beschreibungsbereich. Der produktive Rollout über Commit `e7817d6` wurde am 21. Dezember 2026 von Railway und Vercel erfolgreich gemeldet. Die öffentliche App liefert das aktualisierte Spielverwaltungsmodul; Backend-Healthcheck und CORS-Freigabe für die App sind erfolgreich.
 
-- [ ] **CSS und UI auf das gemeinsame Designsystem vereinheitlichen.**
+- [x] **CSS und UI auf das gemeinsame Designsystem vereinheitlichen.**
       Alte CSS-Variablen schrittweise durch die gemeinsamen Tokens ersetzen und globale Login-Regeln eingrenzen. Wiederkehrende Rückmeldungen, Dialoge und Teilnahmeaktionen über gemeinsame Komponenten abbilden. Interaktive Karten eindeutig kennzeichnen. Dokumentation und Pendenzen an den tatsächlichen Funktionsstand anpassen.
+
+      Umsetzung in Teilschritten (21. Dezember 2026):
+
+      - [x] CSS-Tokens, globale Altregeln und Login/Formularstile bereinigen. Zwischenprüfung: Lint und Produktionsbuild erfolgreich.
+      - [x] Toasts und gemeinsame Rückmeldungen vereinheitlichen.
+      - [x] Dialogdarstellung und Fehlerbehandlung vereinheitlichen.
+      - [x] Teilnahmeaktionen gemeinsam implementieren.
+      - [x] Interaktive Karten sichtbar und semantisch eindeutig gestalten.
+      - [x] Regressionstests, Sichtprüfung, Dokumentation und Abnahme.
+
+      Gemeinsame Tokens, Karten, Formularfelder und Dialograhmen werden von der Anwendung verwendet. Alte globale CSS-Klassen und Token-Aliase sind entfernt. Toasts schliessen nach fünf Sekunden (Erfolg/Information) beziehungsweise acht Sekunden (kurzzeitige Warnung/Fehler). Wichtige Fehler, laufende Vorgänge und Meldungen mit Wiederholungsaktion bleiben verfügbar. Fokus, Hover, ausgeblendete Tabs und überlagernde Dialoge pausieren den Timer; identische neue Meldungen erhalten erneut die volle Dauer. Rückmeldungen bei Jahreslöschung und Passwortänderung gelangen zur Zielseite. Fehler bei geöffneten Verwaltungsdialogen erscheinen im Dialog. Home, Abende und Abenddetails verwenden dieselbe Teilnahmeaktion; Abend- und Jahreskarten sowie verknüpfte Profileinträge haben eine erkennbare, tastaturbedienbare Navigation. Konventionen: [docs/design.md](docs/design.md).
+
+      **Abnahme:** 694 unterschiedliche Browserfälle mit simulierten APIs erfolgreich, davon 681 im Gesamtlauf, drei gezielt nach der Umstellung der Push-Fehlermeldung von Status auf Alert und zehn zusätzliche Fälle für Jahreslöschung, Passwortänderung, Profilbild-Upload und Zwischenbreiten. Der abschliessende gezielte Lauf umfasst 31 bestandene Fälle; die übersprungenen Fälle betreffen nur testspezifische Geräte-/Breiteneinstellungen. Geprüft bei 1280, 390 und 320 Pixeln, zusätzlich bei 360 und 768 Pixeln sowie mit verkürzter Anzeigehöhe. Sechs Frontend-Unit-Tests, Lint, Produktionsbuild und Sichtprüfung erfolgreich. Die Datenbank und Live-Dienste wurden für die Prüfungen nicht verwendet. Kein Deployment ausgeführt. Die Prüfung auf physischen Mobilgeräten steht aus.
+
+      Ergänzung vom 21. Dezember 2026 – Übergänge und Laderegeln:
+
+      - [x] Gemeinsame Ladepräsentation für Modul- und Datenabrufe; kurze Abrufe ohne Loader-Blitz.
+      - [x] Seiten- und Bereichswechsel mit zurückhaltender, richtungsabhängiger Bewegung, einschliesslich reduzierter Bewegung.
+      - [x] Gemeinsame Dialog-Einblendung und Toast-Ein-/Ausblendung mit pausierender Ablaufanzeige.
+      - [x] Beim Wechsel bisherige Ansicht kurz sichtbar halten, bis die Zielseite bereit ist oder der Mindest-Ladescreen beginnt.
+      - [x] Regressionstests, Sichtprüfung und Design-Dokumentation der Ergänzung.
+
+      **Ergänzende Abnahme:** Die bisherige Dashboard-Ansicht einschliesslich Titel bleibt beim Laden der Zielseite rein visuell erhalten. Bei schnellen Abrufen erfolgt der direkte Übergang; nach 250 ms erscheint bei weiter ausstehendem Inhalt der gemeinsame Ladescreen für mindestens 450 ms. Lokale Ladebereiche verwenden 180 ms Verzögerung und 350 ms Mindestdauer. Toasts zeigen eine mit ihrem Timer synchronisierte Ablaufleiste sowie eine sanfte Ein- und Ausblendung. Der abschliessende Gesamtlauf umfasst 715 bestandene Browserfälle und fünf erwartete gerätespezifische Überspringungen, ohne Fehler. Sichtprüfung der alten Ansicht, des Ladescreens und der Toast-Ablaufleiste, sechs Unit-Tests, Lint und Produktionsbuild erfolgreich. Dokumentation in [docs/design.md](docs/design.md). Die Prüfung auf physischen Mobilgeräten steht aus. Kein Deployment ausgeführt.
+
 
 - [ ] **Statistikneuaufbau pro Jahr als Admin-Aktion ergänzen.**
       Die abgesicherte zentrale Berechnung wiederverwenden und Live-/Testbereich klar ausweisen. Bestätigung, laufenden Zustand und Ergebnis anzeigen; Berechtigungen für abgeschlossene Jahre ausdrücklich festlegen.

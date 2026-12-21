@@ -5,7 +5,7 @@ import { pollVoteCount, pollVoteLabel, pollVoters } from "../../utils/pollRespon
 import { formatSwissDate, formatSwissTime } from "../../utils/swissDateTime";
 import "../../styles/components/PollFinalizeDialog.css";
 
-export default function PollFinalizeDialog({ option, year, busy, onCancel, onConfirm }) {
+export default function PollFinalizeDialog({ option, year, busy, error, onCancel, onConfirm }) {
   if (!option) return null;
 
   const { date } = option;
@@ -13,7 +13,7 @@ export default function PollFinalizeDialog({ option, year, busy, onCancel, onCon
 
   return (
     <ConfirmDialog open title="Termin fixieren?" confirmLabel="Termin fixieren"
-      icon={false} busy={busy} describeContent={false} onCancel={onCancel} onConfirm={onConfirm}>
+      icon={false} busy={busy} error={error} describeContent={false} onCancel={onCancel} onConfirm={onConfirm}>
       <div className="poll-finalize__details">
         <div className="poll-finalize__schedule">
           <CalendarDays size={22} aria-hidden="true" />

@@ -143,7 +143,7 @@
   .profile-view-control { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 1.2fr); }
   .profile-view-control .ui-segmented-control__option { font-size: var(--font-size-xs); padding-inline: var(--space-1); }
 }
-.profile-awards > .ui-card { min-width: 0; }
+.profile-awards .loading-region__content > .ui-card { min-width: 0; }
 .profile-year-embargo { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 
 .profile-view {
@@ -323,13 +323,14 @@
   background: transparent;
   color: var(--color-text);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background var(--transition-fast), transform var(--transition-fast);
 }
 
 div.profile-evening-entry { cursor: default; }
 
-button.profile-evening-entry:active {
+a.profile-evening-entry:active {
   transform: translateY(1px);
 }
 
@@ -495,7 +496,7 @@ button.profile-evening-entry:active {
     border-color: var(--color-primary);
   }
 
-  button.profile-evening-entry:hover {
+  a.profile-evening-entry:hover {
     background: var(--color-primary-subtle);
   }
 }
@@ -601,3 +602,5 @@ button.profile-evening-entry:active {
     transition: none;
   }
 }
+
+.profile-loading-region { --loading-placeholder-height: 16rem; }

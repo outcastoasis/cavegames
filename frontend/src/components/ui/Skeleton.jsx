@@ -1,3 +1,4 @@
+import Card from "./Card";
 import "../../styles/components/Loading.css";
 
 export function SkeletonBlock({ className = "" }) {
@@ -6,7 +7,7 @@ export function SkeletonBlock({ className = "" }) {
 
 export function EveningCardSkeleton() {
   return (
-    <article className="card skeleton-card">
+    <Card as="article" className="skeleton-card">
       <div className="skeleton-row skeleton-row--spread">
         <SkeletonBlock className="skeleton-line skeleton-line--medium" />
         <SkeletonBlock className="skeleton-pill" />
@@ -17,7 +18,7 @@ export function EveningCardSkeleton() {
         <SkeletonBlock className="skeleton-line" />
         <SkeletonBlock className="skeleton-line" />
       </div>
-    </article>
+    </Card>
   );
 }
 
@@ -36,7 +37,7 @@ export function AbendDetailSkeleton() {
   return (
     <div className="abenddetail-container skeleton-detail" aria-label="Abenddetails werden geladen">
       <SkeletonBlock className="skeleton-back" />
-      <div className="card skeleton-detail__card">
+      <Card className="skeleton-detail__card">
         <div className="skeleton-info-grid">
           <SkeletonBlock className="skeleton-info-card" />
           <SkeletonBlock className="skeleton-info-card" />
@@ -51,7 +52,7 @@ export function AbendDetailSkeleton() {
           <SkeletonBlock className="skeleton-chip" />
           <SkeletonBlock className="skeleton-chip" />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

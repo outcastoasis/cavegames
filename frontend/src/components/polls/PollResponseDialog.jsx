@@ -1,3 +1,4 @@
+import LoadingRegion from "../ui/LoadingRegion";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import useDataRequest from "../../hooks/useDataRequest";
@@ -39,9 +40,10 @@ export default function PollResponseDialog({ pollId, year, onClose }) {
       <Button size="sm" variant="ghost" iconOnly aria-label="Schliessen" onClick={onClose}><X /></Button>
     </header>
     <div className="poll-response-dialog__content">
-      {error && <Feedback message={error} onRetry={() => { setError(""); retry((value) => value + 1); }} />}
-      {!data && !error && <Spinner label="Rückmeldungen werden geladen" />}
-      {data && <PollResponseDetails data={data} />}
+      <LoadingRegion pending={!data && !error} fallback={<Spinner label="Rückmeldungen werden geladen" />}>
+        {error && <Feedback message={error} onRetry={() => { setError(""); retry((value) => value + 1); }} />}
+        {data && <PollResponseDetails data={data} />}
+      </LoadingRegion>
     </div>
   </Dialog>;
 }

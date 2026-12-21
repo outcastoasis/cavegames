@@ -3,58 +3,96 @@
   align-items: center;
   gap: var(--space-2);
   width: max-content;
-  max-width: min(420px, calc(100vw - 2rem));
-  box-sizing: border-box;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  max-width: min(26.25rem, calc(100vw - max(var(--space-4), var(--safe-area-left)) - max(var(--space-4), var(--safe-area-right))));
   position: fixed;
-  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--app-navbar-height) + var(--space-3) + var(--safe-area-bottom));
   left: 50%;
   transform: translateX(-50%);
-  background-color: var(--primary);
-  color: white;
-  padding: 0.7rem var(--spacing-m);
-  border-radius: var(--card-radius);
-  font-weight: 600;
-  font-size: 0.88rem;
-  line-height: 1.4;
-  box-shadow: 0 8px 24px rgba(31, 41, 55, 0.28);
-  animation: toast-enter 150ms ease-out both;
-  z-index: 10000;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-overlay);
+  animation: toast-enter var(--motion-enter) both;
+  z-index: var(--z-toast);
   opacity: 1;
+}
+
+body:not(:has(.dashboard-main)) > .toast {
+  bottom: calc(var(--space-4) + var(--safe-area-bottom));
+}
+
+.toast > span { flex: 1; min-width: 0; }
+.toast--timed {
+  padding-bottom: calc(var(--space-2) + 3px);
+  overflow: hidden;
+}
+.toast-countdown {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, .2);
   pointer-events: none;
 }
-.toast > span { flex: 1; min-width: 0; }
-.toast-close { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; cursor: pointer; pointer-events: auto; }
-.toast--error { background-color: var(--color-error); }
+.toast-countdown__remaining {
+  height: 100%;
+  background: rgba(255, 255, 255, .82);
+  transform-origin: left center;
+}
+.toast-countdown__remaining--css {
+  animation-name: toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-play-state: paused;
+}
+.toast-countdown__remaining--css[data-running="true"] { animation-play-state: running; }
+@keyframes toast-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast--exiting {
+  animation: toast-exit var(--motion-exit) both;
+  pointer-events: none;
+}
+.toast:not(.toast--action) > span {
+  max-height: calc(100dvh - var(--app-header-height) - var(--app-navbar-height) - var(--space-8) - var(--safe-area-top) - var(--safe-area-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.toast-icon { flex: 0 0 auto; }
+.toast-close.ui-button {
+  flex: 0 0 var(--control-height-sm);
+  color: inherit;
+}
+.toast-close.ui-button:hover { background: rgba(255, 255, 255, 0.16); color: inherit; }
+.toast-close.ui-button:focus-visible { outline-color: var(--color-text-inverse); }
+.toast--success { background: var(--color-success-hover); }
+.toast--warning { background: var(--color-warning-hover); }
+.toast--error { background: var(--color-error); }
 .toast--action {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-columns: auto minmax(0, 1fr) var(--control-height-sm);
   grid-template-rows: minmax(0, 1fr) auto;
-  max-height: calc(100dvh - 144px - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - var(--app-header-height) - var(--app-navbar-height) - var(--space-8) - var(--safe-area-top) - var(--safe-area-bottom));
   align-items: stretch;
   overflow: hidden;
-  text-align: left;
-  pointer-events: auto;
 }
-.toast--action > span { grid-column: 1; grid-row: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.toast--action .toast-close { grid-column: 2; grid-row: 1; align-self: start; }
-.toast-action.ui-button { grid-column: 1 / -1; grid-row: 2; justify-self: start; min-height: 44px; }
+.toast--action > .toast-icon { grid-column: 1; grid-row: 1; align-self: start; margin-top: var(--space-1); }
+.toast--action > span { grid-column: 2; grid-row: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.toast--action .toast-close { grid-column: 3; grid-row: 1; align-self: start; }
+.toast-action.ui-button { grid-column: 1 / -1; grid-row: 2; justify-self: start; min-height: var(--control-height-sm); }
 
 @keyframes toast-enter {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
+  from { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
-
+@keyframes toast-exit {
+  from { opacity: var(--toast-exit-opacity, 1); transform: var(--toast-exit-transform, translateX(-50%)); }
+  to { opacity: 0; transform: translateX(-50%) translateY(6px); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .toast {
-    animation: none;
-  }
+  .toast, .toast--exiting { animation: none; }
+  .toast-countdown__remaining--css { animation-timing-function: steps(5, end); }
 }

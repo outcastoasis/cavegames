@@ -1,7 +1,8 @@
+import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
-import { requestMessage, saveMessage } from "../services/requestState";
+import { requestMessage } from "../services/requestState";
 // frontend/src/pages/Home.jsx
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/authState";
@@ -19,6 +20,7 @@ import {
 import "../styles/pages/Home.css";
 import EveningCard from "../components/evenings/EveningCard";
 import ParticipationControl from "../components/evenings/ParticipationControl";
+import useParticipationAction from "../hooks/useParticipationAction";
 import { EveningListSkeleton } from "../components/ui/Skeleton";
 import ActionNotice from "../components/ui/ActionNotice";
 import { getSwissCalendarDayDiff } from "../utils/swissDateTime";
@@ -96,6 +98,7 @@ export default function Home() {
 
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const startRequest = useDataRequest();
@@ -146,37 +149,7 @@ export default function Home() {
     fetchDashboard();
   }, [fetchDashboard, setTitle, user._id]);
 
-  const handleJoin = async (eveningId) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${eveningId}/participation`, { status: "confirmed" });
-      await fetchDashboard();
-    } catch (error) {
-      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-
-  const handleLeave = async (eveningId) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${eveningId}/participation`, { status: "declined" });
-      await fetchDashboard();
-    } catch (error) {
-      setActionError(saveMessage(error, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
+  const changeParticipation = useParticipationAction({ busy, lock: busyRef, setBusy, setError: setActionError, reload: fetchDashboard });
 
   const calculateDaysLeft = (dateStr) => {
     return getSwissCalendarDayDiff(dateStr);
@@ -207,27 +180,25 @@ export default function Home() {
 
   const renderEveningCard = (abend, variant = "default") => {
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
-    const openEvening = () =>
-      navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`);
+    const eveningTarget = hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`;
     const participationControl = abend.participation?.canEdit ? (
       <ParticipationControl
         busy={busy}
         participation={abend.participation}
-        onJoin={() => handleJoin(abend._id)}
-        onLeave={() => handleLeave(abend._id)}
+        onChange={(status) => changeParticipation(abend._id, status)}
       />
     ) : null;
 
     return (
       <EveningCard
         key={abend._id}
-        actionLabel={variant === "last" ? "Abend ansehen" : undefined}
+        actionLabel={hasOpenPoll ? "Zur Umfrage" : "Details"}
         className="home-evening-card"
         currentUserId={user._id}
         emphasis={variant === "primary"}
         evening={abend}
         footer={participationControl}
-        onOpen={openEvening}
+        to={eveningTarget}
         showPersonalWinBadge={variant === "last"}
         showPhoto={variant === "last"}
         showResult={variant === "last"}

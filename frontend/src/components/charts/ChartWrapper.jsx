@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import ContentStage from "../ui/ContentStage";
 import Card from "../ui/Card";
 import ChartPlaceholder from "./ChartPlaceholder";
 import "../../styles/components/ChartWrapper.css";
@@ -8,9 +8,9 @@ export default function ChartWrapper({ title, children }) {
     <Card as="section" className="chart-card" padding="md">
       {title && <h3 className="chart-title">{title}</h3>}
       <div className="chart-inner">
-        <Suspense fallback={<ChartPlaceholder text="Diagramm wird geladen …" />}>
+        <ContentStage mode="region" initialOnly={false} fallback={<ChartPlaceholder text="Diagramm wird geladen …" />}>
           {children}
-        </Suspense>
+        </ContentStage>
       </div>
     </Card>
   );

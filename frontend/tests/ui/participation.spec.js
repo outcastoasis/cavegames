@@ -82,6 +82,7 @@ async function setup(page, options = {}) {
 
 async function ready(page, path) {
   await page.goto(path);
+  await expect(page.locator(".content-stage--route")).toHaveAttribute("data-ready", "true");
   await expect(page.locator(".skeleton-stack, .page-loader")).toHaveCount(0);
   await expect(page.getByText("Spielkeller", { exact: true })).toBeVisible();
 }
@@ -201,4 +202,53 @@ test("ordinary players see no administrative decline overview", async ({ page })
   await setup(page, { declines: [other] });
   await ready(page, `/abende/${eveningId}`);
   await expect(page.getByRole("group", { name: "Nicht dabei", exact: true })).toHaveCount(0);
+});
+
+for (const path of ["/", "/abende"]) {
+  test(`evening card has a visible link and participation stays on ${path}`, async ({ page }) => {
+    await setup(page);
+    await ready(page, path);
+    const link = page.getByRole("link", { name: /^Details:/ });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", `/abende/${eveningId}`);
+    await page.getByRole("button", { name: "Dabei", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Dabei", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(new URL(page.url()).pathname).toBe(path);
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/abende/${eveningId}$`));
+  });
+}
+
+test("evening card link and status remain visible at intermediate widths", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Both additional widths are checked by the desktop project.");
+  await setup(page);
+  for (const width of [360, 768]) {
+    await page.setViewportSize({ width, height: 820 });
+    await ready(page, "/");
+    const card = page.locator(".evening-card").first();
+    await expect(card).toHaveCSS("border-left-color", "rgb(22, 163, 74)");
+    await expect(card.getByRole("link", { name: /^Details:/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`card-${width}.png`) });
+  }
+});
+
+test("detail navigation reverses the entry direction on return and honours reduced motion", async ({ page }) => {
+  await setup(page);
+  await ready(page, "/abende");
+  const stage = page.locator(".content-stage--route");
+  await page.getByRole("link", { name: /^Details:/ }).click();
+  await expect(stage).toHaveClass(/content-stage--forward/);
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await page.goBack();
+  await expect(stage).toHaveClass(/content-stage--back/);
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await page.getByRole("navigation").getByRole("link", { name: "Home", exact: true }).click();
+  await expect(stage).toHaveClass(/content-stage--fade/);
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("link", { name: /^Details:/ }).click();
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await expect(stage.locator(".content-stage__content").first()).toHaveCSS("animation-name", "none");
 });

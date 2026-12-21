@@ -1,5 +1,6 @@
 import "../../styles/components/Button.css";
 import Spinner from "./Spinner";
+import useLoadingPresentation from "../../hooks/useLoadingPresentation";
 
 export default function Button({
   children,
@@ -16,8 +17,10 @@ export default function Button({
   "aria-busy": ariaBusy,
   ...props
 }) {
-  const centerSpinner = busy && !leadingIcon && !trailingIcon;
-  const spinner = busy && (
+  const { showLoader } = useLoadingPresentation(Boolean(busy), Boolean(busy));
+  const showSpinner = busy && showLoader;
+  const centerSpinner = showSpinner && !leadingIcon && !trailingIcon;
+  const spinner = showSpinner && (
     <span className="ui-button__spinner" aria-hidden="true">
       <Spinner size="small" />
     </span>
@@ -43,7 +46,7 @@ export default function Button({
       aria-busy={busy || ariaBusy}
     >
       {leadingIcon && (
-        <span className={`ui-button__icon${busy ? " ui-button__icon--busy" : ""}`} aria-hidden="true">
+        <span className={`ui-button__icon${showSpinner ? " ui-button__icon--busy" : ""}`} aria-hidden="true">
           {leadingIcon}
           {spinner}
         </span>
@@ -51,7 +54,7 @@ export default function Button({
       {!iconOnly && <span className="ui-button__label">{children}</span>}
       {iconOnly && children}
       {trailingIcon && (
-        <span className={`ui-button__icon${busy && !leadingIcon ? " ui-button__icon--busy" : ""}`} aria-hidden="true">
+        <span className={`ui-button__icon${showSpinner && !leadingIcon ? " ui-button__icon--busy" : ""}`} aria-hidden="true">
           {trailingIcon}
           {!leadingIcon && spinner}
         </span>

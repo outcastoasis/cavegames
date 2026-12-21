@@ -61,3 +61,5 @@ button.year-ranking__player:hover { color: var(--color-primary); }
   .year-ranking__player svg { display: block; flex: none; color: var(--color-text-muted); }
   .year-ranking .year-avatar { width: 1.8rem; height: 1.8rem; }
 }
+
+.year-ledger-loading { height: var(--space-12); }

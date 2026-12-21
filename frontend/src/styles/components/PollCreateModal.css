@@ -1,18 +1,3 @@
-.poll-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: max(var(--space-4), var(--safe-area-top))
-    max(var(--space-4), var(--safe-area-right))
-    max(var(--space-4), var(--safe-area-bottom))
-    max(var(--space-4), var(--safe-area-left));
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(2px);
-}
-
 .poll-modal {
   width: min(100%, 34rem);
   max-height: calc(
@@ -20,12 +5,6 @@
       max(var(--space-8), var(--safe-area-bottom))
   );
   overflow-y: auto;
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-overlay);
-  animation: poll-modal-in var(--transition-fast) both;
 }
 
 .poll-modal__header {
@@ -109,31 +88,8 @@
   font-weight: var(--font-weight-medium);
 }
 
-.poll-modal-input {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--control-height-sm);
-  margin: 0;
-  padding: 0.5rem var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  transition: border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
-}
 
-.poll-modal-input:focus {
-  border-color: var(--color-primary);
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
 
-.poll-modal-input:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
 
 .poll-option-row__remove {
   grid-area: remove;
@@ -147,17 +103,6 @@
 
 .poll-modal-add {
   align-self: flex-start;
-}
-
-.poll-error-text {
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--color-error-border);
-  border-radius: var(--radius-md);
-  background: var(--color-error-soft);
-  color: var(--color-error);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
 }
 
 .poll-modal-warning {
@@ -183,18 +128,6 @@
   min-width: 0;
 }
 
-@keyframes poll-modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.5rem) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (max-width: 380px) {
   .poll-modal {
     padding: var(--space-4);
@@ -210,8 +143,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .poll-modal,
-  .poll-modal-input {
+  .poll-modal {
     animation: none;
     transition: none;
   }

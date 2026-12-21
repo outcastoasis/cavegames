@@ -1,0 +1,108 @@
+.content-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.content-stage--route {
+  min-height: calc(100dvh - var(--app-header-height) - var(--app-navbar-height) - var(--safe-area-top) - var(--safe-area-bottom));
+}
+.dashboard-main--test .content-stage--route {
+  min-height: calc(100dvh - var(--app-header-height) - var(--app-navbar-height) - var(--app-banner-height) - var(--safe-area-top) - var(--safe-area-bottom));
+}
+.content-stage--standalone { min-height: 100dvh; }
+.content-stage--region { height: 100%; min-height: 13rem; }
+.content-stage--region .content-stage__content { height: 100%; }
+
+.content-stage__loading {
+  min-height: inherit;
+  display: grid;
+  align-items: center;
+}
+.content-stage__loading > * { animation: content-appear var(--motion-enter) both; }
+.content-stage__content[aria-hidden="true"] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+.content-stage[data-ready="true"] > .content-stage__content {
+  animation: content-appear var(--motion-page) backwards;
+}
+.content-stage--forward[data-ready="true"] > .content-stage__content {
+  --content-offset-x: var(--space-3);
+  animation-name: content-slide;
+}
+.content-stage--back[data-ready="true"] > .content-stage__content {
+  --content-offset-x: calc(-1 * var(--space-3));
+  animation-name: content-slide;
+}
+.loading-region {
+  display: grid;
+  min-width: 0;
+  gap: inherit;
+}
+.loading-region__placeholder { min-height: var(--loading-placeholder-height, var(--space-12)); }
+.loading-region__placeholder > *,
+.loading-region__content {
+  animation: content-appear var(--motion-enter) backwards;
+}
+.loading-region__content { display: grid; min-width: 0; gap: inherit; }
+.motion-reveal,
+.settings-category-list:not([hidden]),
+.game-disclosure[open] > :not(summary),
+.backup-details[open] > :not(summary),
+.historie-recap details[open] > :not(summary),
+.poll-response-dialog__option[open] > :not(summary) { animation: content-appear var(--motion-enter) backwards; }
+@keyframes content-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes content-slide {
+  from { opacity: 0; transform: translateX(var(--content-offset-x)); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .content-stage[data-ready="true"] > .content-stage__content,
+  .content-stage__loading > *,
+  .loading-region__placeholder > *,
+  .loading-region__content,
+  .motion-reveal,
+  .settings-category-list:not([hidden]),
+  .game-disclosure[open] > :not(summary),
+  .backup-details[open] > :not(summary),
+  .historie-recap details[open] > :not(summary),
+  .poll-response-dialog__option[open] > :not(summary) { animation: none; }
+}
+
+.presentation-loading {
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding-block: var(--space-4);
+}
+.presentation-loading > .ui-button { justify-self: start; }
+.presentation-loading > .page-loader { min-height: 0; }
+
+.route-previous {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--color-background);
+  pointer-events: none;
+  opacity: 1;
+}
+.route-previous[hidden] { display: none; }
+.route-previous[data-leaving="true"] {
+  opacity: 0;
+  transition: opacity var(--motion-exit);
+}
+.route-previous *, .route-previous *::before, .route-previous *::after {
+  animation: none !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-previous[data-leaving="true"] { transition: none; }
+}

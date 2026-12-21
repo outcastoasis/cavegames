@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import Dialog from "./Dialog";
 import { AlertTriangle } from "lucide-react";
 import Button from "./Button";
+import Feedback from "./Feedback";
 import "../../styles/components/ConfirmDialog.css";
 
 export default function ConfirmDialog({
@@ -11,6 +12,7 @@ export default function ConfirmDialog({
   confirmLabel = "Bestätigen",
   cancelLabel = "Abbrechen",
   busy = false,
+  error,
   danger = false,
   describeContent = true,
   icon = null,
@@ -24,7 +26,7 @@ export default function ConfirmDialog({
   if (!open) return null;
 
   return (
-    <Dialog overlayClassName="confirm-dialog-overlay" className="confirm-dialog"
+    <Dialog panel overlayClassName="confirm-dialog-overlay" className="confirm-dialog"
       onClose={onCancel} busy={busy} initialFocusRef={cancelButtonRef}
       role={danger ? "alertdialog" : "dialog"}
       aria-labelledby={`${id}-title`}
@@ -42,6 +44,7 @@ export default function ConfirmDialog({
         <h2 id={`${id}-title`}>{title}</h2>
         {children && <div id={`${id}-description`}>{children}</div>}
       </div>
+      <Feedback message={error} />
       <div className={`confirm-dialog-actions${cancelLabel ? "" : " confirm-dialog-actions--single"}`}>
         {cancelLabel && <Button
           ref={cancelButtonRef}

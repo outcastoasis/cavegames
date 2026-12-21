@@ -5,8 +5,7 @@ export default function ParticipationControl({
   busy = false,
   className = "",
   participation,
-  onJoin,
-  onLeave,
+  onChange,
 }) {
   if (!participation?.canEdit) return null;
   return (
@@ -14,9 +13,7 @@ export default function ParticipationControl({
       ariaLabel="Teilnahme auswählen"
       className={className}
       value={participation.status}
-      onChange={(nextValue) =>
-        nextValue === "confirmed" ? onJoin() : onLeave()
-      }
+      onChange={onChange}
       disabled={busy}
       options={[
         {

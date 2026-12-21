@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { test, expect } from "@playwright/test";
 import { dashboardResponse } from "./fixtures/dashboardApi";
 
@@ -87,6 +88,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
 async function ready(page) {
   await expect(page.locator(".header")).toBeVisible();
   await expect(page.getByRole("button", { name: "Inhalt aktualisieren", exact: true })).toHaveCount(0);
+  await expect(page.locator(".content-stage--route")).toHaveAttribute("data-ready", "true");
   await expect(page.locator(".skeleton-stack, .page-loader")).toHaveCount(0);
 }
 
@@ -489,6 +491,7 @@ test("dialogs lock the new scroll container and retain entered values", async ({
 
 test("error toast stays visible and can be dismissed", async ({ page }) => {
   const state = await mockApp(page);
+  await page.clock.install();
   await page.goto("/einstellungen");
   await ready(page);
   await page.getByRole("button", { name: "Benachrichtigungsarten", exact: false }).click();
@@ -498,7 +501,8 @@ test("error toast stays visible and can be dismissed", async ({ page }) => {
   await page.getByText("Als Spielleiter eingeteilt", { exact: true }).click();
   const toast = page.locator(".toast");
   await expect(toast).toContainText("Verbindung unterbrochen.");
-  await page.waitForTimeout(2700);
+  await expect(toast.locator(".toast-countdown")).toHaveCount(0);
+  await page.clock.fastForward(60_000);
   await expect(toast).toBeVisible();
   await toast.getByRole("button", { name: "Meldung schliessen" }).click();
   await expect(toast).toHaveCount(0);
@@ -648,6 +652,7 @@ test("fast refresh visibly rotates before its short success pose", async ({ page
   await page.goto("/profil");
   const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
   await expect(points).toContainText("123");
+  await ready(page);
   await pauseAnimationClock(page);
   state.points = 999;
   await pull(page, [140]);
@@ -701,6 +706,7 @@ test("reduced motion avoids the extra animation wait", async ({ page }) => {
   await page.goto("/profil");
   const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
   await expect(points).toContainText("123");
+  await ready(page);
   await pauseAnimationClock(page);
   state.points = 999;
   await pull(page, [140]);
@@ -715,6 +721,7 @@ test("navigation cancels the remaining minimum animation time", async ({ page })
   await page.goto("/profil");
   const points = page.locator(".profile-metric").filter({ hasText: "Punkte" }).first();
   await expect(points).toContainText("123");
+  await ready(page);
   await pauseAnimationClock(page);
   state.points = 999;
   await pull(page, [140]);
@@ -727,4 +734,196 @@ test("navigation cancels the remaining minimum animation time", async ({ page })
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
   await expect(refreshLogo(page)).toHaveJSProperty("phase", "pull");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("success toast expires, restarts for an identical message, and pauses with focus", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.clock.install();
+  await page.goto("/einstellungen");
+  await ready(page);
+  await page.getByRole("button", { name: "Benachrichtigungsarten", exact: false }).click();
+  const preference = page.getByText("Als Spielleiter eingeteilt", { exact: true });
+  const toast = page.locator(".toast--success");
+
+  await preference.click();
+  await expect(toast).toContainText("Benachrichtigungseinstellung gespeichert");
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(4000);
+  await expect(toast).toBeVisible();
+
+  await preference.click();
+  await expect.poll(() => state.writes.filter((path) => path === "/notifications/preferences").length).toBe(2);
+  await expect(page.getByRole("checkbox").first()).toBeEnabled();
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(2000);
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Meldung schliessen" }).focus();
+  await page.clock.runFor(7000);
+  await expect(toast).toBeVisible();
+
+  await page.getByRole("checkbox").first().focus();
+  await page.clock.runFor(5100);
+  await expect(toast).toHaveCount(0);
+});
+
+test("profile upload keeps its progress toast until the response, then shows a timed success", async ({ page }) => {
+  await mockApp(page);
+  let release;
+  await page.route(`**/api/users/${user._id}/avatar`, async (route) => {
+    await new Promise((resolve) => { release = resolve; });
+    return route.fulfill({ json: { url: "/favicon.ico" } });
+  });
+  await page.clock.install();
+  await page.goto("/profil");
+  await ready(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "avatar.png", mimeType: "image/png", buffer: Buffer.from("mock image"),
+  });
+  await expect(page.locator(".toast--info")).toContainText("Profilbild wird hochgeladen");
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.clock.runFor(10000);
+  await expect(page.locator(".toast--info")).toBeVisible();
+  release();
+  await expect(page.locator(".toast--success")).toContainText("Profilbild aktualisiert");
+  await page.mouse.move(2, 2);
+  await page.clock.runFor(5500);
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+test("fast route reads skip the loader and slow reads respect its visible minimum", async ({ page }, testInfo) => {
+  const state = await mockApp(page);
+  const stage = page.locator(".content-stage--route");
+  const previous = page.locator(".route-previous");
+  const navigate = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true })
+    .evaluate((link) => link.click());
+  await page.goto("/");
+  await ready(page);
+  await navigate("Abende");
+  await ready(page);
+  await expect(previous).toBeHidden();
+  await navigate("Home");
+  await ready(page);
+  await expect(previous).toBeHidden();
+  await pauseAnimationClock(page);
+
+  state.hold = "/evenings/cards";
+  await navigate("Abende");
+  await expect.poll(() => state.releases.length).toBe(1);
+  await expect(stage).toHaveAttribute("data-ready", "false");
+  await expect(previous).toBeVisible();
+  await expect(previous).toHaveAttribute("data-previous-path", "/");
+  await expect(page.locator(".header-title")).toHaveText("Cavegames");
+  await expect(previous).toHaveAttribute("inert", "");
+  await page.screenshot({ path: testInfo.outputPath("previous-page-loading.png") });
+  await page.clock.runFor(120);
+  await expect(stage.locator(".page-loader")).toHaveCount(0);
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await expect(page.locator(".header-title")).toHaveText("Abende");
+  await expect(stage.locator(".page-loader")).toHaveCount(0);
+  await expect(previous).toHaveAttribute("data-leaving", "true");
+  await page.clock.runFor(180);
+  await expect(previous).toBeHidden();
+
+  await navigate("Home");
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await page.clock.runFor(180);
+  state.hold = "/evenings/cards";
+  await navigate("Abende");
+  await expect.poll(() => state.releases.length).toBe(1);
+  await expect(previous).toBeVisible();
+  await page.clock.runFor(260);
+  await expect(stage.locator(".page-loader")).toBeVisible();
+  await expect(previous).toHaveAttribute("data-leaving", "true");
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(stage.locator(".evening-card")).toHaveCount(1);
+  await page.clock.runFor(200);
+  await expect(stage).toHaveAttribute("data-ready", "false");
+  await expect(stage.locator(".page-loader")).toBeVisible();
+  await expect(previous).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("route-loader.png") });
+  await page.clock.runFor(260);
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await expect(stage.locator(".page-loader")).toHaveCount(0);
+  await expect(stage.getByText("Spielkeller", { exact: true })).toBeVisible();
+});
+
+test("another navigation cancels an unfinished route and retains the fixed navigation", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/");
+  await ready(page);
+  await page.locator(".header").evaluate((element) => { element.dataset.identity = "retained"; });
+  state.hold = "/evenings/cards";
+  await page.getByRole("navigation").getByRole("link", { name: "Abende", exact: true }).click();
+  await expect.poll(() => state.releases.length).toBe(1);
+  await page.getByRole("navigation").getByRole("link", { name: "Umfragen", exact: true }).click();
+  await expect(page).toHaveURL(/\/umfragen$/);
+  await ready(page);
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.locator(".header")).toHaveAttribute("data-identity", "retained");
+  await expect(page.getByRole("heading", { name: "Offene Umfragen" })).toBeVisible();
+  await expect(page.locator(".content-stage--route .page-loader")).toHaveCount(0);
+});
+
+test("toast countdown pauses with focus and expiry remains visible until its exit finishes", async ({ page }, testInfo) => {
+  await mockApp(page);
+  await page.clock.install();
+  await page.goto("/einstellungen");
+  await ready(page);
+  await page.getByRole("button", { name: "Benachrichtigungsarten", exact: false }).click();
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 100));
+  await page.getByText("Als Spielleiter eingeteilt", { exact: true }).evaluate((element) => element.click());
+  const toast = page.locator(".toast--success");
+  const progress = toast.locator(".toast-countdown__remaining");
+  await expect(toast).toBeVisible();
+  await expect(progress).toHaveAttribute("data-running", "true");
+  await page.clock.runFor(1200);
+  await toast.getByRole("button", { name: "Meldung schliessen" }).focus();
+  await expect(progress).toHaveAttribute("data-running", "false");
+  const elapsed = await progress.evaluate((element) => element.getAnimations()[0]?.currentTime);
+  expect(elapsed).toBeGreaterThanOrEqual(1100);
+  expect(elapsed).toBeLessThan(1500);
+  await page.screenshot({ path: testInfo.outputPath("toast-countdown-paused.png") });
+  await page.clock.runFor(6000);
+  await expect(toast).toBeVisible();
+  await page.getByRole("checkbox").first().focus();
+  await expect(progress).toHaveAttribute("data-running", "true");
+  await page.clock.runFor(3600);
+  await expect(toast).toBeVisible();
+  await expect(toast).not.toHaveClass(/toast--exiting/);
+  await page.clock.runFor(250);
+  await expect(toast).toHaveClass(/toast--exiting/);
+  await page.screenshot({ path: testInfo.outputPath("toast-countdown-exit.png") });
+  await page.clock.runFor(160);
+  await expect(toast).toHaveCount(0);
+});
+
+test("profile year changes keep the page and defer the section loader until necessary", async ({ page }) => {
+  const state = await mockApp(page);
+  await page.goto("/profil");
+  await ready(page);
+  await pauseAnimationClock(page);
+  const stage = page.locator(".content-stage--route");
+  const region = page.locator(".profile-loading-region");
+  state.hold = `/stats/user/${user._id}?year=2025`;
+  await page.getByRole("button", { name: "Vorheriges Jahr anzeigen" }).evaluate((button) => button.click());
+  await expect.poll(() => state.releases.length).toBe(1);
+  await page.clock.runFor(120);
+  await expect(stage).toHaveAttribute("data-ready", "true");
+  await expect(region).toHaveAttribute("aria-busy", "true");
+  await expect(region.locator(".profile-skeleton")).toHaveCount(0);
+  await page.clock.runFor(70);
+  await expect(region.locator(".profile-skeleton")).toBeVisible();
+  state.hold = "";
+  state.releases.splice(0).forEach((release) => release());
+  await expect(page.getByRole("combobox", { name: "Spieljahr", exact: true })).toBeEnabled();
+  await page.clock.runFor(200);
+  await expect(region).toHaveAttribute("aria-busy", "true");
+  await page.clock.runFor(160);
+  await expect(region).not.toHaveAttribute("aria-busy", "true");
+  await expect(region.locator(".profile-skeleton")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Spieljahr", exact: true })).toHaveValue("2025");
 });

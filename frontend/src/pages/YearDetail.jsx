@@ -1,3 +1,4 @@
+import { useRouteLoading } from "../context/contentStage";
 import Feedback from "../components/ui/Feedback";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
@@ -31,6 +32,7 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import PageLoader from "../components/ui/PageLoader";
 import StatusBadge from "../components/ui/StatusBadge";
 import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import PublishRecapDialog from "../components/yearResults/PublishRecapDialog";
 import YearCorrectionDialog from "../components/yearResults/YearCorrectionDialog";
 import YearCorrectionLog from "../components/yearResults/YearCorrectionLog";
@@ -58,16 +60,20 @@ export default function YearDetail() {
   const { setTitle } = useOutletContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [loadError, setLoadError] = useState("");
   const [editEvening, setEditEvening] = useState(null);
   const [fixEvening, setFixEvening] = useState(null);
   const [users, setUsers] = useState([]);
   const [years, setYears] = useState([]);
   const [closeState, setCloseState] = useState(null);
+  const [closeError, setCloseError] = useState("");
   const [closing, setClosing] = useState(false);
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmAction, setConfirmActionState] = useState(null);
+  const [dialogError, setDialogError] = useState("");
+  const setConfirmAction = (value) => { setDialogError(""); setConfirmActionState(value); };
   const [actionBusy, setActionBusy] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
+  const [toastMessage, setToastMessage, dismissToast] = useToast();
   const [correctEvening, setCorrectEvening] = useState(null);
   const [publishOpen, setPublishOpen] = useState(false);
 
@@ -119,7 +125,7 @@ export default function YearDetail() {
     } catch (error) {
       setToastMessage(
         error.response?.data?.error ||
-          "Daten für die Bearbeitung konnten nicht geladen werden.",
+          "Daten für die Bearbeitung konnten nicht geladen werden.", "error", 0,
       );
       return false;
     }
@@ -130,6 +136,7 @@ export default function YearDetail() {
   };
 
   const handleOpenClosePreview = async () => {
+    setCloseError("");
     setCloseState({ loading: true, preview: null });
     try {
       const response = await API.get(`/years/${year}/close-preview`);
@@ -138,7 +145,7 @@ export default function YearDetail() {
       setCloseState(null);
       setToastMessage(
         error.response?.data?.error ||
-          "Abschlussprüfung konnte nicht geladen werden.",
+          "Abschlussprüfung konnte nicht geladen werden.", "error", 0,
       );
     }
   };
@@ -146,6 +153,7 @@ export default function YearDetail() {
   const handleCloseYear = async () => {
     if (!closeState?.preview?.canClose || closing) return;
 
+    setCloseError("");
     setClosing(true);
     try {
       const response = await API.post(`/years/${year}/close`);
@@ -159,9 +167,7 @@ export default function YearDetail() {
           preview: error.response.data.preview,
         });
       }
-      setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht abgeschlossen werden.",
-      );
+      setCloseError(error.response?.data?.error || "Jahr konnte nicht abgeschlossen werden.");
     } finally {
       setClosing(false);
     }
@@ -184,7 +190,7 @@ export default function YearDetail() {
       setToastMessage(response.data.message || "Jahr aktiviert");
     } catch (error) {
       setToastMessage(
-        error.response?.data?.error || "Jahr konnte nicht aktiviert werden.",
+        error.response?.data?.error || "Jahr konnte nicht aktiviert werden.", "error", 0,
       );
       await fetchYearData();
     } finally {
@@ -196,13 +202,13 @@ export default function YearDetail() {
     if (!confirmAction || actionBusy) return;
     const { type, evening } = confirmAction;
 
+    setDialogError("");
     setActionBusy(true);
     try {
       if (type === "delete-year") {
         const response = await API.delete(`/years/${year}`);
-        setToastMessage(response.data.message || "Jahr gelöscht");
         setConfirmAction(null);
-        navigate("/admin/years", { replace: true });
+        navigate("/admin/years", { replace: true, state: { toast: { message: response.data.message || "Jahr gelöscht", tone: "success" } } });
         return;
       }
 
@@ -217,9 +223,7 @@ export default function YearDetail() {
       setConfirmAction(null);
       await fetchYearData();
     } catch (error) {
-      setToastMessage(
-        error.response?.data?.error || "Aktion konnte nicht ausgeführt werden.",
-      );
+      setDialogError(error.response?.data?.error || "Aktion konnte nicht ausgeführt werden.");
     } finally {
       setActionBusy(false);
     }
@@ -265,9 +269,7 @@ export default function YearDetail() {
   return (
     <div className="page-shell page-shell--compact year-detail-page">
       <Feedback message={loadError} onRetry={() => fetchYearData()} />
-      {toastMessage && (
-        <Toast message={toastMessage} onClose={() => setToastMessage("")} />
-      )}
+      <Toast {...toastMessage} onClose={dismissToast} />
 
       <Button
         className="year-detail-back"
@@ -404,7 +406,7 @@ export default function YearDetail() {
           <div className="year-detail-list">
             {evenings.map((evening) => (
               <EveningCard
-                actionLabel="Abend ansehen"
+                actionLabel="Details"
                 evening={evening}
                 footer={
                   yearStatus !== YEAR_STATUSES.CLOSED ? (
@@ -426,7 +428,7 @@ export default function YearDetail() {
                   ) : null
                 }
                 key={evening._id}
-                onOpen={() => navigate(`/abende/${evening._id}`)}
+                to={`/abende/${evening._id}`}
               />
             ))}
           </div>
@@ -469,6 +471,7 @@ export default function YearDetail() {
       )}
 
       <YearCloseDialog
+        error={closeError}
         busy={closing}
         loading={Boolean(closeState?.loading)}
         onClose={() => setCloseState(null)}
@@ -479,6 +482,7 @@ export default function YearDetail() {
       />
 
       <ConfirmDialog
+        error={dialogError}
         busy={actionBusy}
         confirmLabel={confirmation.confirmLabel}
         danger={confirmation.danger}

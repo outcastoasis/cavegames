@@ -1,7 +1,8 @@
+import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
-import { requestMessage, saveMessage } from "../services/requestState";
+import { requestMessage } from "../services/requestState";
 // src/pages/Abende.jsx
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/authState";
@@ -13,6 +14,7 @@ import { CalendarPlus, Plus } from "lucide-react";
 import "../styles/pages/Abende.css";
 import EveningCard from "../components/evenings/EveningCard";
 import ParticipationControl from "../components/evenings/ParticipationControl";
+import useParticipationAction from "../hooks/useParticipationAction";
 import EveningCreateModal from "../components/forms/EveningCreateModal";
 import PollCreateModal from "../components/forms/PollCreateModal";
 import Button from "../components/ui/Button";
@@ -36,6 +38,7 @@ export default function Abende() {
     withOpenPoll: [],
   });
   const [loading, setLoading] = useState(true);
+  useRouteLoading(loading);
   const [showModal, setShowModal] = useState(false);
   const [selectedPollEveningId, setSelectedPollEveningId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -113,37 +116,7 @@ export default function Abende() {
   usePageRefresh(fetchEvenings, { blocked: busy });
   useEffect(() => { setTitle("Abende"); fetchEvenings(); }, [setTitle, fetchEvenings]);
 
-  const handleJoin = async (eveningId) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${eveningId}/participation`, { status: "confirmed" });
-      await fetchEvenings();
-    } catch (err) {
-      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-
-  const handleLeave = async (eveningId) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setActionError("");
-    try {
-      await API.patch(`/evenings/${eveningId}/participation`, { status: "declined" });
-      await fetchEvenings();
-    } catch (err) {
-      setActionError(saveMessage(err, "Teilnahme konnte nicht geändert werden."));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
+  const changeParticipation = useParticipationAction({ busy, lock: busyRef, setBusy, setError: setActionError, reload: fetchEvenings });
 
   const calculateDaysLeft = (dateStr) => {
     return getSwissCalendarDayDiff(dateStr);
@@ -166,8 +139,7 @@ export default function Abende() {
           <ParticipationControl
             busy={busy}
             participation={abend.participation}
-            onJoin={() => handleJoin(abend._id)}
-            onLeave={() => handleLeave(abend._id)}
+            onChange={(status) => changeParticipation(abend._id, status)}
           />
         )}
         {canCreatePoll && (
@@ -195,9 +167,8 @@ export default function Abende() {
           }
           evening={abend}
           footer={footer}
-          onOpen={() =>
-            navigate(hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`)
-          }
+          actionLabel={hasOpenPoll ? "Zur Umfrage" : "Details"}
+          to={hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`}
         />
 
         {selectedPollEveningId === abend._id && (

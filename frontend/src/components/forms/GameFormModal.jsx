@@ -1,3 +1,4 @@
+import Feedback from "../ui/Feedback";
 import { useRef, useState } from "react";
 import Dialog from "../ui/Dialog";
 import { Gamepad2, Pencil } from "lucide-react";
@@ -71,7 +72,7 @@ export default function GameFormModal({ game, categories = [], onClose, onSucces
   };
 
   return (
-    <Dialog overlayClassName="admin-game-modal-overlay"
+    <Dialog panel overlayClassName="admin-game-modal-overlay"
       onClose={close} busy={submitting} initialFocusRef={firstInputRef}
       aria-labelledby="admin-game-modal-title"
       className="admin-game-modal"
@@ -89,7 +90,7 @@ export default function GameFormModal({ game, categories = [], onClose, onSucces
 
       <form className="admin-game-modal__form" onSubmit={handleSubmit}>
         <GameField label="Name">
-          <input
+          <input className="ui-input ui-input--compact"
             ref={firstInputRef}
             autoComplete="off"
             disabled={submitting}
@@ -107,7 +108,7 @@ export default function GameFormModal({ game, categories = [], onClose, onSucces
           onChange={(ids) => { setCategoryIds(ids); setCategoriesChanged(true); }} />
 
         <GameField label="Bild-URL">
-          <input
+          <input className="ui-input ui-input--compact"
             autoCapitalize="none"
             autoComplete="url"
             disabled={submitting}
@@ -122,7 +123,7 @@ export default function GameFormModal({ game, categories = [], onClose, onSucces
         </GameField>
 
         <GameField label="Beschreibung">
-          <textarea
+          <textarea className="ui-input ui-input--compact"
             disabled={submitting}
             maxLength={5000}
             name="description"
@@ -134,9 +135,7 @@ export default function GameFormModal({ game, categories = [], onClose, onSucces
         </GameField>
 
         {error && (
-          <p className="admin-game-modal__error" role="alert">
-            {error}
-          </p>
+          <Feedback compact message={error} />
         )}
 
         <div className="admin-game-modal__actions">

@@ -1,3 +1,4 @@
+import Feedback from "../components/ui/Feedback";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LogIn } from "lucide-react";
@@ -16,7 +17,8 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [restored, setRestored] = useState(() => sessionStorage.getItem("cavegames:restored") === "true");
+  const [loginNotice, setLoginNotice] = useState(() => sessionStorage.getItem("cavegames:passwordChanged") ||
+    (sessionStorage.getItem("cavegames:restored") === "true" ? "Backup wiederhergestellt. Bitte erneut anmelden." : ""));
   const usernameRef = useRef(null);
   const passwordRef = useRef(null);
   const requestRef = useRef(null);
@@ -100,6 +102,8 @@ export default function Login() {
       }
 
       login(data.user, data.token);
+      sessionStorage.removeItem("cavegames:restored");
+      sessionStorage.removeItem("cavegames:passwordChanged");
       const returnTarget = location.state?.from;
       const internalTarget = typeof returnTarget === "string" && returnTarget.startsWith("/") &&
         !returnTarget.startsWith("//") && !returnTarget.includes("\\");
@@ -121,10 +125,11 @@ export default function Login() {
 
   return (
     <main className="login-wrapper">
-      {restored && <Toast message="Backup wiederhergestellt. Bitte erneut anmelden." onClose={() => {
+      <Toast message={loginNotice} tone="success" onClose={() => {
         sessionStorage.removeItem("cavegames:restored");
-        setRestored(false);
-      }} />}
+        sessionStorage.removeItem("cavegames:passwordChanged");
+        setLoginNotice("");
+      }} />
       <section className="login-card" aria-labelledby="login-title">
         <header className="login-brand">
           <img src={logo} alt="Cavegames" width="96" height="96" />
@@ -135,7 +140,7 @@ export default function Login() {
             <label htmlFor="login-username">Benutzername</label>
             <input
               ref={usernameRef}
-              className="login-input"
+              className="ui-input login-input"
               id="login-username"
               type="text"
               name="username"
@@ -155,7 +160,7 @@ export default function Login() {
             <div className="login-password-wrap">
               <input
                 ref={passwordRef}
-                className="login-input login-input--password"
+                className="ui-input login-input login-input--password"
                 id="login-password"
                 type={showPassword ? "text" : "password"}
                 name="password"
@@ -182,7 +187,7 @@ export default function Login() {
               </Button>
             </div>
           </div>
-          {error && <p id="login-error" className="login-error" role="alert">{error.message}</p>}
+          {error && <Feedback compact id="login-error" message={error.message} />}
           <Button
             type="submit"
             fullWidth

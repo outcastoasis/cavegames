@@ -1,5 +1,7 @@
+import LoadingRegion from "../components/ui/LoadingRegion";
+import { useRouteLoading } from "../context/contentStage";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { CalendarDays, CircleCheck, LockKeyhole, Trophy } from "lucide-react";
 import API from "../services/api";
 import { requestMessage } from "../services/requestState";
@@ -21,7 +23,6 @@ import "../styles/pages/Historie.css";
 export default function Historie() {
   const { user } = useAuth();
   const { setTitle } = useOutletContext();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [archive, setArchive] = useState(null);
   const [archiveError, setArchiveError] = useState("");
@@ -35,6 +36,7 @@ export default function Historie() {
   const selectedYear = years.includes(desiredYear) ? desiredYear : years[0];
   const evenings = archive?.grouped[selectedYear] || [];
   const result = recap?.year === selectedYear ? recap : null;
+  useRouteLoading((!archive && !archiveError) || Boolean(selectedYear && !result && !recapError));
 
   const loadRecap = useCallback(async (year, { signal } = {}) => {
     const request = startRecapRequest(signal);
@@ -94,8 +96,9 @@ export default function Historie() {
 
       <section className="historie-section historie-recap" aria-labelledby="historie-summary-title">
         <div className="historie-section-heading"><h2 id="historie-summary-title">Jahresrückblick</h2></div>
+        <LoadingRegion className="historie-loading-region" pending={!result && !recapError}
+          fallback={<Card><SkeletonBlock className="historie-recap__skeleton" /></Card>}>
         <Feedback message={recapError} onRetry={() => loadRecap(selectedYear)} />
-        {!result && !recapError && <Card><SkeletonBlock className="historie-recap__skeleton" /></Card>}
         {result && <>
           {winner?.leaders.length > 0 && <Card padding="none" className="historie-winner">
             <span className="historie-winner__icon"><Trophy size={23} aria-hidden="true" /></span>
@@ -123,13 +126,14 @@ export default function Historie() {
             <YearAwards awards={result.awards} year={selectedYear} showNames />
           </details></Card>}
         </>}
+        </LoadingRegion>
       </section>
 
       {evenings.length > 0 && <section className="historie-section" aria-labelledby="historie-evenings-title">
         <div className="historie-section-heading"><h2 id="historie-evenings-title">Spielabende</h2><span>{evenings.length}</span></div>
-        <div className="historie-evening-list">{evenings.map((evening) => <EveningCard key={evening._id}
-          evening={evening} currentUserId={user?._id} actionLabel="Abend ansehen" showPersonalWinBadge showResult
-          onOpen={() => navigate(`/abende/${evening._id}`, { state: { historyYear: selectedYear } })} />)}</div>
+        <div key={selectedYear} className="historie-evening-list motion-reveal">{evenings.map((evening) => <EveningCard key={evening._id}
+          evening={evening} currentUserId={user?._id} actionLabel="Details" showPersonalWinBadge showResult
+          to={`/abende/${evening._id}`} linkState={{ historyYear: selectedYear }} />)}</div>
       </section>}
     </> : <Card as="section" className="historie-empty-state" variant="muted">
       <span className="historie-empty-state__icon"><CalendarDays size={23} aria-hidden="true" /></span>

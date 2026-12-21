@@ -7,6 +7,7 @@ import { formatSwissDate, formatSwissDateTime } from "../../utils/swissDateTime"
 import Button from "../ui/Button";
 import Card from "../ui/Card";
 import Feedback from "../ui/Feedback";
+import LoadingRegion from "../ui/LoadingRegion";
 import { YearAwards } from "./YearResultViews";
 
 export default function YearCorrectionLog({ year, evenings }) {
@@ -36,7 +37,7 @@ export default function YearCorrectionLog({ year, evenings }) {
       if (!open && !entries && !loading) load();
     }}>Änderungsverlauf</Button>
     <div id="year-correction-log" hidden={!open}>
-      {loading && <p role="status">Änderungen werden geladen.</p>}
+      {open && <LoadingRegion pending={loading && !entries} fallback={<p role="status">Änderungen werden geladen.</p>}>
       <Feedback message={error} onRetry={load} />
       {entries && <ol>{entries.map((entry) => {
         const evening = evenings.find(({ _id }) => _id === entry.eveningId);
@@ -54,6 +55,7 @@ export default function YearCorrectionLog({ year, evenings }) {
           </details>}
         </li>;
       })}</ol>}
+      </LoadingRegion>}
     </div>
   </Card>;
 }

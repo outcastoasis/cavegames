@@ -15,3 +15,10 @@
   .ui-feedback > span { flex-basis: calc(100% - 2rem); }
   .ui-feedback__actions { margin-left: auto; }
 }
+
+.ui-feedback--compact { margin-block: 0; }
+.ui-feedback--success { background: var(--color-success-soft); border-color: var(--color-success-border); }
+.ui-feedback--success > svg { color: var(--color-success-hover); }
+.ui-feedback--warning { background: var(--color-warning-soft); border-color: var(--color-warning-border); }
+.ui-feedback--warning > svg { color: var(--color-warning-text); }
+.ui-feedback--error > svg { color: var(--color-error); }

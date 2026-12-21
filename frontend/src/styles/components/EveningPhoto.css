@@ -85,13 +85,6 @@
   white-space: nowrap;
 }
 
-.evening-photo-error {
-  margin: var(--space-2) 0 0;
-  color: var(--color-error);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
 .evening-photo-lightbox {
   position: fixed;
   inset: 0;
