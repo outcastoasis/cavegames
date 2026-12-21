@@ -1,0 +1,91 @@
+.game-category-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.game-category-label {
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-active);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.game-category-legacy {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.game-category-filter {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.game-category-filter select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height-sm);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+.game-category-filter:focus-within { box-shadow: var(--focus-ring); }
+.game-category-picker { display: grid; gap: var(--space-2); min-width: 0; }
+.game-category-picker:has(details[open]) > .game-category-labels { display: none; }
+.game-disclosure { min-width: 0; }
+.game-disclosure summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-sm);
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-sm);
+}
+.game-disclosure summary::-webkit-details-marker { display: none; }
+.game-disclosure summary svg:last-child { margin-left: auto; flex-shrink: 0; }
+.game-disclosure[open] > summary svg:last-child { transform: rotate(180deg); }
+.game-disclosure summary:focus-visible { outline: 2px solid var(--color-primary); }
+.game-description p {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.game-category-options { display: grid; gap: var(--space-3); }
+.game-category-options fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.game-category-options legend { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.game-category-choice {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-sm);
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.game-category-choice input { width: 1.25rem !important; height: 1.25rem; flex: 0 0 1.25rem; accent-color: var(--color-primary); }

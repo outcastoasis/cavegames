@@ -5,6 +5,7 @@ const opt = v.optional;
 const gameFields = {
   name: v.text(120, { min: 1, label: "Der Spielname" }),
   category: opt(v.text(80, { label: "Die Kategorie" })),
+  categoryIds: opt(v.list(v.id, 0, 30)),
   description: opt(v.text(5000, { label: "Die Beschreibung" })),
   imageUrl: opt(v.imageUrl),
 };
@@ -32,7 +33,13 @@ const contracts = {
   game: {
     createGame: { body: gameFields },
     updateGame: { body: { ...Object.fromEntries(Object.entries(gameFields).map(([key, rule]) => [key, opt(rule)])), archived: opt(v.boolean) }, update: true },
-    getGames: { query: { includeArchived: opt(v.booleanParameter) } },
+    getGames: { query: { includeArchived: opt(v.booleanParameter), categoryId: opt(v.id) } },
+  },
+  gameCategory: {
+    getCategories: { query: { includeArchived: opt(v.booleanParameter) } },
+    createCategory: { body: { name: v.text(80, { min: 1, label: "Der Kategoriename" }), group: v.choice("format", "character") } },
+    updateCategory: { body: { name: opt(v.text(80, { min: 1, label: "Der Kategoriename" })), group: opt(v.choice("format", "character")), archived: opt(v.boolean) }, update: true },
+    mergeCategory: { body: { targetId: v.id } },
   },
   user: {
     createUser: { body: { username: v.text(30, { min: 3, label: "Der Benutzername" }), displayName: v.text(50, { min: 3, label: "Der Anzeigename" }), password: v.password, role: v.choice("admin", "spieler") } },

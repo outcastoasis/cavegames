@@ -148,7 +148,7 @@ test("API input contracts preserve data through real routes and isolated MongoDB
   }
   await t.test("valid text, year and UTF-8 password boundaries still permit normal create/update flows", async () => {
     const urlPrefix = "https://example.invalid/";
-    const result = await call("POST", "/games", { name: "g".repeat(120), category: "c".repeat(80),
+    const result = await call("POST", "/games", { name: "g".repeat(120), categoryIds: [],
       description: "d".repeat(5000), imageUrl: urlPrefix + "x".repeat(2048 - urlPrefix.length) });
     assert.equal(result.status, 201, JSON.stringify(result.data));
     const user = { username: "u".repeat(30), displayName: "d".repeat(50), password: "ä".repeat(36), role: "spieler" };
@@ -186,7 +186,7 @@ test("API input contracts preserve data through real routes and isolated MongoDB
     assert.equal((await Evening.findById(open._id)).spieljahr, 2026, "calendar year remains independent of game year");
     await reject("PATCH", `/polls/${result.data._id}/vote`, { optionDates: [first, "2099-01-01T19:00:00+01:00"] });
   });
-  await t.test("unchanged legacy values, missing references and out-of-year historical dates survive metadata edits and backup v1", async () => {
+  await t.test("unchanged legacy values, missing references and out-of-year historical dates survive metadata edits and backup v2", async () => {
     const legacyDate = new Date("2027-01-02T18:07:13.123Z");
     await Evening.updateOne({ _id: evening._id }, { $set: { date: legacyDate, "games.0.scores.0.points": 1.5 } });
     await Game.updateOne({ _id: game._id }, { $set: { name: "n".repeat(121), description: "d".repeat(6000) } });
@@ -197,7 +197,7 @@ test("API input contracts preserve data through real routes and isolated MongoDB
     assert.equal(saved.games[0].scores[0].points, 1.5);
     assert.equal(+saved.date, +legacyDate);
     assert.equal((await call("PATCH", `/games/${game._id}`, { archived: false })).status, 200);
-    const payload = { format: "cavegames-backup", version: 1, scope: "all", media: "links", createdAt: new Date().toISOString(),
+    const payload = { format: "cavegames-backup", version: 2, scope: "all", media: "links", createdAt: new Date().toISOString(),
       data: Object.fromEntries(await Promise.all(format.MODELS.map(async (Model) => [Model.collection.collectionName, await Model.find({}).lean()]))) };
     const archive = format.encode(payload);
     const decoded = format.decode(archive.buffer).payload;
@@ -207,11 +207,11 @@ test("API input contracts preserve data through real routes and isolated MongoDB
   await t.test("schema validation still runs for query updates and yields a controlled error", async (sub) => {
     const before = await snapshot();
     // A future persistence rule must not bypass validation on a PATCH.
-    const path = Game.schema.path("category");
+    const path = Game.schema.path("description");
     const validators = [...path.validators];
     path.validate((value) => value !== "blocked-by-schema", "blocked");
     sub.after(() => { path.validators = validators; });
-    await reject("PATCH", `/games/${game._id}`, { category: "blocked-by-schema" });
+    await reject("PATCH", `/games/${game._id}`, { description: "blocked-by-schema" });
     assert.equal(await snapshot(), before);
   });
   await t.test("a schema failure rolls back a new catalog game, receipt and all reference/year revisions", async (sub) => {

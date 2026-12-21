@@ -234,14 +234,14 @@ test("participation and safe roster corrections through real routes and isolated
     assert.deepEqual((await request("/evenings", { user: s.admin })).data, []);
   });
 
-  await t.test("declines survive backup v1 and keep user references protected", async () => {
+  await t.test("declines survive backup v2 and keep user references protected", async () => {
     const s = await scenario();
     await answer(s, "declined");
     const deletion = await request(`/users/${s.player._id}`, { user: s.admin, method: "DELETE" });
     assert.equal(deletion.data.code, "USER_IN_USE");
     const data = Object.fromEntries(await Promise.all(format.MODELS.map(async (Model) =>
       [Model.collection.collectionName, await Model.collection.find({}).toArray()])));
-    const payload = { format: "cavegames-backup", version: 1, scope: "all", media: "links", createdAt: new Date().toISOString(), data };
+    const payload = { format: "cavegames-backup", version: 2, scope: "all", media: "links", createdAt: new Date().toISOString(), data };
     const restored = format.decode(format.encode(payload).buffer).payload;
     assert.deepEqual(restored.data.evenings[0].declinedParticipantIds.map(idOf), [idOf(s.player)]);
     assert.deepEqual((await format.validate(restored)).warnings, []);

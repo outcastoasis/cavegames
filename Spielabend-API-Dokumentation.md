@@ -127,6 +127,12 @@ Momentaufnahme; jede Änderung wird serverseitig erneut geprüft.
 | GET     | `/api/games/:id` | Spiel-Detail abrufen                     |
 | PATCH   | `/api/games/:id` | Spiel bearbeiten, archivieren oder wiederherstellen (Admin) |
 | DELETE  | `/api/games/:id` | Unbenutztes Spiel endgültig löschen (Admin) |
+| GET | `/api/games/categories` | Verfügbare Kategorien abrufen |
+| POST | `/api/games/categories` | Kategorie erstellen (Live-Admin) |
+| PATCH | `/api/games/categories/:id` | Kategorie ändern, archivieren oder wiederherstellen (Live-Admin) |
+| POST | `/api/games/categories/:id/merge` | Kategorie in `targetId` zusammenführen (Live-Admin) |
+
+Spiele erhalten `categoryIds` als Liste eindeutiger Kategorie-IDs. Die API liefert zusätzlich die aufgelösten `categories` mit Name, Gruppe (`format`, `character`) und Archivstatus. `GET /api/games?categoryId=...` filtert nach ID. `GET /api/games/categories?includeArchived=true` ist Admins vorbehalten. Neue Freitextkategorien werden abgelehnt; alte Freitexte bleiben bis zur Zuordnung lesbar. Die Abenddetails und Spieleinträge liefern auch `description`. Migration und Backup siehe [docs/Spieleverwaltung.md](docs/Spieleverwaltung.md).
 
 Archivieren: `PATCH` mit `{ "archived": true }`, wiederherstellen mit
 `{ "archived": false }`. Der normale Katalog und die Auswahl neuer Spieleinträge

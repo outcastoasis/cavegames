@@ -7,6 +7,7 @@ const { PlanningError } = require("./eveningPlanningService");
 const { referenceUser, referenceGame } = require("./historyProtectionService");
 const { lockYear, transactionOptions } = require("./yearWriteService");
 const { calculateEveningStats, hasGeneratedEveningStats, rebuildUserStatsForYear } = require("../utils/stats");
+const { validateCategoryAssignment, rejectFreeCategory } = require("./gameCategoryService");
 
 async function addGameOnce(req) {
   const { requestId, gameId, newGame, notes } = req.body;
@@ -21,10 +22,13 @@ async function addGameOnce(req) {
   const fields = ["name", "category", "imageUrl", "description"];
   if (newGame && (typeof newGame !== "object" || Array.isArray(newGame) ||
       fields.some((field) => newGame[field] !== undefined && typeof newGame[field] !== "string") ||
+      (newGame.categoryIds !== undefined && (!Array.isArray(newGame.categoryIds) || newGame.categoryIds.some((id) => !mongoose.isObjectIdOrHexString(id)))) ||
       !newGame.name?.trim())) {
     throw new PlanningError(400, "Bitte die Angaben zum neuen Spiel prüfen.");
   }
   const cleanGame = newGame ? Object.fromEntries(fields.map((field) => [field, (newGame[field] || "").trim()])) : null;
+  // Preserve old fingerprints for retries of requests saved before categories were introduced.
+  if (cleanGame && newGame.categoryIds !== undefined) cleanGame.categoryIds = [...newGame.categoryIds].sort();
   const fingerprint = createHash("sha256").update(JSON.stringify([gameId || null, cleanGame, notes || ""])).digest("hex");
   return mongoose.connection.transaction(async (session) => {
     const evening = await Evening.findOne(scopedFilter(req, { _id: req.params.id })).session(session);
@@ -48,10 +52,13 @@ async function addGameOnce(req) {
     await lockYear(evening.spieljahr, { session, isTestData: req.isTestMode, allowedStatuses: ["active"] });
     let selectedId = gameId;
     if (cleanGame) {
+      rejectFreeCategory(cleanGame.category);
       const existing = await Game.findOne({ name: cleanGame.name }).session(session);
       if (existing) throw new PlanningError(409, "Ein Spiel mit diesem Namen existiert bereits. Bitte aus der Spieleliste auswählen.");
       await referenceUser(req, req.user._id, session, { account: true });
-      const game = new Game({ ...cleanGame, createdBy: req.user._id, isTestData: req.isTestMode });
+      const { category, categoryIds = [], ...details } = cleanGame;
+      await validateCategoryAssignment(categoryIds, session);
+      const game = new Game({ ...details, categoryIds, createdBy: req.user._id, isTestData: req.isTestMode });
       await game.save({ session });
       selectedId = game._id;
     } else {

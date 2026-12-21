@@ -147,10 +147,10 @@ test("poll response tracking through real routes and isolated MongoDB transactio
     assert.ok(!live.data.polls.some((p) => p._id === idOf(poll)));
   });
 
-  await t.test("backup v1 round-trips declines and reports missing response user references", async () => {
+  await t.test("backup v2 round-trips declines and reports missing response user references", async () => {
     const data = Object.fromEntries(await Promise.all(format.MODELS.map(async (Model) =>
       [Model.collection.collectionName, await Model.collection.find({}).toArray()])));
-    const payload = { format: "cavegames-backup", version: 1, scope: "all", media: "links",
+    const payload = { format: "cavegames-backup", version: 2, scope: "all", media: "links",
       createdAt: "2026-12-09T12:00:00Z", data };
     const restored = format.decode(format.encode(payload).buffer).payload;
     assert.equal(format.EJSON.stringify(restored.data.polls, { relaxed: false }), format.EJSON.stringify(data.polls, { relaxed: false }));

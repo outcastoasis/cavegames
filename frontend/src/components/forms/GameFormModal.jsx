@@ -3,26 +3,27 @@ import Dialog from "../ui/Dialog";
 import { Gamepad2, Pencil } from "lucide-react";
 import API from "../../services/api";
 import Button from "../ui/Button";
+import { CategoryPicker } from "../games/GameCategories";
+import usePendingChanges from "../../hooks/usePendingChanges";
+import { confirmDiscardChanges } from "../../services/pendingChanges";
 import "../../styles/components/AdminGameModal.css";
 
-const emptyGame = {
-  name: "",
-  category: "",
-  imageUrl: "",
-  description: "",
-};
-
-export default function GameFormModal({ game, onClose, onSuccess }) {
+export default function GameFormModal({ game, categories = [], onClose, onSuccess }) {
   const isEditing = Boolean(game?._id);
   const [form, setForm] = useState(() => ({
     name: game?.name || "",
-    category: game?.category || "",
     imageUrl: game?.imageUrl || "",
     description: game?.description || "",
   }));
+  const [categoryIds, setCategoryIds] = useState(game?.categoryIds || []);
+  const [categoriesChanged, setCategoriesChanged] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const firstInputRef = useRef(null);
+  const savingRef = useRef(false);
+  const pendingKey = `game-catalog:${game?._id || "new"}`;
+  usePendingChanges(pendingKey, categoriesChanged || Object.entries(form).some(([key, value]) => value !== (game?.[key] || "")), submitting);
+  const close = async () => { if (!savingRef.current && await confirmDiscardChanges(pendingKey)) onClose(); };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -31,6 +32,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (savingRef.current) return;
     setError("");
 
     if (!form.name.trim()) {
@@ -39,11 +41,11 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
     }
 
     setSubmitting(true);
+    savingRef.current = true;
     const payload = {
-      ...emptyGame,
       ...form,
       name: form.name.trim(),
-      category: form.category.trim(),
+      ...(!isEditing || categoriesChanged ? { categoryIds } : {}),
       imageUrl: form.imageUrl.trim(),
       description: form.description.trim(),
     };
@@ -65,12 +67,12 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
           `Spiel konnte nicht ${isEditing ? "aktualisiert" : "erstellt"} werden.`,
       );
       setSubmitting(false);
-    }
+    } finally { savingRef.current = false; }
   };
 
   return (
     <Dialog overlayClassName="admin-game-modal-overlay"
-      onClose={onClose} busy={submitting} initialFocusRef={firstInputRef}
+      onClose={close} busy={submitting} initialFocusRef={firstInputRef}
       aria-labelledby="admin-game-modal-title"
       className="admin-game-modal"
     >
@@ -82,7 +84,6 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
           <h2 id="admin-game-modal-title">
             {isEditing ? "Spiel bearbeiten" : "Neues Spiel"}
           </h2>
-          <p>Die wichtigsten Angaben kompakt erfassen.</p>
         </div>
       </div>
 
@@ -101,17 +102,9 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
           />
         </GameField>
 
-        <GameField label="Kategorie">
-          <input
-            autoComplete="off"
-            disabled={submitting}
-            maxLength={80}
-            name="category"
-            onChange={handleChange}
-            placeholder="z. B. Strategie"
-            value={form.category}
-          />
-        </GameField>
+        <CategoryPicker categories={categories} selected={categoryIds} disabled={submitting}
+          legacy={!categoriesChanged && !Array.isArray(game?.categoryIds) ? game?.category : undefined}
+          onChange={(ids) => { setCategoryIds(ids); setCategoriesChanged(true); }} />
 
         <GameField label="Bild-URL">
           <input
@@ -147,7 +140,7 @@ export default function GameFormModal({ game, onClose, onSuccess }) {
         )}
 
         <div className="admin-game-modal__actions">
-          <Button disabled={submitting} onClick={onClose} variant="secondary">
+          <Button disabled={submitting} onClick={close} variant="secondary">
             Abbrechen
           </Button>
           <Button busy={submitting} type="submit">

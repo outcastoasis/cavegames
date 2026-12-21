@@ -487,7 +487,7 @@ test("atomic statistics, closing and retryable photo cleanup on isolated MongoDB
   await t.test("restore cancels old cleanup intentions without changing backup format or deleting restored assets", async (sub) => {
     const s = await scenario({ photo: true });
     const source = await backup.exportBackup(s.actor);
-    assert.equal(format.decode(source.buffer).payload.version.valueOf(), 1);
+    assert.equal(format.decode(source.buffer).payload.version.valueOf(), 2);
     await call(s, "DELETE", `/evenings/${s.evening._id}`);
     assert.equal(await PhotoCleanup.countDocuments({ kind: cleanup.KIND }), 1);
     const safety = await backup.prepare(s.actor, source.buffer);

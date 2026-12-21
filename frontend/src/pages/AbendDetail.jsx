@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import "../styles/pages/AbendDetail.css";
 import GameAddModal from "../components/forms/GameAddModal";
+import { GameCategoryLabels, GameDescription } from "../components/games/GameCategories";
 import EveningCloseDialog from "../components/forms/EveningCloseDialog";
 import defaultAvatar from "../assets/images/avatar.jpg";
 import { AbendDetailSkeleton } from "../components/ui/Skeleton";
@@ -974,9 +975,12 @@ export default function AbendDetail() {
                           })
                         }
                       />
-                      <h3 id={`game-title-${game._id}`} tabIndex={-1} className="abenddetail-game-title">
-                        {game.gameId?.name || "Unbekanntes Spiel"}
-                      </h3>
+                      <div className="abenddetail-game-identity">
+                        <h3 id={`game-title-${game._id}`} tabIndex={-1} className="abenddetail-game-title">
+                          {game.gameId?.name || "Unbekanntes Spiel"}
+                        </h3>
+                        <GameCategoryLabels game={game.gameId} />
+                      </div>
                     </div>
 
                     {(canEditScores || canDeleteGame) && (
@@ -1019,6 +1023,7 @@ export default function AbendDetail() {
                     )}
                   </div>
 
+                  <GameDescription description={game.gameId?.description} />
                   <span id={`score-label-${game._id}`} hidden>Punkte für</span>
                   <ul className="abenddetail-score-list">
                     {scoreRows(game).map((s) => (

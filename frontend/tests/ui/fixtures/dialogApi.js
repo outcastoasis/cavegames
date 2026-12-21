@@ -10,14 +10,18 @@ export const detail = `/abende/${eveningId}`;
 export async function mockApi(page, options = {}) {
   const user = { _id: userId, displayName: "Admin", username: "admin", role: "admin", active: true };
   const player = { _id: playerId, displayName: "Lena", username: "lena", role: "spieler", active: true };
-  const game = { _id: gameId, name: "Codenames", category: "Karten" };
+  const categories = [
+    { _id: "64b000000000000000000050", name: "Kartenspiel", group: "format", archived: false },
+    { _id: "64b000000000000000000051", name: "Wortspiel", group: "character", archived: false },
+  ];
+  const game = { _id: gameId, name: "Codenames", categoryIds: [categories[1]._id], categories: [categories[1]], category: "Wortspiel", description: "Hinweise geben und Wörter erraten.\nZweite Zeile." };
   const evening = { _id: eveningId, __v: 7, spieljahr: 2026, yearStatus: "active", status: "fixiert",
     date: "2026-12-10T18:00:00.000Z", spielleiterRef: user, participantRefs: [user, player], participantIds: [userId, playerId],
     games: [{ _id: entryId, gameId: game, scores: [
       { userId, userName: "Admin", points: 3 }, { userId: playerId, userName: "Lena", points: 4 },
     ] }],
   };
-  const state = { ...options, user, player, game, evening, actions: [], loginAttempts: [], additions: [], scoreSaves: [], userSaves: [], holdAdd: false, holdScore: false,
+  const state = { ...options, user, player, game, categories, games: [game], evening, actions: [], loginAttempts: [], additions: [], scoreSaves: [], userSaves: [], holdAdd: false, holdScore: false,
     releaseAdd: null, releaseScore: null, failAdd: false, lostAddResponse: false, conflictScores: false, failUser: true, reads: 0 };
   const receipts = new Set();
   await page.route("**/*", (route) => {
@@ -90,7 +94,24 @@ export async function mockApi(page, options = {}) {
     if (path === `/evenings/${eveningId}/eligible-users`) return json([]);
     if (path === "/evenings/cards") return json([evening]);
     if (path === "/evenings/dashboard") return json(dashboardResponse());
-    if (path === "/games" && method === "GET") return json([game]);
+    if (path === "/games" && method === "GET") return json(state.games);
+    if (path === "/games/categories" && method === "GET") return json(state.categories);
+    if (path === "/games/categories" && method === "POST") {
+      const category = { ...request.postDataJSON(), _id: "64b000000000000000000052", archived: false };
+      categories.push(category);
+      return json(category, 201);
+    }
+    if (path.startsWith("/games/categories/") && method === "PATCH") {
+      const category = categories.find((item) => item._id === path.split("/").at(-1));
+      Object.assign(category, request.postDataJSON());
+      return json(category);
+    }
+    if (path === `/games/${gameId}` && method === "PATCH") {
+      Object.assign(game, request.postDataJSON());
+      game.categories = categories.filter((item) => game.categoryIds.includes(item._id));
+      game.category = game.categories.map((item) => item.name).join(", ");
+      return json(game);
+    }
     if (path === `/evenings/${eveningId}/games` && method === "POST") {
       const body = request.postDataJSON();
       state.additions.push(body);

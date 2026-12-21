@@ -35,6 +35,7 @@ async function mockApi(page, initialImage) {
     if (path === "/health") return json({ status: "ok" });
     if (path === "/auth/refresh") return json({ token: "isolated-image-test-token", user });
     if (path === "/games" && request.method() === "GET") return json([game]);
+    if (path === "/games/categories") return json([]);
     if (path === `/games/${gameId}` && request.method() === "PATCH") {
       Object.assign(game, request.postDataJSON());
       return json(game);

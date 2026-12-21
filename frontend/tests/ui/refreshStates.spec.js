@@ -69,6 +69,7 @@ async function mockApp(page, { fail = "", testMode = false, sessionFailure = fal
     if (path === "/years/2025/recap") return json({ year: 2025, state: "published", myResult: null, leaderboard: [], awards: [] });
     if (path === "/years/2026") return json({ year: { year: 2026, status: "active" }, evenings: [evening] });
     if (path === "/games") return json([]);
+    if (path === "/games/categories") return json([]);
     if (path === "/users") return json([user]);
     if (path === "/polls") return json([]);
     if (path === "/polls/player") return json({ polls: url.searchParams.get("view") === "history" || state.pollClosed ? [] : [poll],

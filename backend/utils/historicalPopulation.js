@@ -7,7 +7,7 @@ function historicalUser(path, select = "displayName profileImageUrl") {
   };
 }
 
-function historicalGame(path, select = "name category imageUrl") {
+function historicalGame(path, select = "name category categoryIds imageUrl description") {
   return {
     path, select, retainNullValues: true,
     transform: (doc, id) => doc || (id ? { _id: id, name: "Gelöschtes Spiel", archived: true } : null),

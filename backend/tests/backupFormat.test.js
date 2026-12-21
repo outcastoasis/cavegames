@@ -18,13 +18,33 @@ function payload() {
   });
   return {
     format: "cavegames-backup",
-    version: 1,
+    version: 2,
     scope: "all",
     media: "links",
     createdAt: "2026-12-03T12:00:00Z",
     data,
   };
 }
+
+test("legacy v1 backups classify known categories while preserving unknown text and scores", async () => {
+  const source = payload();
+  source.version = 1;
+  delete source.data.gamecategories;
+  const known = { _id: new mongoose.Types.ObjectId(), name: "Cards", category: "Krtenspiel" };
+  const unknown = { _id: new mongoose.Types.ObjectId(), name: "Unknown", category: "Unklar" };
+  source.data.games.push(known, unknown);
+  source.data.evenings.push({ _id: new mongoose.Types.ObjectId(), spieljahr: 2026, games: [{ gameId: known._id, scores: [{ userId: source.data.users[0]._id, points: 7 }] }] });
+  const archive = format.encode(source);
+  const restored = format.decode(archive.buffer).payload;
+  await format.validate(restored);
+  assert.equal(String(restored.data.games[0]._id), String(known._id));
+  assert.equal(restored.data.games[0].category, "Krtenspiel");
+  assert.equal(restored.data.games[0].categoryIds.length, 1);
+  assert.equal(restored.data.games[1].category, "Unklar");
+  assert.equal(restored.data.games[1].categoryIds, undefined);
+  assert.equal(restored.data.evenings[0].games[0].scores[0].points.valueOf(), 7);
+  assert.equal(format.decode(archive.buffer).sha256, archive.sha256);
+});
 
 test("canonical backup preserves large integers, ObjectIds, dates and decimal BSON types", async () => {
   const source = payload();
@@ -64,7 +84,7 @@ test("oversized uploads and compressed decompression bombs are rejected", () => 
 for (const change of ["version", "scope", "media"]) {
   test(`unsupported ${change} cannot enter the restore workflow`, () => {
     const source = payload();
-    source[change] = change === "version" ? 2 : "unsupported";
+    source[change] = change === "version" ? 3 : "unsupported";
     assert.throws(() => format.decode(format.encode(source).buffer), {
       status: 400,
     });

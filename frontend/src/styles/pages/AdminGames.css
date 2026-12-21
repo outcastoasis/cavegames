@@ -151,11 +151,8 @@
   gap: var(--space-1);
 }
 
-.admin-game-card__copy strong,
-.admin-game-card__copy span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.admin-game-card__copy strong {
+  overflow-wrap: anywhere;
 }
 
 .admin-game-card__copy strong {
@@ -164,10 +161,17 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.admin-game-card__copy span {
+.admin-game-card__copy > .game-category-legacy {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+
+.game-category-admin-group { display: grid; gap: var(--space-2); }
+.game-category-admin-group h2 { margin: 0; font-size: var(--font-size-md); }
+.game-category-admin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.game-category-admin-copy { display: grid; gap: var(--space-1); min-width: 0; flex: 1 1 7rem; overflow-wrap: anywhere; }
+.game-category-admin-copy > span { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.game-category-admin-actions { display: flex; gap: var(--space-1); flex-wrap: wrap; }
 
 .admin-game-card__badges {
   grid-column: 1 / -1;

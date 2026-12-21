@@ -103,7 +103,7 @@ async function capture(createdAt = new Date().toISOString()) {
         }
         archive = format.encode({
           format: "cavegames-backup",
-          version: 1,
+          version: 2,
           scope: "all",
           media: "links",
           createdAt,

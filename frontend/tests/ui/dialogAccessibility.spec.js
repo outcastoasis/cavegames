@@ -116,7 +116,8 @@ test("nested discard dialog traps focus and Escape only cancels the top dialog",
   const trigger = page.getByRole("button", { name: "Spiel hinzufügen", exact: true });
   await trigger.click();
   const form = page.getByRole("dialog", { name: "Spiel auswählen oder hinzufügen" });
-  await expect(form.getByRole("combobox")).toBeFocused();
+  await expect(form.getByLabel("Bestehendes Spiel auswählen")).toBeFocused();
+  await form.getByRole("button", { name: "Neu", exact: true }).click();
   await form.getByLabel("Spielname", { exact: true }).fill("Entwurf");
   const cancel = form.getByRole("button", { name: "Abbrechen" });
   await cancel.click();

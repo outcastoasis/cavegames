@@ -2,6 +2,8 @@ const { createHash } = require("crypto");
 const { gzipSync, gunzipSync } = require("zlib");
 const mongoose = require("mongoose");
 const { OperationError } = require("./appOperationService");
+const { upgradeLegacyBackup } = require("../utils/gameCategoryMigration");
+const { normalizeCategoryName } = require("./gameCategoryService");
 
 const MODELS = [
   "User",
@@ -13,6 +15,7 @@ const MODELS = [
   "PushSubscription",
   "NotificationPreference",
   "NotificationDelivery",
+  "GameCategory",
 ].map((name) => require(`../models/${name}`));
 const EJSON = mongoose.mongo.BSON.EJSON;
 const MAX_RAW_BYTES = 20 * 1024 * 1024;
@@ -61,7 +64,7 @@ function decode(buffer) {
     const payload = EJSON.parse(canonical, { relaxed: false });
     if (
       payload.format !== "cavegames-backup" ||
-      number(payload.version) !== 1 ||
+      ![1, 2].includes(number(payload.version)) ||
       payload.scope !== "all" ||
       payload.media !== "links"
     ) {
@@ -72,6 +75,13 @@ function decode(buffer) {
       Number.isNaN(Date.parse(payload.createdAt))
     )
       fail("Ungültiger Backup-Zeitpunkt.");
+    if (number(payload.version) === 1) {
+      const legacyNames = MODELS.filter((model) => model.modelName !== "GameCategory").map((model) => model.collection.collectionName);
+      if (!payload.data || Object.keys(payload.data).length !== legacyNames.length || legacyNames.some((name) => !Array.isArray(payload.data[name]))) fail("Das Backup enthält nicht alle benötigten Datenbereiche.");
+      if (payload.data.games.some((game) => Object.hasOwn(game, "categoryIds"))) fail("Ungültige Kategorien im alten Backupformat.");
+      payload.data = upgradeLegacyBackup(payload.data);
+      payload.version = 2;
+    }
     return { payload, sha256: envelope.sha256 };
   } catch (error) {
     if (error instanceof OperationError) throw error;
@@ -168,6 +178,10 @@ async function validate(payload) {
         fail(`Ungültiger Datensatz in ${name}: ${id(record._id)}`);
       }
       if (Model.modelName === "Year") validateYearResult(record);
+      if (Model.modelName === "GameCategory" && (typeof record.name !== "string" || record.normalizedName !== normalizeCategoryName(record.name))) fail("Ungültiger Kategoriename im Backup.");
+      if (Model.modelName === "Game" && Object.hasOwn(record, "categoryIds")) {
+        if (!Array.isArray(record.categoryIds) || record.categoryIds.some((value) => value?._bsontype !== "ObjectId") || new Set(record.categoryIds.map(id)).size !== record.categoryIds.length) fail("Ungültige Kategoriezuordnung im Backup.");
+      }
     }
     for (const [fields, options] of Model.schema.indexes()) {
       if (!options.unique) continue;
@@ -228,6 +242,7 @@ async function validate(payload) {
     ["Poll", "Evening", ["eveningId"]],
     ["Poll", "User", ["createdBy", "options.votes", "responses.userId"]],
     ["Game", "User", ["createdBy"]],
+    ["Game", "GameCategory", ["categoryIds"]],
     ["UserStat", "User", ["userId"]],
     ["PushSubscription", "User", ["userId"]],
     [
@@ -243,9 +258,13 @@ async function validate(payload) {
     const Model = MODELS.find((entry) => entry.modelName === source);
     for (const record of payload.data[Model.collection.collectionName]) {
       for (const path of paths)
-        missing += valuesAt(record, path.split(".")).filter(
+      {
+        const gaps = valuesAt(record, path.split(".")).filter(
           (value) => value && !sets.get(target).has(id(value)),
         ).length;
+        if (target === "GameCategory" && gaps) fail("Das Backup enthält fehlende Kategorieverknüpfungen.");
+        missing += gaps;
+      }
     }
   }
   return {

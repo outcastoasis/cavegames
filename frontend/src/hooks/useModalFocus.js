@@ -3,10 +3,12 @@ import { useLayoutEffect, useRef } from "react";
 const stack = [];
 const inertElements = new Map();
 const scrollElements = new Map();
-const selector = "a[href], button, input:not([type='hidden']), select, textarea, [tabindex], [contenteditable='true']";
-const available = (element) => element && !element.matches(":disabled, [hidden]") &&
-  !element.closest("[inert]") && element.getClientRects().length > 0 &&
-  getComputedStyle(element).visibility !== "hidden";
+const selector = "a[href], button, input:not([type='hidden']), select, textarea, summary, [tabindex], [contenteditable='true']";
+const available = (element) => {
+  if (!element || element.matches(":disabled, [hidden]") || element.closest("[inert]") || !element.getClientRects().length || getComputedStyle(element).visibility === "hidden") return false;
+  const closedDetails = element.closest("details:not([open])");
+  return !closedDetails || closedDetails.querySelector(":scope > summary")?.contains(element);
+};
 const tabbable = (dialog) => {
   const elements = [...dialog.querySelectorAll(selector)].filter((element) => available(element) && element.tabIndex >= 0);
   return elements.filter((element) => {

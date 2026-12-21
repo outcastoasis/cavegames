@@ -71,6 +71,7 @@ async function setup(page, options = {}) {
     if (path === `/evenings/${eveningId}/eligible-users`) return json(state.participants.some((p) => p._id === other._id) ? [] : [other]);
     if (path === "/years") return json([{ year: 2026, status: state.yearStatus }]);
     if (path === "/games") return json([]);
+    if (path === "/games/categories") return json([]);
     if (path === "/backups/status") return json({ enabled: false, mode: "ready" });
     if (path === "/polls/player") return json({ polls: [], historyYears: [] });
     if (path.startsWith("/stats/")) return json(null);

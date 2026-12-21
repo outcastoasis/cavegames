@@ -5,6 +5,7 @@ const Evening = require("../models/Evening");
 const User = require("../models/User");
 const Year = require("../models/Year");
 const Game = require("../models/Game");
+const { withGameCategories } = require("../services/gameCategoryService");
 const { calculateRecordedEveningStats, knownRate } = require("../utils/stats");
 const { readStatistics } = require("../services/readStatisticsService");
 const { averagePlacement } = require("../utils/ranking");
@@ -163,11 +164,12 @@ exports.getGameStats = async (req, res) => {
     const gameIds = Object.keys(gameCountMap);
     const gameDocs = await Game.find({ _id: { $in: gameIds } });
 
-    const gamesById = new Map(gameDocs.map((game) => [String(game._id), game]));
+    const gamesById = new Map((await withGameCategories(gameDocs)).map((game) => [String(game._id), game]));
     const stats = gameIds.map((gameId) => ({
       gameId,
       name: gamesById.get(gameId)?.name || "Gelöschtes Spiel",
       category: gamesById.get(gameId)?.category,
+      categories: gamesById.get(gameId)?.categories,
       timesPlayed: gameCountMap[gameId],
     }));
 

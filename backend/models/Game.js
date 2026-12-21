@@ -6,6 +6,8 @@ const gameSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, unique: true },
     category: { type: String },
+    // An absent array identifies old free-text records awaiting classification.
+    categoryIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "GameCategory" }], default: undefined, index: true },
     description: { type: String },
     imageUrl: { type: String },
     imagePublicId: { type: String },

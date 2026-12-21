@@ -158,12 +158,13 @@ test("write safety on an isolated real MongoDB replica set", { timeout: 180_000 
 
   await t.test("new catalog game and evening entry commit once together even with parallel repeats", async () => {
     const s = await scenario();
-    const body = { requestId: randomUUID(), newGame: { name: " Brand new ", category: " Cards " } };
+    const category = await require("../models/GameCategory").create({ name: "Kartenspiel", normalizedName: "kartenspiel", group: "format" });
+    const body = { requestId: randomUUID(), newGame: { name: " Brand new ", categoryIds: [String(category._id)] } };
     const results = await Promise.all([add(s, body), add(s, body)]);
     assert.deepEqual(results.map((result) => result.status).sort(), [200, 201]);
     assert.equal(await Game.countDocuments({ name: "Brand new" }), 1);
     assert.equal((await Evening.findById(s.evening._id)).games.length, 1);
-    assert.equal((await Game.findOne({ name: "Brand new" })).category, "Cards");
+    assert.deepEqual((await Game.findOne({ name: "Brand new" })).categoryIds.map(String), [String(category._id)]);
     const format = require("../services/backupFormatService");
     const archive = await require("../services/backupService").capture();
     const restored = format.decode(archive.buffer).payload;

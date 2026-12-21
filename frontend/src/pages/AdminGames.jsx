@@ -11,10 +11,14 @@ import {
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
 import GameFormModal from "../components/forms/GameFormModal";
+import GameCategoryAdmin from "../components/games/GameCategoryAdmin";
+import { CategoryFilter, GameCategoryLabels, GameDescription } from "../components/games/GameCategories";
+import { matchesGame } from "../utils/gameCategories";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
@@ -69,6 +73,10 @@ export default function AdminGames() {
   const { testMode } = useTestMode();
   const { setTitle } = useOutletContext();
   const [games, setGames] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [categoryError, setCategoryError] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [view, setView] = useState("games");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -85,9 +93,17 @@ export default function AdminGames() {
     if (showLoader) setLoading(true);
 
     try {
-      const response = await API.get("/games", { params: { includeArchived: true }, signal: request.signal });
+      const [response, categoryResponse] = await Promise.allSettled([
+        API.get("/games", { params: { includeArchived: true }, signal: request.signal }),
+        API.get("/games/categories", { params: { includeArchived: true }, signal: request.signal }),
+      ]);
       if (!request.isCurrent()) return false;
-      setGames(response.data);
+      if (categoryResponse.status === "fulfilled") {
+        setCategories(categoryResponse.value.data);
+        setCategoryError("");
+      } else setCategoryError("Kategorien konnten nicht geladen werden.");
+      if (response.status === "rejected") throw response.reason;
+      setGames(response.value.data);
       setLoadError("");
     } catch (error) {
       if (!request.isCurrent()) return false;
@@ -110,15 +126,12 @@ export default function AdminGames() {
   }, [fetchGames, setTitle]);
 
   const filteredGames = useMemo(() => {
-    const needle = search.trim().toLowerCase();
     return games.filter((game) => {
       if (statusFilter === "available" && game.archived === true) return false;
       if (statusFilter === "archived" && game.archived !== true) return false;
-      return `${game.name} ${game.category || ""} ${game.description || ""}`
-        .toLowerCase()
-        .includes(needle);
+      return matchesGame(game, search, categoryFilter);
     });
-  }, [games, search, statusFilter]);
+  }, [games, search, statusFilter, categoryFilter]);
 
   if (!user || user.role !== "admin") {
     return <Navigate to="/" replace />;
@@ -160,6 +173,11 @@ export default function AdminGames() {
   return (
     <div className="page-shell admin-games-page">
       {toast && <Toast message={toast} onClose={() => setToast("")} />}
+      <SegmentedControl ariaLabel="Spieleverwaltung" value={view} onChange={setView} options={[
+        { value: "games", label: "Spiele", icon: <Gamepad2 size={18} /> },
+        { value: "categories", label: "Kategorien", icon: <Tag size={18} /> },
+      ]} />
+      {view === "categories" ? <GameCategoryAdmin categories={categories} games={games} readOnly={testMode} loading={loading} error={categoryError || loadError} onChanged={fetchGames} /> : <>
 
       <div className="admin-games-toolbar">
         <div className="admin-games-count">
@@ -198,6 +216,8 @@ export default function AdminGames() {
           value={statusFilter}
           onChange={setStatusFilter}
         />
+        <CategoryFilter categories={categories} value={categoryFilter} onChange={setCategoryFilter} />
+        {categoryError && <Feedback message={categoryError} onRetry={() => fetchGames()} />}
       </Card>
 
       {loadError && games.length > 0 && <Feedback message={loadError} onRetry={() => fetchGames()} />}
@@ -231,7 +251,7 @@ export default function AdminGames() {
                   />
                   <div className="admin-game-card__copy">
                     <strong>{game.name}</strong>
-                    <span>{game.category || "Ohne Kategorie"}</span>
+                    <GameCategoryLabels game={game} showUnassigned />
                   </div>
                 </div>
 
@@ -247,11 +267,7 @@ export default function AdminGames() {
                   </div>
                 )}
 
-                {game.description && (
-                  <p className="admin-game-card__description">
-                    {game.description}
-                  </p>
-                )}
+                {game.description?.trim() && <div className="admin-game-card__description"><GameDescription description={game.description} /></div>}
 
                 <div className="admin-game-card__actions">
                   <Button
@@ -309,6 +325,7 @@ export default function AdminGames() {
       {formGame !== undefined && (
         <GameFormModal
           game={formGame}
+          categories={categories}
           onClose={() => setFormGame(undefined)}
           onSuccess={async (message) => {
             await fetchGames();
@@ -341,6 +358,7 @@ export default function AdminGames() {
           onClose={() => setPreviewGame(null)}
         />
       )}
+      </>}
     </div>
   );
 }

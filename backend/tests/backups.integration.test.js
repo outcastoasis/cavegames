@@ -13,6 +13,7 @@ const ops = require("../services/appOperationService");
 const User = require("../models/User");
 const Year = require("../models/Year");
 const Game = require("../models/Game");
+const GameCategory = require("../models/GameCategory");
 const Evening = require("../models/Evening");
 const AuthSession = require("../models/AuthSession");
 const cloudinary = require("../config/cloudinary");
@@ -45,10 +46,12 @@ test(
           { year: 2027, status: "planned" },
           { year: 2026, status: "active", isTestData: true },
         ]);
+        const category = await GameCategory.create({ name: "Brettspiel", normalizedName: "brettspiel", group: "format" });
         const game = await Game.create({
           name: "Archived game",
           createdBy: admin._id,
           archived: true,
+          categoryIds: [category._id],
         });
         const evening = await Evening.create({
           spieljahr: 2026,
@@ -100,7 +103,8 @@ test(
           decoded.payload.data.evenings[0].importedLegacyValue._bsontype,
           "Long",
         );
-        assert.equal((await backup.inspect(original.buffer)).total, 13);
+        assert.equal((await backup.inspect(original.buffer)).total, 14);
+        await GameCategory.updateOne({ _id: category._id }, { $set: { name: "Changed", normalizedName: "changed" } });
         await User.updateOne(
           { _id: player._id },
           { $set: { displayName: "Changed since backup" } },
@@ -151,6 +155,8 @@ test(
           "planned",
         );
         assert.equal(await AuthSession.countDocuments(), 0);
+        assert.equal((await GameCategory.findById(category._id)).name, "Brettspiel");
+        assert.deepEqual((await Game.findById(game._id)).categoryIds.map(String), [String(category._id)]);
         assert.equal(
           (await Evening.findById(evening._id)).games[0].scores[0].points,
           42,
@@ -414,7 +420,7 @@ test(
           (name) => ({
             public_id: prefix + name,
             secure_url: `https://res.cloudinary.com/isolated/image/upload/v1/${prefix}${name}.jpg`,
-            version: 1,
+            version: 2,
           }),
         );
         cloudinary.config({ cloud_name: "isolated" });

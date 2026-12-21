@@ -78,6 +78,7 @@
 }
 
 .admin-game-modal__field input,
+.admin-game-modal__field select,
 .admin-game-modal__field textarea {
   width: 100%;
   padding: 0.6rem var(--space-3);
@@ -89,7 +90,8 @@
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.admin-game-modal__field input {
+.admin-game-modal__field input,
+.admin-game-modal__field select {
   min-height: var(--control-height-sm);
 }
 
@@ -100,6 +102,7 @@
 }
 
 .admin-game-modal__field input:focus,
+.admin-game-modal__field select:focus,
 .admin-game-modal__field textarea:focus {
   border-color: var(--color-primary);
   outline: none;

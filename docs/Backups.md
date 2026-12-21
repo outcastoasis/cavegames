@@ -69,7 +69,7 @@ gesichert und beim Restore gelöscht. Cloudinary-Dateien werden nicht exportiert
 hochgeladen, gelöscht oder verschoben. API-Schlüssel und Serverkonfiguration sind
 nicht enthalten. Die Datei ist nicht verschlüsselt und enthält persönliche Daten.
 
-Format v1 verwendet kanonisches Extended JSON mit SHA-256-Prüfsumme und Gzip.
+Format v2 verwendet kanonisches Extended JSON mit SHA-256-Prüfsumme und Gzip und enthält zusätzlich den Kategorienkatalog. Dateien der Version 1 lassen sich weiterhin wiederherstellen. Einzelheiten zur [Kategorienmigration](Spieleverwaltung.md) beschreiben die Umstellung vorhandener Spiele.
 Rohdaten werden direkt gelesen; ObjectIds, Daten, Zahlen-Typen und optionale
 Altfelder bleiben erhalten. Die Prüfsumme erkennt Beschädigungen; sie ist keine
 Signatur und ersetzt nicht die serverseitige Datenprüfung.
@@ -178,7 +178,7 @@ Die technischen Aufträge liegen mit `kind: evening-photo-cleanup` in der bereit
 vorhandenen Collection `app_operations`, neben dem Backup-Steuerdokument. Für
 eine bereits eingerichtete Backup-Datenbank sind weder eine neue Collection noch
 zusätzliche Indizes oder ein erneuter Einrichtungsschritt nötig. Das bestehende
-Backupformat v1 bleibt unverändert: Bereinigungsaufträge sind keine exportierten
+Bereinigungsaufträge sind keine exportierten
 Anwendungsdaten. Bei erfolgreicher Wiederherstellung werden bisherige Aufträge
 innerhalb derselben Transaktion verworfen; bei einem Restore-Fehler bleiben sie
 erhalten. Eine Bereinigung nimmt an der Wartungssperre teil und kann deshalb

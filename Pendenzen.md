@@ -117,8 +117,8 @@ Nachkorrektur zur Terminauswahl: Alle drei Terminformulare verwenden ein kombini
 
 ## P3 – Bereinigung und Erweiterungen
 
-- [ ] **Spielbeschreibungen in Abenddetails zugänglich machen.**
-      Die bereits erfasste Beschreibung über die API mitliefern und bei Bedarf in den Abenddetails anzeigen. Umfangreiche Zusatzinformationen einklappbar halten.
+- [x] **Spielbeschreibungen in Abenddetails zugänglich machen.**
+      Die Beschreibung wird zusammen mit den Spielkategorien in den Abenddetails geladen. Spielkarten enthalten einen eigenen, standardmässig eingeklappten Beschreibungsbereich. Die Umsetzung ist lokal erfolgt; der produktive Rollout steht aus.
 
 - [ ] **CSS und UI auf das gemeinsame Designsystem vereinheitlichen.**
       Alte CSS-Variablen schrittweise durch die gemeinsamen Tokens ersetzen und globale Login-Regeln eingrenzen. Wiederkehrende Rückmeldungen, Dialoge und Teilnahmeaktionen über gemeinsame Komponenten abbilden. Interaktive Karten eindeutig kennzeichnen. Dokumentation und Pendenzen an den tatsächlichen Funktionsstand anpassen.
@@ -138,8 +138,8 @@ Nachkorrektur zur Terminauswahl: Alle drei Terminformulare verwenden ein kombini
 - [ ] **Möglichkeit, als User auf andere User zuzugreifen und deren Profil und Statistiken anzuschauen und vergleichen.**
       Manuell durch Admin ergänzt. Umsetzungsplan noch offen.
 
-- [ ] **Kategorien von Spielen vorgeben und auswählbar machen.**
-      Manuell durch Admin ergänzt. Umsetzungsplan noch offen.
+- [x] **Kategorien von Spielen vorgeben und auswählbar machen.**
+      Zentraler Kategorienkatalog mit Spielform und Spielcharakter, Mehrfachzuordnung über stabile IDs, Admin-Verwaltung, Suche und Filter sowie überarbeitete Spielauswahl. Die Bestandsmigration verwendet einen geprüften Zuordnungsplan, erhält alte Freitexte und prüft die übrigen Anwendungsdaten gegen eine aktuelle Sicherheitskopie. Neue Backups verwenden Format v2, alte Backups werden weiterhin unterstützt. Am 21. Dezember 2026 erfolgreich auf `cavegames_dev` erprobt: Sicherung mit 72 Dokumenten, Wiederherstellung und Migration auf einem isolierten Replikat, anschliessend sechs vorhandene Spiele auf 14 Kategorien umgestellt. Alle 17 Spielrunden in zehn Abenden, Punkte, IDs und übrigen Daten waren nach der Migration identisch. Beim Backend-Neustart erneuerte die bestehende Jahresmigration ausschliesslich `updatedAt` des Testspieljahrs 2026. Produktive Bestandsvorschau, Sicherheitskopie, Migration und gemeinsamer Rollout stehen aus. Ablauf: [docs/Spieleverwaltung.md](docs/Spieleverwaltung.md).
 
 - [x] **Jahresabschluss gemäss Konzept umsetzen.**
       Die Jahresverwaltung prüft und sperrt die Resultate. Die animierte Verkündung wird moderiert und unterstützt Tastatur sowie reduzierte Bewegung. Die ausdrückliche Freigabe schaltet den Jahresrückblick mit Rangliste, Punktebelegen und Auszeichnungen in Historie und Profil frei. Gezielte Korrekturen speichern den neuen Stand samt Änderungsverlauf in einer Transaktion. Die separat aufrufbare Demo bleibt im Projekt verfügbar. Grundlage ist das [Jahresabschlusskonzept](docs/Jahresabschluss.md).

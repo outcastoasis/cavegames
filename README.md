@@ -356,7 +356,7 @@ app.patch(
 {
   "_id": "ObjectId",
   "name": "Uno",
-  "category": "Kartenspiel",
+  "categoryIds": ["category123"],
   "imageUrl": "https://...",
   "description": "...",
   "createdBy": "user123",
@@ -558,7 +558,7 @@ separaten Abendfoto-Service aktiviert werden.
 - Punkte sind ganze Zahlen von **0 bis 1’000’000 je Spieler und Spieleintrag**. Ein leeres Punktefeld beziehungsweise ein übermittelter Score ohne `points` zählt als 0; pro aktuellem Teilnehmer bleibt genau ein Score erforderlich. Andere Datentypen werden nicht in Zahlen umgewandelt.
 - Termineingaben verwenden immer **Schweizer Ortszeit (`Europe/Zurich`)**, auch auf Geräten im Ausland. Ein kombiniertes Feld öffnet den React-Datepicker-Kalender mit einer grafischen Viertelstunden-Auswahl; deren Beschriftung lautet «Zeit». Auch bei 320 und 360 Pixeln bleiben Datum und Zeit im selben Eingabefeld. Der Kalender wird erst beim Öffnen nachgeladen. Neue Umfragevorschläge dürfen nicht an vergangenen Schweizer Kalendertagen liegen. Historische Terminkorrekturen bleiben möglich; Kalenderjahr und Spieljahr sind unabhängig. Unveränderte alte Termine werden einschliesslich Sekunden erhalten. Fehlende Ortszeiten bei der Frühlingsumstellung sind gesperrt; die gültigen Zeiten davor und danach bleiben auswählbar.
 - Für neue Passwörter gelten mindestens sechs Zeichen und höchstens 72 UTF-8-Bytes. Texte sind begrenzt: Spielname 120, Kategorie 80, Beschreibung und Notizen jeweils 5’000, Bild-URL 2’048 und Ort 120 Zeichen. Die bisherigen Benutzer- und Anzeigenamensgrenzen bleiben bestehen.
-- Neue Verknüpfungen werden innerhalb der bestehenden Transaktionen gegen Löschung, Archivierung und Deaktivierung abgesichert. Testabende dürfen verfügbare Live- und Testspiele nutzen; Liveabende ausschliesslich Livespiele. Spielnamen bleiben bereichsübergreifend eindeutig. Neue Eingaberegeln verändern keine Bestandsdaten oder Schemas; das Backupformat v1 bleibt erhalten.
+- Neue Verknüpfungen werden innerhalb der bestehenden Transaktionen gegen Löschung, Archivierung und Deaktivierung abgesichert. Testabende dürfen verfügbare Live- und Testspiele nutzen; Liveabende ausschliesslich Livespiele. Spielnamen bleiben bereichsübergreifend eindeutig. Kategorien werden zentral verwaltet und über IDs zugeordnet. Der kontrollierte Übergang vorhandener Spiele und die Unterstützung älterer Backups sind in [docs/Spieleverwaltung.md](docs/Spieleverwaltung.md) beschrieben.
 
 ---
 

@@ -443,6 +443,14 @@
   line-height: var(--line-height-heading);
 }
 
+.abenddetail-game-identity {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.abenddetail-game-card > .game-description { margin-top: var(--space-2); }
+
 .abenddetail-game-actions,
 .abenddetail-game-footer,
 .abenddetail-footer-actions {
