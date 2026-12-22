@@ -663,7 +663,7 @@ export default function AbendDetail() {
           </div>
         </Card>
 
-        {abend.participation?.canEdit && (
+        {(abend.participation?.canEdit || abend.participation?.lockedReason === "leader") && (
           <section
             aria-label="Teilnahme"
             className="abenddetail-participation"
@@ -672,6 +672,7 @@ export default function AbendDetail() {
               busy={busy}
               participation={abend.participation}
               onChange={(status) => changeParticipation(id, status)}
+              onNotice={setParticipantToast}
             />
           </section>
         )}

@@ -2,6 +2,8 @@ import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
+import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { requestMessage } from "../services/requestState";
 // frontend/src/pages/Home.jsx
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -104,6 +106,7 @@ export default function Home() {
   const startRequest = useDataRequest();
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [toast, notify, dismissToast] = useToast();
   const [sayingSeed] = useState(() => Math.random());
   const {
     todayEvening, nextEvening, lastEvening, dashboardStats, leaderEveningIds = [], pendingPolls = [], latestRecapYear,
@@ -181,11 +184,12 @@ export default function Home() {
   const renderEveningCard = (abend, variant = "default") => {
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
     const eveningTarget = hasOpenPoll ? pollLink(abend.pollId) : `/abende/${abend._id}`;
-    const participationControl = abend.participation?.canEdit ? (
+    const participationControl = abend.participation?.canEdit || abend.participation?.lockedReason === "leader" ? (
       <ParticipationControl
         busy={busy}
         participation={abend.participation}
         onChange={(status) => changeParticipation(abend._id, status)}
+        onNotice={notify}
       />
     ) : null;
 
@@ -210,6 +214,7 @@ export default function Home() {
     <div className="page-shell home-page">
       <Feedback message={loadError} onRetry={() => fetchDashboard()} />
       <Feedback message={actionError} onClose={() => setActionError("")} />
+      <Toast {...toast} onClose={dismissToast} />
       <section className="home-welcome" aria-labelledby="home-greeting">
         <span className="home-welcome-avatar" aria-hidden="true">
           {user.profileImageUrl ? (

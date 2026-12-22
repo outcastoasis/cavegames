@@ -9,12 +9,14 @@ function hasRecordedGames(evening) {
 function getParticipation(evening, userId, yearStatus) {
   const targetId = normalizeId(userId);
   const contains = (ids) => (ids || []).some((id) => normalizeId(id) === targetId);
+  const participationOpen = ["planned", "active"].includes(yearStatus) &&
+    evening.status === "fixiert" && !hasRecordedGames(evening);
+  const isLeader = normalizeId(evening.spielleiterId) === targetId;
   return {
     status: contains(evening.participantIds) ? "confirmed" :
       contains(evening.declinedParticipantIds) ? "declined" : "pending",
-    canEdit: ["planned", "active"].includes(yearStatus) &&
-      evening.status === "fixiert" && !hasRecordedGames(evening) &&
-      normalizeId(evening.spielleiterId) !== targetId,
+    canEdit: participationOpen && !isLeader,
+    ...(participationOpen && isLeader ? { lockedReason: "leader" } : {}),
   };
 }
 

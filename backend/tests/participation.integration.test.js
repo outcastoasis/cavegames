@@ -89,6 +89,12 @@ test("participation and safe roster corrections through real routes and isolated
 
   await t.test("leaders cannot decline themselves and cannot be removed", async () => {
     const s = await scenario();
+    const detail = await request(`/evenings/${s.evening._id}`, { user: s.leader });
+    const cards = await request("/evenings/cards", { user: s.leader });
+    const dashboard = await request("/evenings/dashboard", { user: s.leader });
+    for (const evening of [detail.data, cards.data[0], dashboard.data.todayEvening]) {
+      assert.deepEqual(evening.participation, { status: "confirmed", canEdit: false, lockedReason: "leader" });
+    }
     assert.equal((await answer(s, "declined", s.leader)).status, 409);
     const result = await request(`/evenings/${s.evening._id}/participants/${s.leader._id}`, { user: s.admin, method: "DELETE" });
     assert.equal(result.data.code, "CANNOT_REMOVE_LEADER");

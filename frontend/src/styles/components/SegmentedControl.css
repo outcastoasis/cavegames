@@ -61,6 +61,14 @@
   opacity: 0.55;
 }
 
+.ui-segmented-control--read-only {
+  opacity: 0.72;
+}
+
+.ui-segmented-control--read-only .ui-segmented-control__option {
+  cursor: help;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-segmented-control__option { transition: none; }
 }

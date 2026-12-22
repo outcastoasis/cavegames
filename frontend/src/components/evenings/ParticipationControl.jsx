@@ -6,14 +6,17 @@ export default function ParticipationControl({
   className = "",
   participation,
   onChange,
+  onNotice,
 }) {
-  if (!participation?.canEdit) return null;
+  const isLeader = participation?.lockedReason === "leader";
+  if (!participation?.canEdit && !isLeader) return null;
   return (
     <SegmentedControl
-      ariaLabel="Teilnahme auswählen"
+      ariaLabel={isLeader ? "Teilnahme als Spielleiter" : "Teilnahme auswählen"}
       className={className}
       value={participation.status}
       onChange={onChange}
+      onReadOnlyClick={isLeader ? () => onNotice("Du bist der Spielleiter und kannst dich nicht selbst abmelden.", "info") : undefined}
       disabled={busy}
       options={[
         {

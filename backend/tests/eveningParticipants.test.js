@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   addParticipantAndScores,
+  getParticipation,
   getParticipantScoreSummary,
   hasRecordedGames,
   removeParticipantAndScores,
@@ -15,6 +16,27 @@ const userB = "64b000000000000000000002";
 test("a participant roster is locked as soon as a game exists", () => {
   assert.equal(hasRecordedGames({ games: [] }), false);
   assert.equal(hasRecordedGames({ games: [{ scores: [] }] }), true);
+});
+
+test("only the leader of a confirmed evening open for participation gets a leader lock", () => {
+  const evening = { status: "fixiert", spielleiterId: { _id: userA }, participantIds: [userA], games: [] };
+  for (const yearStatus of ["planned", "active"]) {
+    assert.deepEqual(getParticipation(evening, userA, yearStatus), {
+      status: "confirmed", canEdit: false, lockedReason: "leader",
+    });
+    assert.deepEqual(getParticipation(evening, userB, yearStatus), {
+      status: "pending", canEdit: true,
+    });
+  }
+  for (const locked of [
+    { ...evening, games: [{ scores: [] }] },
+    { ...evening, status: "offen" },
+    { ...evening, status: "abgeschlossen" },
+    { ...evening, status: "gesperrt" },
+  ]) {
+    assert.deepEqual(getParticipation(locked, userA, "active"), { status: "confirmed", canEdit: false });
+  }
+  assert.deepEqual(getParticipation(evening, userA, "closed"), { status: "confirmed", canEdit: false });
 });
 
 test("removing a participant also removes all of their embedded scores", () => {

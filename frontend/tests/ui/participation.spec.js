@@ -5,6 +5,7 @@ const user = { _id: "64b000000000000000000001", displayName: "Lena", username: "
 const leader = { _id: "64b000000000000000000002", displayName: "Max", active: true };
 const other = { _id: "64b000000000000000000003", displayName: "Eva", active: true };
 const eveningId = "64b000000000000000000010";
+const otherEveningId = "64b000000000000000000011";
 const gameId = "64b000000000000000000020";
 const entryId = "64b000000000000000000030";
 const date = "2026-12-09T18:00:00.000Z";
@@ -16,7 +17,8 @@ const game = (points = 0) => ({ _id: entryId, gameId: { _id: gameId, name: "Code
 
 async function setup(page, options = {}) {
   const state = { status: "fixiert", yearStatus: "active", participants: [leader], declines: [], games: [],
-    manager: false, writes: [], fail: false, hold: false, releases: [], ...options };
+    manager: false, hostsEvening: false, upcoming: false, secondEvening: false,
+    writes: [], fail: false, hold: false, releases: [], ...options };
   await page.clock.install({ time: new Date("2026-12-09T12:00:00Z") });
   await page.addInitScript(() => {
     localStorage.setItem("testModeEnabled", "false");
@@ -36,11 +38,15 @@ async function setup(page, options = {}) {
     if (req.method() !== "GET" && path !== "/auth/refresh") state.writes.push({ path, method: req.method(), body: req.postDataJSON() });
     if (path === "/auth/refresh") return json({ token: "isolated-participation-test", user: viewer });
     if (path === "/health") return json({ status: "ok" });
+    const participationOpen = ["planned", "active"].includes(state.yearStatus) && state.status === "fixiert" && !state.games.length;
+    const host = state.hostsEvening ? viewer : leader;
     const participation = { status: state.participants.some((p) => p._id === user._id) ? "confirmed" :
       state.declines.some((p) => p._id === user._id) ? "declined" : "pending",
-    canEdit: ["planned", "active"].includes(state.yearStatus) && state.status === "fixiert" && !state.games.length };
-    const evening = { _id: eveningId, spieljahr: 2026, date, status: state.status, yearStatus: state.yearStatus,
-      spielleiterRef: leader, spielleiterId: leader._id, participantRefs: state.participants,
+      canEdit: participationOpen && !state.hostsEvening,
+      ...(participationOpen && state.hostsEvening ? { lockedReason: "leader" } : {}) };
+    const evening = { _id: eveningId, spieljahr: state.upcoming ? 2027 : 2026,
+      date: state.upcoming ? "2027-02-12T18:00:00.000Z" : date, status: state.status, yearStatus: state.yearStatus,
+      spielleiterRef: host, spielleiterId: host._id, participantRefs: state.participants,
       declinedParticipantRefs: state.declines, games: state.games, participation, pollId: null,
       location: "Spielkeller", winnerIds: [], playerPoints: [], placements: [], __v: 0 };
     if (path === participationPath && req.method() === "PATCH") {
@@ -65,8 +71,11 @@ async function setup(page, options = {}) {
       state.games.forEach((g) => { g.scores.push({ userId: other._id, userName: other.displayName, points: 0 }); });
       return json({});
     }
-    if (path === "/evenings/cards") return json([evening]);
-    if (path === "/evenings/dashboard") return json(dashboardResponse({ todayEvening: evening }));
+    if (path === "/evenings/cards") return json(state.secondEvening ? [evening, {
+      ...evening, _id: otherEveningId, date: "2027-03-13T18:00:00.000Z", spielleiterRef: leader,
+      spielleiterId: leader._id, location: "Bei Max", participantRefs: [leader], participation: { status: "pending", canEdit: true },
+    }] : [evening]);
+    if (path === "/evenings/dashboard") return json(dashboardResponse(state.upcoming ? { nextEvening: evening } : { todayEvening: evening }));
     if (path === `/evenings/${eveningId}`) return json(evening);
     if (path === `/evenings/${eveningId}/eligible-users`) return json(state.participants.some((p) => p._id === other._id) ? [] : [other]);
     if (path === "/years") return json([{ year: 2026, status: state.yearStatus }]);
@@ -88,6 +97,34 @@ async function ready(page, path) {
 }
 
 for (const path of paths) {
+  test(`leader sees a muted confirmation with a temporary toast on ${path}`, async ({ page }) => {
+    const state = await setup(page, { hostsEvening: true, participants: [user], upcoming: true,
+      yearStatus: path === "/abende" ? "active" : "planned", secondEvening: path === "/abende" });
+    await ready(page, path);
+    const control = page.getByRole("group", { name: "Teilnahme als Spielleiter" });
+    const yes = control.getByRole("button", { name: "Dabei", exact: true });
+    const no = control.getByRole("button", { name: "Nicht dabei", exact: true });
+    await expect(control).toHaveCSS("opacity", "0.72");
+    await expect(yes).toHaveAttribute("aria-pressed", "true");
+    await expect(yes).toHaveCSS("background-color", "rgb(21, 128, 61)");
+    await expect(no).toHaveAttribute("aria-pressed", "false");
+    if (path === "/abende") {
+      const upcoming = page.getByRole("group", { name: "Teilnahme auswählen" });
+      await expect(upcoming).toHaveCSS("opacity", "1");
+      await expect(upcoming.getByRole("button", { name: "Dabei", exact: true })).toHaveAttribute("aria-pressed", "false");
+    }
+    for (const button of [no, yes]) {
+      await button.click();
+      await expect(page.locator(".toast")).toContainText("Du bist der Spielleiter und kannst dich nicht selbst abmelden.");
+      await expect(yes).toHaveAttribute("aria-pressed", "true");
+      expect(state.writes).toHaveLength(0);
+      expect(new URL(page.url()).pathname).toBe(path);
+    }
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(5500);
+    await expect(page.locator(".toast")).toHaveCount(0);
+  });
+
   test(`event-day answers start neutral, save red declines and green confirmations on ${path}`, async ({ page }, testInfo) => {
     const state = await setup(page);
     await ready(page, path);

@@ -237,7 +237,10 @@ und werden als `declinedParticipantRefs` mit Namen ausgeliefert. Fehlende
 Antworten werden nicht als Absagen interpretiert; Lesezugriffe verändern keine
 Bestandsdaten. Eigene Antworten verändern ausschliesslich den angemeldeten
 Benutzer. Antwort und Teilnehmerliste werden gemeinsam versionsgesichert
-gespeichert. Die Oberfläche blendet gesperrte Teilnahmeaktionen ohne Hinweis aus.
+gespeichert. Beim Spielleiter eines ansonsten für Teilnahmeantworten offenen
+Abends liefert die API zusätzlich `lockedReason: "leader"`. Die Oberfläche zeigt
+seine bestätigte Teilnahme ausgegraut an und erklärt beim Antippen die Sperre
+mit einem Toast. Andere gesperrte Teilnahmeaktionen werden ausgeblendet.
 Frontend und Backend müssen gemeinsam bereitgestellt werden; eine
 Bestandsmigration ist für das optionale Absagefeld nicht erforderlich.
 

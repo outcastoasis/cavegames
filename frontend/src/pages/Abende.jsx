@@ -2,6 +2,8 @@ import { useRouteLoading } from "../context/contentStage";
 import useDataRequest from "../hooks/useDataRequest";
 import usePageRefresh from "../hooks/usePageRefresh";
 import Feedback from "../components/ui/Feedback";
+import Toast from "../components/ui/Toast";
+import useToast from "../hooks/useToast";
 import { requestMessage } from "../services/requestState";
 // src/pages/Abende.jsx
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,6 +48,7 @@ export default function Abende() {
   const startRequest = useDataRequest();
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [toast, notify, dismissToast] = useToast();
 
   const fetchEvenings = useCallback(async ({ signal } = {}) => {
     const request = startRequest(signal);
@@ -131,15 +134,16 @@ export default function Abende() {
       String(user?._id) === String(abend.spielleiterRef?._id);
     const hasPoll = Boolean(abend.pollId);
     const hasOpenPoll = abend.status === "offen" && !abend.date && abend.pollId;
-    const canChooseParticipation = abend.participation?.canEdit;
+    const showParticipation = abend.participation?.canEdit || abend.participation?.lockedReason === "leader";
     const canCreatePoll = isSpielleiter && isOffen && !hasPoll;
-    const footer = canChooseParticipation || canCreatePoll ? (
+    const footer = showParticipation || canCreatePoll ? (
       <div className="abende-card-actions">
-        {canChooseParticipation && (
+        {showParticipation && (
           <ParticipationControl
             busy={busy}
             participation={abend.participation}
             onChange={(status) => changeParticipation(abend._id, status)}
+            onNotice={notify}
           />
         )}
         {canCreatePoll && (
@@ -189,6 +193,7 @@ export default function Abende() {
     <div className="page-shell abende-page">
       <Feedback message={loadError} onRetry={() => fetchEvenings()} />
       <Feedback message={actionError} onClose={() => setActionError("")} />
+      <Toast {...toast} onClose={dismissToast} />
       {user?.role === "admin" && (
         <div className="abende-header">
           <Button

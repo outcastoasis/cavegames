@@ -5,12 +5,13 @@ export default function SegmentedControl({
   className = "",
   disabled = false,
   onChange,
+  onReadOnlyClick,
   options,
   value,
 }) {
   return (
     <div
-      className={`ui-segmented-control ${className}`.trim()}
+      className={`ui-segmented-control ${onReadOnlyClick ? "ui-segmented-control--read-only" : ""} ${className}`.trim()}
       role="group"
       aria-label={ariaLabel}
     >
@@ -24,7 +25,10 @@ export default function SegmentedControl({
             className={`ui-segmented-control__option ${
               selected ? "is-selected" : ""
             } ${option.tone ? `ui-segmented-control__option--${option.tone}` : ""}`.trim()}
-            onClick={() => !selected && onChange(option.value)}
+            onClick={() => {
+              if (onReadOnlyClick) onReadOnlyClick();
+              else if (!selected) onChange(option.value);
+            }}
             aria-pressed={selected}
             disabled={disabled || option.disabled}
           >
